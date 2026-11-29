@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { runChecks } from "@redstack/core";
+import { bounds, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
+import { compactMossFarm } from "./compact-moss.js";
 
 describe("example farms", () => {
+  it("compact moss: keeps the complete loop inside a ten-block cube and exports only surplus", () => {
+    for (const [period, split] of [[184, false], [192, false], [196, false], [184, true]] as const) {
+      const farm = compactMossFarm(period, split).resolve();
+      assert.deepEqual(runChecks(farm, { registry }).filter((d) => d.severity === "error"), []);
+      assert.deepEqual(bounds(farm), { min: [-5, -5, -5], max: [4, 4, 4] });
+      const flow = analyzeFlow(farm);
+      assert.deepEqual(flow.inputsPerHour, {});
+      assert.deepEqual([...flow.externalItems], []);
+      assert.deepEqual(flow.sinks.map((s) => s.instanceId), ["Chest#1"]);
+      assert.ok(flow.storedPerHour["minecraft:bone_meal"]! > 300);
+    }
+    assert.throws(() => compactMossFarm(20).resolve(), /use 184/);
+  });
   it("kelp farm: passes the checks with the real block registry", () => {
     const r = kelpFarm(2).resolve();
     assert.deepEqual(

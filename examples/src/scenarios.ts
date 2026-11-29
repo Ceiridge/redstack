@@ -34,6 +34,7 @@ import { streamTest, waterRouteScenario } from "./item-stream.js";
 import { distributorScenario } from "./deep-water-distributor.js";
 import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
 import { waterComposterScenario } from "./water-composter.js";
+import { compactMossScenario, compactMossReserveScenario, compactMossRestartScenario, compactMossStoppedScenario } from "./compact-moss.js";
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
 
 const CROPS = ["items", "block-updates", "random-ticks", "fake-player"] as const;
@@ -526,6 +527,11 @@ export const scenarios: Record<string, () => Scenario> = {
   "compost-bank": compostBankScenario,
   "compost-cell": compostCellScenario,
   "water-composter": waterComposterScenario,
+  "compact-moss": compactMossScenario,
+  "compact-moss-single": () => compactMossScenario(184, false),
+  "compact-moss-reserve": compactMossReserveScenario,
+  "compact-moss-restart": compactMossRestartScenario,
+  "compact-moss-stopped": compactMossStoppedScenario,
   "water-route": waterRouteScenario,
   ...Object.fromEntries(streamJoints.map((joint) => [`item-stream-${joint}`, () => streamTest(joint)])),
   "hopper-line-throughput": hopperLineThroughput,
