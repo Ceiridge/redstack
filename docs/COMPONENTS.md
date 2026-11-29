@@ -42,3 +42,6 @@ See [signal timing](experiments/signal-timing.md) for the measurements.
 The multi-ingredient row has an eight-block pitch. Its lever at `(-4,-1,-7)` starts the clock. The schematic starts off.
 `PatternCrafter` uses the same folded detectors. For the chest recipe it uses 58 blocks with one feed (previously 115) or 106 with four (previously 134).
 
+[Kelp comparison on 26.3](experiments/kelp-v2.md): Fsaulpaugh's V2 stored 17,056 ± 728 raw kelp/h, or 600 ± 15 dried blocks/h with coal.
+One redstack core delivered 16,631 ± 318 raw kelp/h to a player. Two cores delivered 33,164 ± 516/h.
+

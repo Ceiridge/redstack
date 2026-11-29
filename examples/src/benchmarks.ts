@@ -15,7 +15,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { B, type ComponentType, type Vec3, assembly, component, hopperItemsPerHour } from "@redstack/core";
+import { B, DIR_VECTORS, type ComponentType, type Dir, type Vec3, add, assembly, component, hopperItemsPerHour, key } from "@redstack/core";
 import { Chest, ShulkerLoader } from "@redstack/stdlib";
 import { schematicComponent } from "@redstack/nucleation";
 import { type Scenario, scenario } from "@redstack/testing";
@@ -119,9 +119,7 @@ export function kelpV2Benchmark(lever = false): Scenario {
     placement: process.env["REDSTACK_PLACEMENT"] === "updates" ? "with-updates" : "strict",
     actions: [
       ...[5, 6, 7, 8].map((x) => ({ type: "insert" as const, at: [x, 9, 3] as Vec3, item: "minecraft:bone_block", count: 27 * 64 })),
-      // The lever at (12,3,18) powers the note block of the kelp clock through a
-      // repeater and so holds the clock; saved switched on, i.e. the farm off
-      // The levers at (11,9,10) and (12,9,11) switch the bone meal crafters on
+      // Historical three-lever experiment. This turns the dried-block clock off.
       ...(lever ? ([[12, 3, 18], [11, 9, 10], [12, 9, 11]] as Vec3[]).map((at) => ({ type: "use" as const, at })) : []),
     ],
     measure: { containers: positionsOf(a.blocks.values(), "minecraft:chest"), items: KELP_ITEMS },
@@ -177,6 +175,38 @@ function slabLoaderStream(independentBoxes: boolean): Scenario {
   });
 }
 
+/**
+ * Fsaulpaugh's V2 on 26.3. The upper water lane receives 2,000 bone blocks/h.
+ * Three runs: 17,056 ± 728 raw kelp/h in buffers or 600 ± 15 dried blocks/h in chests with coal.
+ */
+function kelpV2Throughput(dry: boolean): Scenario {
+  const base = kelpV2Benchmark();
+  const a = base.assembly;
+  const blocks = [...a.blocks.values()];
+  const fuel = blocks.filter((b) => {
+    if (b.block.id !== "minecraft:hopper" || b.block.props["facing"] === "down") return false;
+    const target = add(b.pos, DIR_VECTORS[b.block.props["facing"] as Dir]);
+    return a.blocks.get(key(target))?.block.id === "minecraft:smoker";
+  }).map((b) => {
+    return { type: "insert" as const, at: b.pos, item: "minecraft:coal", count: 64 };
+  });
+  const item = dry ? "minecraft:dried_kelp_block" : "minecraft:kelp";
+  return scenario(a, {
+    name: dry ? "kelp-farm-v2-blocks" : "kelp-farm-v2-raw",
+    placement: "strict", world: base.world, requires: base.requires,
+    repeats: 3, durationTicks: dry ? 16_000 : 6_000, warmupTicks: dry ? 6_000 : 2_000, sampleEveryTicks: 1_000,
+    actions: [
+      ...(dry ? fuel : []),
+      { type: "use", at: [11, 9, 10] }, { type: "use", at: [12, 9, 11] },
+      // The saved powered repeater has no scheduled tick after strict placement.
+      ...(dry ? [{ type: "set" as const, at: [11, 3, 20] as Vec3, block: "minecraft:repeater[delay=4,facing=south,powered=false]" }] : []),
+    ],
+    feeds: [{ at: [5, 11, 1], item: "minecraft:bone_block", perHour: 2_000, everyTicks: 120 }],
+    measure: { containers: dry ? positionsOf(blocks, "minecraft:chest") : positionsOf(blocks, "minecraft:hopper", "minecraft:smoker", "minecraft:chest"), items: [item] },
+    expectations: [{ type: "rate-at-least", item, perHour: dry ? 540 : 14_500 }],
+  });
+}
+
 export const scenarios: Record<string, () => Scenario> = {
   "slab-loader-stream": () => slabLoaderStream(false),
   "slab-stream-control": () => slabLoaderStream(true),
@@ -184,6 +214,8 @@ export const scenarios: Record<string, () => Scenario> = {
   "tnt-duper-cobblestone-farm": tntCobbleBenchmark,
   "kelp-farm-v2": () => kelpV2Benchmark(),
   "kelp-farm-v2-levers": () => kelpV2Benchmark(true),
+  "kelp-farm-v2-blocks": () => kelpV2Throughput(true),
+  "kelp-farm-v2-raw": () => kelpV2Throughput(false),
   "slab-crafter": () => slabCrafterBenchmark(),
   "slab-crafter-lever": () => slabCrafterBenchmark(true),
   "slab-crafter-lever-40k": () => slabCrafterBenchmark(true, 40_000, 36_000),

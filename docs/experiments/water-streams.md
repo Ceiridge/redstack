@@ -111,12 +111,9 @@ Both are fed by throwing items into their water (`feeds` in the benchmarks).
 saved in data version 4671 (1.21.x). Bone blocks from four double chests → a one-slot crafter makes bone meal →
 four dispensers around one kelp, an observer clock and a piston harvest it → bubble columns and two-wide lichen lanes
 carry the kelp over 2 × 17 hopper pairs into 60 smokers → full-grid crafters press dried kelp blocks → a stream and a
-bubble column carry them to storage. Switches: the lever at (12, 3, 18) holds the kelp clock (it powers the
-clock's note block through a repeater; saved on = farm off), the levers at (11, 9, 10) and (12, 9, 11) switch the
-bone meal crafter. With all three flipped the clock runs and the dispensers fire, but no kelp grows: the cell above
-the kelp is air after every harvest – the piston fires before the water from above has flowed back (5 ticks), the
-failure the donut.build kelp farm shows with two pulses in its clock. Bone meal backs up and spills. Not solved;
-it may depend on the exact start state or on the version (the file is from 1.21.x).
+bubble column carry them to storage. A chest-only benchmark incorrectly suggested that no kelp grew.
+The raw kelp was in the smoker feed buffers. The lever at (12, 3, 18) drives the dried-block crafter clock.
+See [the 26.3 start sequence and measurements](kelp-v2.md).
 
 **Mauschu's Tuff and Deepslate Slab Crafter** (shulkr.com; design Mauschu, schematic Shadow), 48 × 9 × 23,
 2,791 blocks, data version 5023 (26.3). 100 crafters with only the top row enabled (three blocks → six slabs), fed
