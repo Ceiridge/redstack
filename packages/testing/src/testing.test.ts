@@ -60,6 +60,15 @@ describe("expectations", () => {
     }
   });
 
+  it("rejects a temporary stock shortage even if the reserve recovers by the last sample", () => {
+    const reserve = { ...s, expectations: [{ type: "stock-range" as const, item: "a", min: 38, max: 44 }] };
+    const counts = (xs: number[]) => ({ ...run({}), samples: xs.map((a, tick) => ({ tick, stored: { a } })) });
+    assert.ok(evaluateExpectations(reserve, [counts([42, 41, 42])])[0]!.passed);
+    for (const xs of [[42, 10, 42], [45], []]) {
+      assert.equal(evaluateExpectations(reserve, [counts([42]), counts(xs)])[0]!.passed, false);
+    }
+  });
+
   it("defaults to placement with updates and storage-port measurement", () => {
     assert.equal(s.placement, "with-updates");
     assert.deepEqual(s.measure, {});
