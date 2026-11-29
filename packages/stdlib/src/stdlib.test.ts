@@ -10,6 +10,7 @@ import {
   Chest,
   Crafter,
   HopperLine,
+  ItemStream,
   KelpBonemealCore,
   PlayerPickup,
   SupplyChest,
@@ -17,6 +18,7 @@ import {
   containerSignal,
   disabledSlots,
   itemsForSignal,
+  streamJoints,
   withSettings,
 } from "./index.js";
 
@@ -41,6 +43,26 @@ function strandedHoppers(r: ResolvedAssembly, target: string): string[] {
 }
 
 const errorsAndWarnings = (r: ResolvedAssembly) => runChecks(r, { registry }).filter((d) => d.severity !== "info");
+
+describe("ItemStream", () => {
+  for (const joint of streamJoints) {
+    it(`${joint}: the outlet follows the last segment`, () => {
+      for (const segments of [1, 2, 3, 4]) {
+        const r = assembly("stream", (c) => void c.add(ItemStream, { joint, segments }).at([0, 0, 0])).resolve();
+        const z = joint === "step" ? 7 * segments : 8 * segments + (joint === "sign" ? segments - 1 : 0);
+        const y = joint === "step" ? 1 - segments : 0;
+        const outlet = r.instances.get("ItemStream#1")!.ports.get("out")!;
+        assert.deepEqual(outlet.absCells, [[0, y, z], [1, y, z]]);
+        assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
+      }
+    });
+  }
+  it("rejects invalid segment counts", () => {
+    for (const segments of [0, -1, 1.5, NaN]) {
+      assert.throws(() => ItemStream.instantiate({ segments }), /positive integer/);
+    }
+  });
+});
 
 describe("HopperLine", () => {
   it("moves 9,000 items/h in vanilla and follows server hopper settings", () => {

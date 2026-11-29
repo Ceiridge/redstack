@@ -45,6 +45,32 @@ Measured (16 cells, 6,000 items/h fed, the rest in transit at the end):
 So a second source beside a **one-wide** channel does not work; it needs the two-wide lane, where the old and the
 new water never touch.
 
+## ItemStream
+
+`ItemStream({ joint, segments })` runs along local +z. The default is three segments with two `lichen` joints.
+Feed loose items on the boundary between the lanes at `in`. The test drops cobblestone at x = 0.99.
+The item hitbox touches both lanes. A drop in the middle of one lane does not have that alignment.
+The two output cells are just beyond the last segment. The receiver supplies its own floor.
+
+| Joint | Geometry | Cobblestone/h (mean ± sample SD, 3 runs) |
+|---|---|---:|
+| `lichen` | Water switches lanes every 8 blocks. Glow lichen covers the dry floor. | 71,640 ± 0 |
+| `fence` | Same lane change with wooden fences. | 71,640 ± 0 |
+| `pane` | Same lane change with glass panes. | 71,640 ± 0 |
+| `sign` | Two wall signs over packed ice separate each pair of 8-block runs. | 71,640 ± 0 |
+| `step` | Both lanes descend one block after each 7-block run. Only the inlet needs sources. | 71,640 ± 0 |
+
+Run `pnpm test:game item-stream-lichen item-stream-fence item-stream-pane item-stream-sign item-stream-step` on Fabric 26.3.
+Each scenario crosses two joints. A player beyond the outlet collects the items.
+The test requests 200 items every 200 ticks and counts arrivals after each batch.
+The server took 201 ticks for a 200-tick sprint. The reported rate uses actual game time.
+All 15 runs ended with no loose items. This measures a load the stream can carry.
+The saturation rate and throughput for unstackable items remain unknown.
+
+An early fixture measured zero for all five joints. Its assembly contained the receiver but omitted the channel.
+A second test fed 64-tick batches. It still had items in transit at the last sample.
+Sampling at the end of each 200-tick batch gives the items time to reach the player.
+
 ## Taps under deep water
 
 Four taps under the first cells after the source (water 7–4 deep) plus one at the end, 60,000 items/h fed:

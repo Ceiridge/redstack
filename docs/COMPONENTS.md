@@ -7,6 +7,7 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `CactusRow` (`CactusSlice`, `CactusRowCap`) | game-tested | survival per breaker, model matches a 16-cell farm |
 | `CactusCell` | game-tested | the earlier ring design, kept for comparison |
 | `HopperLine` | game-tested | 9,000 items/h measured = model |
+| `ItemStream` | game-tested | Two-wide water channel. All five joints passed 71,640 cobblestone/h in three runs each. Feed aligned item entities at `in`. Collect both lanes at `out`. [Geometry and test limits](experiments/water-streams.md#itemstream) |
 | `Chest`, `SupplyChest` | game-tested | storage and test fixture in every scenario |
 | `KelpBonemealCore` | game-tested | 18,000 bone meal/h → ≈ 16,800 kelp/h, model matches |
 | `PlayerPickup` | game-tested | the AFK player as an item sink, counted in tests |

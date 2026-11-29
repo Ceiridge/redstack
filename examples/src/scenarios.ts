@@ -24,11 +24,13 @@ import {
   SupplyChest,
   filledShulker,
   patternCrafterFeeds,
+  streamJoints,
 } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 import { cactusFarm, cactusRingFarm } from "./cactus-farm.js";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
+import { streamTest } from "./item-stream.js";
 
 const CROPS = ["items", "block-updates", "random-ticks", "fake-player"] as const;
 
@@ -478,6 +480,7 @@ export function cactusFarm16(): Scenario {
 }
 
 export const scenarios: Record<string, () => Scenario> = {
+  ...Object.fromEntries(streamJoints.map((joint) => [`item-stream-${joint}`, () => streamTest(joint)])),
   "hopper-line-throughput": hopperLineThroughput,
   "hopper-collector": hopperCollector,
   "shulker-loader": shulkerLoaderScenario,

@@ -105,7 +105,7 @@ The router places transport between fixed components. Choosing the positions and
   - [x] Faster shulker loading: `FastShulkerLoader`, two hoppers per box, 18,000/h (game-tested). A TNT cobblestone farm (~208,000/h) needs 12 of them
   - [ ] Water-based collection; a TNT-duper module of our own
   - [ ] Item transport modes beyond hopper chains, each a game-tested gadget with rate, cost and limits:
-    - water streams (items as entities: no 2.5/s limit, only level or downhill, a source every ≤ 8 blocks, a lift such as a soul-sand bubble column to go up, despawn after 5 minutes)
+    - [x] `ItemStream`: level or downhill two-wide channel with five tested joints. All five passed 71,640 items/h on Fabric. Router integration remains open.
     - ice (items sliding on packed/blue ice; whether ice under a water stream helps is to be measured)
     - minecarts: chest/hopper minecarts for long distances and batches; a hopper minecart pulls 20 items/s from a container above (Java), unloading stays the bottleneck
     - dropper chains and bubble columns for going up
