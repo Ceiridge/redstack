@@ -23,5 +23,18 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: git submodule update --init --checkout vendor/nucleation
+      - run: pnpm mctick:build
       - run: pnpm test
       - run: node apps/cli/dist/main.js all examples/dist/cactus-farm.js -o out/cactus-farm.litematic
+      - name: Test hopper transport and redstone timing on mc-tick
+        shell: bash
+        run: |
+          scenarios=(hopper-line-throughput hopper-collector item-filter torch-clock-20 wire
+                     observer-wire comparator-clock-2 hopper-clock pulse-extender)
+          reports=$(mktemp -d)
+          node apps/cli/dist/main.js test examples/dist/scenarios.js "${scenarios[@]}" --backend mc-tick -o "$reports"
+          # A skipped scenario writes no report. Require all nine to run.
+          for scenario in "${scenarios[@]}"; do
+            test -s "$reports/$scenario.mc-tick.report.json" || { echo "Missing mc-tick report for $scenario"; exit 1; }
+          done

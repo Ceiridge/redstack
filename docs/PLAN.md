@@ -81,6 +81,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Backends declare which environments they cannot reproduce
 - [x] mc-tick (Nucleation) as a fast backend for redstone and item logistics: native tool in `packages/backend-mctick` (engine from the submodule), `redstack test --backend mc-tick`; refuses unmodelled blocks (cactus), cannot do players, crafting or smelting; shulker boxes stack wrongly there, so loaders are verified on Fabric
 - [ ] Use the vanilla GameTest framework for component tests
+- [x] Build mc-tick in CI and require the hopper and redstone scenarios to pass.
 - [ ] Several server processes in parallel; container without network for the server
 - [ ] Chunk reload and server restart as test actions
 - [ ] Backend for pure redstone logic (Nucleation simulation built from the submodule)
@@ -144,6 +145,6 @@ The router places transport between fixed components. Choosing the positions and
 
 ## Next steps
 1. Real prices: the donutflipper price history converter (phase 2b) – the kelp farm only pays if kelp sells for ≥ 1.075 × bone meal, and the optimizer is only as good as its prices
-2. Item transport: a water-stream collector (fences or a side pocket for the new source every 8 blocks), then transport modes the coder picks per route (`route(…, { via: "water" })`)
+2. Item transport: integrate the tested water channels and collectors with the router (`route(…, { via: "water" })`).
 3. Mirrored variants as options in the layout search (`free({ mirror: true })`)
 4. Water-based collection and transport modes in the router, our own TNT-duper module
