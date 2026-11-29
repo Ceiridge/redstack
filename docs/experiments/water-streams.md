@@ -59,8 +59,9 @@ The two output cells are just beyond the last segment. The receiver supplies its
 | `pane` | Same lane change with glass panes. | 71,640 ± 0 |
 | `sign` | Two wall signs over packed ice separate each pair of 8-block runs. | 71,640 ± 0 |
 | `step` | Both lanes descend one block after each 7-block run. Only the inlet needs sources. | 71,640 ± 0 |
+| `trapdoor` | The side inlet takes centered drops. A waterlogged chest aligns them under top trapdoors before the first lane change. | 71,640 ± 0 |
 
-Run `pnpm test:game item-stream-lichen item-stream-fence item-stream-pane item-stream-sign item-stream-step` on Fabric 26.3.
+Run `pnpm test:game item-stream-lichen item-stream-fence item-stream-pane item-stream-sign item-stream-step item-stream-trapdoor` on Fabric 26.3.
 Each scenario crosses two joints. A player beyond the outlet collects the items.
 The test requests 200 items every 200 ticks and counts arrivals after each batch.
 The server took 201 ticks for a 200-tick sprint. The reported rate uses actual game time.

@@ -32,6 +32,8 @@ export function namespaced(id: string): string {
 
 /** Common slots. Components may define their own with `material(...)`. */
 export const M = {
+  /** Holds water back while items cross a dry cell. */
+  streamSign: material("streamSign", "#minecraft:wall_signs", "oak_wall_sign"),
   /** Any full, solid, non-falling block without a block entity (support, walls, floors) */
   solid: material("solid", "#redstack:solid", "minecraft:stone", "full solid block"),
   /** Blocks that cactus can stand on */

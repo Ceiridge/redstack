@@ -17,6 +17,7 @@ import {
   routeHoppers,
   runChecks,
 } from "./index.js";
+import { planWaterChannel } from "./water-route.js";
 
 /** A small world: given blocks, search box around them. */
 function world(blocks: Record<string, string>, min: Vec3 = [-6, -4, -6], max: Vec3 = [10, 6, 10]): RoutingWorld {
@@ -32,6 +33,60 @@ function world(blocks: Record<string, string>, min: Vec3 = [-6, -4, -6], max: Ve
     max,
   };
 }
+
+describe("level water routes", () => {
+  it("contains each run, places dry joints over ice and keeps the receiver free", () => {
+    for (let length = 1; length <= 34; length++) {
+      const sink: Vec3 = [-length, -1, 0];
+      const r = planWaterChannel(world({ [key(sink)]: "hopper" }), [0, 0, 0], sink, "minecraft:bricks");
+      assert.ok(r);
+      const blocks = new Map(r.blocks.map((b) => [key(b.pos), b.block]));
+      let source = 0;
+      for (let i = 0; i <= length; i++) {
+        const cell = blocks.get(key([-i, 0, 0]))?.id;
+        if (cell === "minecraft:water") {
+          if (i > 0) assert.equal(blocks.get(key([1 - i, 0, 0]))?.id, "minecraft:oak_wall_sign");
+          source = i;
+        } else if (cell === "minecraft:oak_wall_sign") {
+          assert.equal(blocks.get(key([-i, -1, 0]))?.id, "minecraft:packed_ice");
+        } else {
+          assert.ok(i - source <= 7 && r.clear.some((p) => key(p) === key([-i, 0, 0])));
+        }
+        for (const side of [-1, 1]) assert.equal(blocks.get(key([-i, 0, side]))?.id, "minecraft:bricks");
+      }
+      assert.ok(!blocks.has(key(sink)));
+    }
+  });
+
+  it("tries the other elbow around an obstacle, and refuses blocked or uphill routes", () => {
+    const sink: Vec3 = [8, -1, 7];
+    const base = { [key(sink)]: "hopper", "3,0,0": "stone" };
+    const tryRoute = (blocks: Record<string, string>, end: Vec3 = sink) =>
+      planWaterChannel(world(blocks), [0, 0, 0], end, "minecraft:stone");
+    const r = tryRoute(base);
+    assert.ok(r);
+    assert.ok(r.clear.some((p) => key(p) === "0,0,3"));
+    assert.equal(tryRoute({ ...base, "0,0,3": "stone" }), undefined);
+    assert.equal(tryRoute({ [key(sink)]: "chest" }), undefined);
+    assert.equal(tryRoute({ ...base, "0,1,0": "chest" }), undefined);
+    assert.equal(tryRoute({ "8,0,7": "hopper" }, [8, 0, 7]), undefined);
+    assert.equal(planWaterChannel({ ...world(base), powered: () => true }, [0, 0, 0], sink, "minecraft:stone"), undefined);
+  });
+
+  it("places a free catcher only where the generated water channel fits", () => {
+    const source = component({ name: "LooseFeed" }, (c) => c.output("out", [0, 0, 0]));
+    const sink = component({ name: "Catcher" }, (c) => c.input("in", c.block(B.hopper().outputTo("down"))));
+    const r = assembly("choose-catcher", (c) => {
+      const feed = c.add(source).at([0, 0, 0]);
+      const catcher = c.add(sink).free({ within: { min: [2, -1, 0], max: [3, 0, 0] }, rotations: [0] });
+      c.route(feed.port("out"), catcher.port("in"), { via: "water", id: "channel" });
+    }).resolve();
+    assert.ok(!runChecks(r).some((d) => d.severity === "error"));
+    const receiver = r.instances.get("Catcher#1")!;
+    assert.deepEqual(receiver.origin, [2, -1, 0]);
+    assert.deepEqual(r.instances.get("channel")!.ports.get("out")!.absCells, [receiver.origin]);
+  });
+});
 
 /**
  * Follows the items from `start` the way the game moves them: a hopper pushes

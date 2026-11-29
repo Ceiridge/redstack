@@ -30,7 +30,7 @@ import { type Scenario, scenario } from "@redstack/testing";
 import { cactusFarm, cactusRingFarm } from "./cactus-farm.js";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
-import { streamTest } from "./item-stream.js";
+import { streamTest, waterRouteScenario } from "./item-stream.js";
 import { distributorScenario } from "./deep-water-distributor.js";
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
 
@@ -521,6 +521,7 @@ export const scenarios: Record<string, () => Scenario> = {
   "hopper-clock": () => clockScenario("hopper"),
   "pulse-extender": extenderScenario,
   "deep-water-distributor": distributorScenario,
+  "water-route": waterRouteScenario,
   ...Object.fromEntries(streamJoints.map((joint) => [`item-stream-${joint}`, () => streamTest(joint)])),
   "hopper-line-throughput": hopperLineThroughput,
   "hopper-collector": hopperCollector,

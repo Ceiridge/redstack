@@ -8,7 +8,7 @@ const perHour = 72_000;
 export function streamTest(joint: StreamJoint) {
   const r = assembly(`item-stream-${joint}`, (c) => {
     const channel = c.add(ItemStream, { joint }).at([0, 0, 0]);
-    c.output("feed", [0, 0, 0], { item, rate: { perHour, basis: "game-mechanic", note: "200 test items per 200 game ticks" } });
+    c.output("feed", channel.onlyPort("in").cells, { item, rate: { perHour, basis: "game-mechanic", note: "200 test items per 200 game ticks" } });
     c.connect(c.port("feed"), channel.port("in"));
     const [out] = channel.onlyPort("out").cells;
     const [x, y, z] = out!;
@@ -25,10 +25,27 @@ export function streamTest(joint: StreamJoint) {
     repeats: 3,
     actions: [{ type: "wait", ticks: 120 }],
     // Spawn at x=0.99. Each item's hitbox straddles the seam at x=1.
-    feeds: [{ at: [0.49, 0, 0], item, perHour, everyTicks: 200 }],
+    feeds: [{ at: joint === "trapdoor" ? [4, 0, 0] : [0.49, 0, 0], item, perHour, everyTicks: 200 }],
     measure: { player: true, items: [item] },
     expectations: [{ type: "matches-flow-model", tolerance: 0.01 }, { type: "no-ground-items" }],
   });
 }
 
 export default ItemStream;
+
+/** Count a finite pulse after the level channel and its receiver have drained. */
+export function waterRouteScenario() {
+  const r = assembly("water-route", (c) => {
+    const receiver = c.block(B.hopper().outputTo("down")).at([-6, -1, 17]);
+    const store = c.block(B.chest()).below(receiver);
+    c.route([0, 0, 0], receiver.pos, { via: "water" });
+    c.input("store", store);
+    c.stores("store", 27 * 64, "game-mechanic");
+  }).resolve();
+  return scenario(r, {
+    durationTicks: 3_200, sampleEveryTicks: 400,
+    actions: [{ type: "wait", ticks: 160 }, { type: "drop", at: [0, 0, 0], item, count: 256 }],
+    measure: { items: [item] },
+    expectations: [{ type: "rate-at-least", item, perHour: 256 * 72_000 / 3_208 }, { type: "no-ground-items" }],
+  });
+}

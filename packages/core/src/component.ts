@@ -34,6 +34,7 @@ import { type FreeItem, type LayoutEnd, type LayoutLink, solveLayout } from "./l
 import { type HopperCell, type RouteResult, type RoutingWorld, hopperSplit, hopperTarget, hopperTree, poweredCells, routeHoppers } from "./routing.js";
 import { M } from "./materials.js";
 import { type WireOptions, routeWire } from "./wiring.js";
+import { type WaterChannel, planWaterChannel } from "./water-route.js";
 
 // ---------- Ports and rates ----------
 
@@ -510,9 +511,11 @@ export interface OutputOptions extends PortOptions {
 export type RouteEnd = PortRef | Vec3;
 
 export interface RouteOptions {
+  /** Water takes loose items from above to a hopper beneath a level channel. */
+  readonly via?: "hoppers" | "water";
   /** Id of the generated child (default HopperRoute#n / HopperCollector#n) */
   readonly id?: string;
-  /** How far around the design the router may search (default 4) */
+  /** Hopper search margin (default 4). Water routes try the two shortest horizontal axis orders. */
   readonly margin?: number;
 }
 
@@ -553,6 +556,7 @@ interface RoutedRequest {
   readonly req: RouteRequest;
   readonly label: string;
   readonly hoppers?: readonly HopperCell[];
+  readonly channel?: WaterChannel;
   readonly starts?: readonly Vec3[];
   readonly error?: string;
   readonly unplaced?: boolean;
@@ -729,7 +733,8 @@ export class ComponentBuilder {
   }
 
   /**
-   * Connects an output to an input with hoppers that the router places and
+   * With `via: "water"`, feed loose items from above and place the receiving hopper one block lower.
+   * By default, connects an output to an input with hoppers that the router places and
    * orients: the shortest chain through free space that does not drain or
    * feed anything else. Solved when the component is finished, after all
    * children are placed. `from`: an output port (the chain starts in the cell
@@ -740,7 +745,7 @@ export class ComponentBuilder {
   }
 
   /** Merges several outputs into one input with a hopper tree (see `route`). */
-  collect(from: readonly RouteEnd[], to: RouteEnd, opts: RouteOptions = {}): void {
+  collect(from: readonly RouteEnd[], to: RouteEnd, opts: Omit<RouteOptions, "via"> = {}): void {
     if (from.length === 0) throw new Error(`${this.name}: collect needs at least one source.`);
     this.#routes.push({ kind: "collect", from, to: [to], opts });
   }
@@ -751,7 +756,7 @@ export class ComponentBuilder {
    * split between the branches (see `route`). For supply lines, e.g. bone
    * meal to dispensers.
    */
-  distribute(from: RouteEnd, to: readonly RouteEnd[], opts: RouteOptions = {}): void {
+  distribute(from: RouteEnd, to: readonly RouteEnd[], opts: Omit<RouteOptions, "via"> = {}): void {
     if (to.length === 0) throw new Error(`${this.name}: distribute needs at least one target.`);
     this.#routes.push({ kind: "distribute", from: [from], to, opts });
   }
@@ -1005,7 +1010,7 @@ export class ComponentBuilder {
     for (const req of this.#routes) {
       const starts = req.from.map((f) => cellsOf(f, "out")?.[0]);
       const targetSets = req.to.map((t) => cellsOf(t, "in"));
-      const label = ROUTE_LABELS[req.kind];
+      const label = req.opts.via === "water" ? "WaterRoute" : ROUTE_LABELS[req.kind];
       if (starts.some((x) => !x) || targetSets.some((t) => !t?.length)) {
         results.push({ req, label, unplaced: true, error: `${label}: an end is not placed (unplaced child?).` });
         continue;
@@ -1025,6 +1030,23 @@ export class ComponentBuilder {
         min,
         max,
       };
+      if (req.opts.via === "water") {
+        if (req.kind !== "route") throw new Error("Water channels need one source and one receiver. Use route().");
+        const start = starts[0]!;
+        const solid = this.ctx.materials[M.solid.role] ?? M.solid.default;
+        const sign = this.ctx.materials[M.streamSign.role] ?? M.streamSign.default;
+        let best: WaterChannel | undefined;
+        for (const target of targets) {
+          const candidate = planWaterChannel(world, start, target, solid, sign);
+          if (candidate && (!best || candidate.blocks.length < best.blocks.length)) best = candidate;
+        }
+        if (best) {
+          for (const b of best.blocks) blocks.set(key(b.pos), b);
+          for (const p of best.clear) clear.add(key(p));
+          results.push({ req, label, channel: best, starts: [start] });
+        } else results.push({ req, label, error: "WaterRoute: need a clear level channel from a loose-item source to the cell above an unlocked hopper.", at: start });
+        continue;
+      }
       const feeds = (starts as Vec3[]).map((p) => add(p, [0, 1, 0]));
       let best: RouteResult | undefined;
       if (req.kind === "distribute") {
@@ -1175,16 +1197,16 @@ export class ComponentBuilder {
       Array.isArray(end) ? undefined : (end as PortRef).instance ? { child: (end as PortRef).instance!.id, port: (end as PortRef).port } : { port: (end as PortRef).port };
     for (const r of this.#routeAll(children)) {
       const { req, label } = r;
-      if (!r.hoppers || !r.starts) {
+      if ((!r.hoppers && !r.channel) || !r.starts) {
         diagnostics.push({ severity: "error", code: "route-failed", message: r.error ?? `${label}: no route`, ...(r.at ? { at: r.at } : {}) });
         continue;
       }
       const n = (this.#counters.get(label) ?? 0) + 1;
       this.#counters.set(label, n);
       const id = req.opts.id ?? `${label}#${n}`;
-      const hoppers = r.hoppers;
-      const exits = hoppers.map(hopperTarget).filter((t) => !hoppers.some((h) => key(h.pos) === key(t)));
-      const inPort: PortDef = { name: "in", direction: "in", kind: "items", cells: r.starts, description: "routed hoppers" };
+      const hoppers = r.hoppers ?? [];
+      const exits = r.channel ? [r.channel.receiver] : hoppers.map(hopperTarget).filter((t) => !hoppers.some((h) => key(h.pos) === key(t)));
+      const inPort: PortDef = { name: "in", direction: "in", kind: "items", cells: r.starts, description: r.channel ? "Loose items from above" : "routed hoppers" };
       const outPort: PortDef = { name: "out", direction: "out", kind: "items", cells: exits };
       const ports = new Map([
         ["in", inPort],
@@ -1197,19 +1219,20 @@ export class ComponentBuilder {
         template: {
           typeName: label,
           status: "game-tested",
-          params: { hoppers: hoppers.length },
-          blocks: hoppers.map((h) => ({ pos: h.pos, block: makeBlock("hopper", { facing: h.facing, enabled: true }) })),
-          clear: [],
+          params: r.channel ? {} : { hoppers: hoppers.length },
+          blocks: r.channel?.blocks ?? hoppers.map((h) => ({ pos: h.pos, block: makeBlock("hopper", { facing: h.facing, enabled: true }) })),
+          clear: r.channel?.clear ?? [],
           ports,
           exposed: new Map(),
           portView: ports,
           children: [],
           connections: [],
           rates: [
-            { type: "passes", from: "in", to: "out", maxPerHour: hopperItemsPerHour(this.ctx.env), basis: "game-mechanic", note: "solved hopper route; as fast as one hopper" },
+            { type: "passes", from: "in", to: "out", maxPerHour: hopperItemsPerHour(this.ctx.env),
+              basis: r.channel ? "estimate" : "game-mechanic", note: r.channel ? "Single receiving hopper; assumes loose items reach the inlet." : "solved hopper route; as fast as one hopper" },
           ],
-          materials: [],
-          notes: [`${hoppers.length} hopper(s) placed by the router`],
+          materials: r.channel ? [M.solid, M.streamSign].map((slot) => ({ slot, id: this.ctx.materials[slot.role] ?? slot.default })) : [],
+          notes: r.channel ? ["Feed loose items into the first water source from above."] : [`${hoppers.length} hopper(s) placed by the router`],
           diagnostics: [],
         },
       });
@@ -1345,9 +1368,10 @@ export class ComponentBuilder {
       ...(this.#layoutOpts.maxNodes !== undefined ? { maxNodes: this.#layoutOpts.maxNodes } : {}),
       evaluate: (placements) => {
         const routed = this.#routeAll(placedChildren(placements)).filter((r) => !r.unplaced);
-        if (routed.some((r) => !r.hoppers)) return undefined;
-        const hoppers = routed.flatMap((r) => r.hoppers!);
-        return { hoppers: hoppers.length, cells: hoppers.map((h) => h.pos) };
+        if (routed.some((r) => !r.hoppers && !r.channel)) return undefined;
+        const hoppers = routed.flatMap((r) => r.hoppers ?? []);
+        const cells = routed.flatMap((r) => r.channel?.blocks.map((b) => b.pos) ?? []);
+        return { hoppers: hoppers.length, cells: [...hoppers.map((h) => h.pos), ...cells] };
       },
     });
     if (!sol.placements) {
