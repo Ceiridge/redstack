@@ -23,11 +23,19 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `CrafterRow` | game-tested | One clock, gate and switch for the row. One ingredient: 2 blocks per grid and 3,993 chests/h from four grids. Two to four ingredients: one hopper and detector per ingredient per grid. Two piston grids: 0 with one feed empty, 3,986 pistons/h after refill (model 4,000). |
 | `TorchClock` | game-tested | any period from 12 game ticks in steps of 4, a lever that holds it (saved off), a lockable output; 12/20/36/100 ticks measured exactly on Fabric and mc-tick; cannot carry two pulses |
 | `EdgeDetector` | game-tested | observer watching a note block: a 2-tick pulse on every edge (measured: twice the clock's rate) |
+| `ComparatorClock` | game-tested | Subtract comparator and delayed feedback. Turn the lever on to start. Period `4 + 4 × delay` game ticks for repeater settings 1–4. |
+| `HopperClock` | game-tested | One item between two hoppers. Release the lever to start. Fabric: 14 ticks per round trip, 5,130 pulses/h sampled. |
+| `PulseExtender` | game-tested | Feed `in` from the west. At repeater setting 4 a 2-tick input gives an 8-tick output (`arrival-pair` on both backends). |
 | `PulseCounter` | game-tested | test fixture: a dropper drops one item into a chest per rising edge |
 | `route` / `collect` / `distribute` | game-tested | three chests merged past a wall and a decoy chest: 9,000/h = model, nothing drained from the decoy |
 | `wire` | game-tested | a TorchClock wired over a wall to a pulse counter two blocks up, past a hopper line: every pulse arrives (3,600/h), the hopper line keeps 9,000/h; the PatternCrafter's clock line, now routed, 8 elements instead of 14, same rates |
 
 *game-tested* = passes on the Fabric test server with Minecraft 26.3; not yet confirmed on a production server.
+
+`wire(from, to, { via: "observers" })` sends a two-tick pulse on each separated input edge.
+It can cross one conducting wall block and climb vertically. The router never replaces the wall.
+It tries the six axis orders on shortest paths. Keep the default dust wire for levels.
+See [signal timing](experiments/signal-timing.md) for the measurements.
 
 `CrafterRow` keeps `in0`, `in1`, … for one ingredient. For multiple ingredients use `in0_west`, `in0_north`, … for each grid.
 `patternCrafterFeeds(recipe, numberOfIngredients)` gives the item for each face. Connect a receiver to each `out0`, `out1`, … .

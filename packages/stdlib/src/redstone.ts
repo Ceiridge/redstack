@@ -8,6 +8,53 @@ import { B, M, component } from "@redstack/core";
 
 const wire = () => B.of("minecraft:redstone_wire", {});
 
+/** Subtract clock. The lever supplies 15; a delayed side repeater subtracts 15. Fabric: periods 8–20 ticks. */
+export const ComparatorClock = component(
+  { name: "ComparatorClock", status: "game-tested", params: { delay: 2 as 1 | 2 | 3 | 4 } },
+  (c, { delay }) => {
+    if (![1, 2, 3, 4].includes(delay)) throw new Error("ComparatorClock: use a repeater delay from 1 to 4.");
+    const solid = c.material(M.solid);
+    const input = c.block(solid).at([-1, 0, 0]);
+    c.block(B.of("minecraft:lever", { face: "floor", powered: false })).above(input);
+    const comparator = c.block(B.comparator("subtract").signalTowards("east")).at([0, 0, 0]);
+    c.block(solid).below(comparator);
+    c.block(solid).at([1, 0, 0]);
+    for (const pos of [[1, 0, 1], [1, 0, 2], [0, 0, 2]] as const) {
+      c.block(solid).below(c.block(wire()).at(pos));
+    }
+    c.block(solid).below(c.block(B.repeater(delay).signalTowards("north")).at([0, 0, 1]));
+    const out = c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
+    c.block(solid).below(out);
+    c.output("out", out.neighbor("east"), { kind: "signal", description: `Square wave, period ${4 + 4 * delay} game ticks. Lever on starts it.` });
+  },
+);
+
+/** One item alternates between opposed hoppers. Fabric 26.3: 14 game ticks per cycle (5,130 pulses/h sampled). */
+export const HopperClock = component({ name: "HopperClock", status: "game-tested" }, (c) => {
+  const solid = c.material(M.solid);
+  c.block(B.hopper().outputTo("east")).at([0, 0, 0]);
+  c.block(B.hopper().outputTo("west").containing(["minecraft:cobblestone", 1])).at([1, 0, 0]);
+  const hold = c.block(solid).at([2, 0, 0]);
+  c.block(B.of("minecraft:lever", { face: "floor", powered: true })).above(hold);
+  const read = c.block(B.comparator("compare").signalTowards("north")).at([0, 0, -1]);
+  c.block(solid).below(read);
+  const out = c.block(B.repeater(1).signalTowards("north")).at([0, 0, -2]);
+  c.block(solid).below(out);
+  c.output("out", out.neighbor("north"), { kind: "signal", description: "One pulse per round trip, period 14 ticks on vanilla 26.3. Lever on holds the clock." });
+});
+
+/** A repeater holds a short pulse high for at least its delay. Fabric 26.3: a 2-tick observer pulse gave 8 ticks at delay 4. */
+export const PulseExtender = component(
+  { name: "PulseExtender", status: "game-tested", params: { delay: 4 as 1 | 2 | 3 | 4 } },
+  (c, { delay }) => {
+    if (![1, 2, 3, 4].includes(delay)) throw new Error("PulseExtender: use a repeater delay from 1 to 4.");
+    const diode = c.block(B.repeater(delay).signalTowards("east")).at([0, 0, 0]);
+    c.block(c.material(M.solid)).below(diode);
+    c.input("in", diode, { kind: "signal", description: "Power the repeater from the west." });
+    c.output("out", diode.neighbor("east"), { kind: "signal", description: `Delay ${2 * delay} game ticks; minimum high time ${2 * delay} game ticks.` });
+  },
+);
+
 /** Period a TorchClock really runs at for a requested period: 4 + 4 × (loop delay in repeater ticks), at least 12. */
 export function torchClockPeriod(requested: number): number {
   return 4 + 4 * torchClockLoopDelay(requested);

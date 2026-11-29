@@ -17,6 +17,25 @@ function world(blocks: Record<string, string>, min: Vec3 = [-6, -3, -6], max: Ve
 }
 
 describe("wire router", () => {
+  it("sends edges through one conducting block and up a shaft without supports", () => {
+    const w = world({ "2,0,0": "stone", "4,4,0": "dropper" });
+    const r = routeWire(w, [0, 0, 0], [4, 4, 0], "east", { via: "observers" });
+    assert.ok(r.ok);
+    assert.equal(r.elements[0]!.kind, "receiver");
+    assert.ok(r.elements.some((e) => e.kind === "observer" && e.watching === "down"));
+    assert.equal(r.delayTicks, 2 * r.elements.filter((e) => e.kind === "observer").length);
+    assert.deepEqual(r.supports, []);
+    assert.ok(r.elements.every((e) => !w.occupied(e.pos)));
+  });
+
+  it("rejects glass, reserved wall cells and walls that would power a hopper", () => {
+    for (const [wall, neighbors, avoid] of [
+      ["glass", {}, []], ["stone", { "2,-1,0": "hopper" }, []], ["stone", {}, [[2, 0, 0]]],
+    ] as const) {
+      const w = world({ "2,0,0": wall, ...neighbors });
+      assert.equal(routeWire(w, [0, 0, 0], [6, 0, 0], "east", { via: "observers", avoid }).ok, false);
+    }
+  });
   it("runs dust and puts a repeater in before the signal dies", () => {
     const r = routeWire(world({ "20,0,0": "dropper" }), [0, 0, 0], [20, 0, 0], "east");
     assert.ok(r.ok, !r.ok ? r.message : "");

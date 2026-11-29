@@ -51,6 +51,15 @@ describe("expectations", () => {
     );
   });
 
+  it("measures one pair of separate arrivals in every run", () => {
+    const pair = { ...s, expectations: [{ type: "arrival-pair" as const, item: "a", spacingTicks: 8 }] };
+    const arrivals = (counts: number[]) => ({ ...run({}), samples: counts.map((a, i) => ({ tick: 8 * i, stored: { a } })) });
+    assert.ok(evaluateExpectations(pair, [arrivals([3, 4, 5])])[0]!.passed);
+    for (const counts of [[0, 2], [0, 1], [0, 1, 1, 2], [0, 1, 2, 3]]) {
+      assert.ok(!evaluateExpectations(pair, [arrivals([0, 1, 2]), arrivals(counts)])[0]!.passed);
+    }
+  });
+
   it("defaults to placement with updates and storage-port measurement", () => {
     assert.equal(s.placement, "with-updates");
     assert.deepEqual(s.measure, {});

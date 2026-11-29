@@ -23,6 +23,7 @@
 import { REDSTONE_RELEVANT } from "./blocks.js";
 import { DIR_VECTORS, type Dir, type HorizontalDir, OPPOSITE, type Vec3, add, eq, key, sub } from "./geometry.js";
 import { conductsRedstone } from "./routing.js";
+import { observerWire } from "./observer-wire.js";
 
 /** What the wire router needs to know about the world. */
 export interface WireWorld {
@@ -36,9 +37,13 @@ export interface WireWorld {
   readonly max: Vec3;
 }
 
-export type WireElement =
+type LevelElement =
   | { readonly pos: Vec3; readonly kind: "dust" }
   | { readonly pos: Vec3; readonly kind: "repeater"; readonly towards: HorizontalDir; readonly delay: 1 | 2 | 3 | 4 };
+
+export type WireElement = LevelElement
+  | { readonly pos: Vec3; readonly kind: "receiver" }
+  | { readonly pos: Vec3; readonly kind: "observer"; readonly watching: Dir };
 
 export type WireResult =
   | {
@@ -56,6 +61,8 @@ export type WireResult =
   | { readonly ok: false; readonly message: string };
 
 export interface WireOptions {
+  /** Default: preserve the level. Observer chains emit a two-tick pulse on each separated edge. */
+  readonly via?: "dust" | "observers";
   /** Signal strength at the start cell (default 15: a repeater, torch or lever feeds it) */
   readonly strength?: number;
   /** At least this many game ticks from source to target; repeaters are set or added for it */
@@ -73,7 +80,7 @@ const DOWN: Vec3 = [0, -1, 0];
 const CONNECTS_ANY = /^minecraft:(redstone_wire|redstone_torch|redstone_wall_torch|lever|.*_button|redstone_block|target|comparator|daylight_detector|tripwire_hook|detector_rail|.*_pressure_plate|lectern|trapped_chest)$/;
 
 interface Node {
-  readonly el: WireElement;
+  readonly el: LevelElement;
   /** Direction of travel into this element */
   readonly dir: HorizontalDir;
   /** Strength this element puts out */
@@ -89,6 +96,7 @@ interface Node {
  * power).
  */
 export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir: HorizontalDir | undefined, opts: WireOptions = {}): WireResult {
+  if (opts.via === "observers") return observerWire(world, start, target, opts);
   const strength0 = opts.strength ?? 15;
   const maxNodes = opts.maxNodes ?? 60_000;
   const inBox = (p: Vec3) => p.every((v, i) => v >= world.min[i]! && v <= world.max[i]!);
@@ -141,7 +149,7 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
    * predecessor) and the cell its signal goes to next (`next`)? Checks
    * everything that depends on both neighbours.
    */
-  const valid = (el: WireElement, prev: Vec3 | undefined, next: Vec3, path: readonly Node[]): boolean => {
+  const valid = (el: LevelElement, prev: Vec3 | undefined, next: Vec3, path: readonly Node[]): boolean => {
     const p = el.pos;
     const { cells, supports } = own(path);
     const sup = add(p, DOWN);
@@ -224,7 +232,7 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
   };
   // A state is dominated by one at the same place that got there no dearer with no less strength
   const seen = new Map<string, Array<{ g: number; out: number }>>();
-  const add0 = (el: WireElement, dir: HorizontalDir, out: number, g: number, parent: Node | undefined) => {
+  const add0 = (el: LevelElement, dir: HorizontalDir, out: number, g: number, parent: Node | undefined) => {
     const k = `${key(el.pos)}|${el.kind}|${dir}`;
     const list = seen.get(k) ?? [];
     if (list.some((x) => x.g <= g && x.out >= out)) return;
@@ -265,7 +273,7 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && valid(cur.el, prevPos, add(cur.el.pos, DIR_VECTORS[cur.dir]), before)) {
       return finish(path, opts.minDelayTicks ?? 0);
     }
-    const moves: Array<{ el: WireElement; dir: HorizontalDir; out: number; cost: number }> = [];
+    const moves: Array<{ el: LevelElement; dir: HorizontalDir; out: number; cost: number }> = [];
     const dirs = cur.el.kind === "repeater" ? [cur.el.towards] : HORIZONTAL.filter((d) => !prevPos || !eq(add(cur.el.pos, DIR_VECTORS[d]), prevPos));
     for (const d of dirs) {
       const flat = add(cur.el.pos, DIR_VECTORS[d]);

@@ -1079,7 +1079,7 @@ export class ComponentBuilder {
         const b = blocks.get(key(add(start, DIR_VECTORS[OPPOSITE[d]])));
         if (b && ["minecraft:repeater", "minecraft:comparator"].includes(b.block.id) && b.block.props["facing"] === OPPOSITE[d]) sourceDir = d;
       }
-      const powered = poweredCells(blocks.values());
+      const powered = poweredCells(blocks.values(), { pulses: w.opts.via === "observers" });
       const m = w.opts.margin ?? 6;
       const min: Vec3 = [0, 1, 2].map((i) => Math.min(start[i]!, target[i]!) - m) as unknown as Vec3;
       const max: Vec3 = [0, 1, 2].map((i) => Math.max(start[i]!, target[i]!) + m) as unknown as Vec3;
@@ -1115,6 +1115,8 @@ export class ComponentBuilder {
           block:
             e.kind === "dust"
               ? makeBlock("redstone_wire", {})
+              : e.kind === "observer" ? makeBlock("observer", { facing: e.watching, powered: false })
+              : e.kind === "receiver" ? makeBlock("iron_trapdoor", {})
               : makeBlock("repeater", { facing: OPPOSITE[e.towards], delay: e.delay, locked: false, powered: false }),
         })),
       ];
@@ -1127,7 +1129,7 @@ export class ComponentBuilder {
         direction: "out",
         kind: "signal",
         cells: [target],
-        description: `${r.delayTicks} game ticks, strength ${r.strength}`,
+        description: `${w.opts.via === "observers" ? "2-tick pulse on each edge; " : ""}${r.delayTicks} game ticks, strength ${r.strength}`,
         ...(Array.isArray(w.to) ? { optional: true } : {}),
       };
       const ports = new Map([

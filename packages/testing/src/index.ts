@@ -89,6 +89,8 @@ export interface Measurement {
 }
 
 export type Expectation =
+  /** Exactly two single-item arrivals. Use tick samples to measure the time between their edges. */
+  | { readonly type: "arrival-pair"; readonly item: string; readonly spacingTicks: number }
   | { readonly type: "rate-at-least"; readonly item: string; readonly perHour: number }
   /** E.g. 0 for an item that must not arrive (crosstalk from a neighbouring container) */
   | { readonly type: "rate-at-most"; readonly item: string; readonly perHour: number }
@@ -284,6 +286,20 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
   const events = runs.flatMap((r) => r.events);
   return s.expectations.map((e): ExpectationResult => {
     switch (e.type) {
+      case "arrival-pair": {
+        const gaps = runs.map(({ samples }) => {
+          const arrivals: number[] = [];
+          for (let i = 1; i < samples.length; i++) {
+            const sample = samples[i]!;
+            const n = (sample.stored[e.item] ?? 0) - (samples[i - 1]!.stored[e.item] ?? 0);
+            if (n === 1) arrivals.push(sample.tick);
+            else if (n !== 0) return undefined;
+          }
+          return arrivals.length === 2 ? arrivals[1]! - arrivals[0]! : undefined;
+        });
+        return { expectation: e, passed: gaps.length > 0 && gaps.every((gap) => gap === e.spacingTicks),
+          message: `Two arrivals ${e.spacingTicks} ticks apart expected; measured: ${gaps.map((gap) => gap ?? "no separate pair").join(", ")}.` };
+      }
       case "rate-at-least": {
         const m = summary[e.item]?.mean ?? 0;
         return { expectation: e, passed: m >= e.perHour, message: `${e.item}: ${m.toFixed(1)}/h measured, at least ${e.perHour}/h expected.` };

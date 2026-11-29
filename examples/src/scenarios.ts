@@ -32,6 +32,7 @@ import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { streamTest } from "./item-stream.js";
 import { distributorScenario } from "./deep-water-distributor.js";
+import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
 
 const CROPS = ["items", "block-updates", "random-ticks", "fake-player"] as const;
 
@@ -512,6 +513,13 @@ export function cactusFarm16(): Scenario {
 }
 
 export const scenarios: Record<string, () => Scenario> = {
+  "observer-wire": observerWireScenario,
+  "comparator-clock-1": () => clockScenario("comparator", 1),
+  "comparator-clock-2": () => clockScenario("comparator", 2),
+  "comparator-clock-3": () => clockScenario("comparator", 3),
+  "comparator-clock-4": () => clockScenario("comparator", 4),
+  "hopper-clock": () => clockScenario("hopper"),
+  "pulse-extender": extenderScenario,
   "deep-water-distributor": distributorScenario,
   ...Object.fromEntries(streamJoints.map((joint) => [`item-stream-${joint}`, () => streamTest(joint)])),
   "hopper-line-throughput": hopperLineThroughput,
