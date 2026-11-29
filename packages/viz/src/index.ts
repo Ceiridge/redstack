@@ -153,6 +153,20 @@ export interface HtmlOptions {
   readonly glb?: Uint8Array;
 }
 
+/** View from +z at azimuth 0, from +x at 90. Elevation is measured from the horizon. */
+export function figureDirection(camera: string | null): [number, number, number] {
+  if (camera === null) return [0.9, 0.75, 0.55];
+  const parts = camera.split(",");
+  const [azimuth, elevation] = parts.map(Number);
+  if (parts.length !== 2 || parts.some((part) => !part.trim()) || !Number.isFinite(azimuth) ||
+      !Number.isFinite(elevation) || Math.abs(elevation!) >= 90) {
+    throw new Error("Use ?camera=azimuth,elevation in degrees, with elevation between -90 and 90 (exclusive).");
+  }
+  const a = (azimuth! % 360) * Math.PI / 180;
+  const e = elevation! * Math.PI / 180;
+  return [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)];
+}
+
 /** three.js, pinned; loaded from jsDelivr only when a 3D model is embedded. */
 const THREE_VERSION = "0.170.0";
 
@@ -207,7 +221,7 @@ export function toHtml(model: VizModel, options: HtmlOptions = {}): string {
   body.figure header, body.figure .bar, body.figure aside, body.figure .hint { display:none; }
   body.figure main { display:block; padding:0; }
   body.figure #three { height:100vh; border:0; border-radius:0; }
-  body.figure #three canvas { border-radius:0; }
+    body.figure #three canvas { border-radius:0; }
   aside section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:12px; }
   aside h2 { font-size:13px; color:var(--muted); margin:0 0 8px; font-weight:600; }
   ul { margin:0; padding-left:18px; } li { margin:3px 0; }
@@ -220,7 +234,7 @@ ${has3d ? `<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.ne
 <body>
 <header><h1>${esc(model.name)}</h1><div class="sub">redstack viewer · ${has3d ? "drag to orbit, pinch or scroll to zoom · " : ""}hover or tap blocks for details</div></header>
 <div class="bar">
-  ${has3d ? `<button id="tab3d" aria-pressed="true">3D</button><button id="tabdebug" aria-pressed="false">Debug</button><span class="sep"></span>` : ""}
+  ${has3d ? `<button id="tab3d" aria-pressed="true">3D</button><button id="tabdebug" aria-pressed="false">Debug</button><a id="figurelink" hidden>Open this angle as a figure</a><span class="sep"></span>` : ""}
   <span id="debugtools" style="display:contents">
     <button id="rl" title="Rotate left">⟲</button><button id="rr" title="Rotate right">⟳</button>
     <span class="layer">Layers ≤ <b id="yl"></b><input id="y" type="range" min="${minY}" max="${maxY}" value="${maxY}"></span>
@@ -267,6 +281,7 @@ for (const id of ["y", "flows", "hl"]) $(id).addEventListener("input", draw);
 draw();
 ${has3d ? `const show = (three) => {
   $("three").hidden = !three; $("view").hidden = three;
+  $("figurelink").hidden = !three || !$("figurelink").hasAttribute("href");
   $("debugtools").style.display = three ? "none" : "contents";
   $("tab3d").setAttribute("aria-pressed", String(three)); $("tabdebug").setAttribute("aria-pressed", String(!three));
 };
@@ -292,7 +307,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(4, 10, 6); scene.add(sun);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  const resize = () => { const w = box.clientWidth, h = box.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.render(scene, camera); };
+  const resize = () => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.render(scene, camera); };
   new ResizeObserver(resize).observe(box);
   const bytes = Uint8Array.from(atob("${glb}"), (c) => c.charCodeAt(0));
   const marks = new THREE.Group(); scene.add(marks);
@@ -316,26 +331,50 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
       cube.renderOrder = 10;
       marks.add(cube);
     }
-    // Frame the model: start from its bounding sphere, then scale the distance
-    // until the projected corners fill about 85 % of the view
+    // Fit the occupied cells. Empty corners of a terraced build need no margin.
     const sphere = mesh.getBoundingSphere(new THREE.Sphere());
-    const dir = new THREE.Vector3(0.9, 0.75, 0.55).normalize();
-    const corners = [];
-    for (const x of [mesh.min.x, mesh.max.x]) for (const y of [mesh.min.y, mesh.max.y]) for (const z of [mesh.min.z, mesh.max.z]) corners.push(new THREE.Vector3(x, y, z));
-    resize();
-    let dist = sphere.radius * 3;
-    for (let i = 0; i < 4; i++) {
-      camera.position.copy(sphere.center).addScaledVector(dir, dist);
-      camera.lookAt(sphere.center);
-      camera.updateMatrixWorld();
-      const extent = Math.max(...corners.map((c) => { const p = c.clone().project(camera); return Math.max(Math.abs(p.x), Math.abs(p.y)); }));
-      dist *= extent / 0.85;
+    const directionFor = ${figureDirection.toString()};
+    let dir;
+    try {
+      dir = new THREE.Vector3(...directionFor(new URL(location.href).searchParams.get("camera"))).normalize();
+    } catch (error) {
+      document.body.classList.remove("figure");
+      box.querySelector(".hint").textContent = error.message;
+      return;
     }
+    resize();
+    const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize();
+    const up = new THREE.Vector3().crossVectors(dir, right);
+    const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.90;
+    const offset = new THREE.Vector3();
+    const halfWidth = halfHeight * camera.aspect;
+    let dist = 1;
+    for (const block of model.blocks) {
+      offset.fromArray(block.pos).addScalar(0.5).add(off).sub(sphere.center);
+      // A unit cube fits inside a sphere of radius sqrt(3)/2.
+      const r = Math.sqrt(3) / 2;
+      const depth = offset.dot(dir);
+      dist = Math.max(dist, depth + (Math.abs(offset.dot(up)) + r * Math.hypot(1, halfHeight)) / halfHeight,
+        depth + (Math.abs(offset.dot(right)) + r * Math.hypot(1, halfWidth)) / halfWidth);
+    }
+    camera.far = Math.max(camera.far, dist + sphere.radius * 2);
     camera.position.copy(sphere.center).addScaledVector(dir, dist);
     controls.target.copy(sphere.center);
     controls.update();
+    const link = document.getElementById("figurelink");
+    const updateLink = () => {
+      const azimuth = THREE.MathUtils.radToDeg(controls.getAzimuthalAngle());
+      const elevation = THREE.MathUtils.clamp(90 - THREE.MathUtils.radToDeg(controls.getPolarAngle()), -89.99, 89.99);
+      const url = new URL(location.href);
+      url.searchParams.set("camera", azimuth.toFixed(2) + "," + elevation.toFixed(2));
+      url.hash = "figure";
+      link.href = url.href;
+    };
+    controls.addEventListener("change", updateLink);
+    updateLink();
+    link.hidden = box.hidden;
     resize();
-  }, (e) => { box.querySelector(".hint").textContent = "3D model failed to load: " + e; });
+  }, (e) => { document.body.classList.remove("figure"); box.querySelector(".hint").textContent = "3D model failed to load: " + e; });
   document.getElementById("hl").addEventListener("input", (e) => { marks.visible = e.target.checked; renderer.render(scene, camera); });
   renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 }

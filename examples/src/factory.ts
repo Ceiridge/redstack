@@ -1,30 +1,36 @@
 /**
- * Showcase for the README: three CrafterRows of eight crafters stacked into
- * one wall – a chest of ingredients above each crafter, a chest of results
- * below it. Each row is game-tested (examples/src/scenarios.ts,
- * crafter-row); the stack is rendered, not measured as a whole.
+ * A cutaway crafting hall for the README. The narrow upper rows make
+ * chests and furnaces. The lower row shows the four separate piston feeds.
+ * Colored shulker boxes mark ingredient hoppers. Chests receive results.
+ * The individual row designs have Fabric scenarios; the hall is a showcase.
  */
 
-import { B, assembly } from "@redstack/core";
-import { CrafterRow, type Recipe } from "@redstack/stdlib";
+import { B, add, assembly } from "@redstack/core";
+import { CrafterRow, PatternCrafter, type Recipe } from "@redstack/stdlib";
 
-const ROWS: Array<{ recipe: Recipe }> = [
-  { recipe: { pattern: ["PPP", "P.P", "PPP"], key: { P: "minecraft:oak_planks" }, result: "minecraft:chest" } },
-  { recipe: { pattern: ["CCC", "C.C", "CCC"], key: { C: "minecraft:cobblestone" }, result: "minecraft:furnace" } },
-  { recipe: { pattern: ["SSS", "...", "..."], key: { S: "minecraft:stone" }, result: "minecraft:stone_slab", count: 6 } },
+const ROWS: Recipe[] = [
+  PatternCrafter.defaults.recipe,
+  CrafterRow.defaults.recipe,
+  { pattern: ["CCC", "C.C", "CCC"], key: { C: "minecraft:cobblestone" }, result: "minecraft:furnace" },
 ];
+const boxes: Record<string, string> = {
+  "minecraft:oak_planks": "orange", "minecraft:cobblestone": "light_gray",
+  "minecraft:iron_ingot": "white", "minecraft:redstone": "red",
+};
 
 export function factory(crafters = 8) {
   return assembly("crafter-wall", (f) => {
-    ROWS.forEach((row, level) => {
-      const y = 7 * level;
-      f.add(CrafterRow({ recipe: row.recipe, crafters })).at([0, y, 0]);
-      for (let i = 0; i < crafters; i++) {
-        f.block(B.chest()).at([2 * i, y + 2, 0]);
-        f.block(B.chest()).at([2 * i, y - 3, 0]);
+    ROWS.forEach((recipe, level) => {
+      const origin = [0, 4 * level, -10 * level] as const;
+      const count = level === 0 ? Math.ceil(crafters / 4) + 1 : crafters;
+      const row = f.add(CrafterRow, { recipe, crafters: count }).at(origin);
+      for (const port of row.template.portView.values()) {
+        const pos = add(origin, port.cells[0]!);
+        if (port.direction === "out") f.block(B.chest()).at(pos);
+        else f.block(B.of(`minecraft:${boxes[port.item!]}_shulker_box`)).at(add(pos, [0, 1, 0]));
       }
     });
-  });
+  }, { materials: { solid: "minecraft:waxed_oxidized_cut_copper" } });
 }
 
 export default factory();

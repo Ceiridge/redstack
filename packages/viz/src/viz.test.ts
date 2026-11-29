@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { B, assembly, component, runChecks } from "@redstack/core";
 import { registry } from "@redstack/nucleation";
 import { analyzeFlow } from "@redstack/flow";
-import { blockStyle, toHtml, toSvg, toVizModel } from "./index.js";
+import { blockStyle, figureDirection, toHtml, toSvg, toVizModel } from "./index.js";
 
 const Source = component({ name: "Source", params: { rate: 20_000 } }, (c, { rate }) => {
   const h = c.block(B.hopper().outputTo("forward"));
@@ -72,6 +72,13 @@ describe("svg renderer", () => {
 });
 
 describe("html viewer", () => {
+  it("selects a reproducible figure angle in degrees", () => {
+    assert.deepEqual(figureDirection(null), [0.9, 0.75, 0.55]);
+    assert.deepEqual(figureDirection("0,0"), [0, 0, 1]);
+    const [x, y, z] = figureDirection("90,30");
+    assert.ok(Math.abs(x - Math.sqrt(3) / 2) < 1e-10 && Math.abs(y - 0.5) < 1e-10 && Math.abs(z) < 1e-10);
+    for (const value of ["45", "15,", "nan,4", "20,-90", "15,2,3"]) assert.throws(() => figureDirection(value), /degrees/);
+  });
   it("is standalone: inlines the renderer and the model, escapes closing tags", () => {
     const html = toHtml({ ...model(), name: "a </script> b" });
     assert.match(html, /export function renderSvg/);

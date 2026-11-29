@@ -43,6 +43,14 @@ for (const core of [a, b]) for (const side of ["West", "East"])
 **Every number has an origin** (`game-mechanic`, `measured`, `estimate`) and every component a maturity (`draft` → `unverified` → `game-tested` → `server-verified`).
 
 
+## Reproduce a 3D camera angle
+
+In the viewer's 3D tab, orbit the model and select **Open this angle as a figure**.
+Copy the resulting URL to reuse the angle in a render. For example: `factory-3d.html?camera=-24,29#figure`.
+`camera` takes the azimuth and elevation in degrees. Azimuth 0 looks from +z. Azimuth 90 looks from +x.
+Elevation must be greater than −90 and less than 90. The viewer fits the model to the image size.
+`#figure` hides the controls. Without `camera` the viewer uses its default angle.
+
 ## Economy
 
 With `--prices` (a JSON price list, see [`market-static`](packages/market-static/src/index.ts); [`examples/prices/example.json`](examples/prices/example.json) has invented numbers) it adds revenue, purchases, profit per hour and payback time.

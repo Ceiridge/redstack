@@ -93,6 +93,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Isometric SVG renderer (no dependencies, flat colours), hopper directions, flow labels, findings
 - [x] Standalone interactive viewer: rotate, cut away layers, toggle overlays, list of findings (`redstack render -o x.html`)
 - [x] Textured 3D view (Nucleation mesh + three.js), findings as boxes, `#figure` mode for pictures
+- [x] Choose a 3D camera angle for repeatable screenshots. The README figure shows single- and multi-ingredient crafting rows.
 - [x] Colours and shapes from block facts instead of a hard-coded table
 - [x] Events from in-game tests in the viewer (`--report`: backed-up hoppers, lost items, failed expectations in place)
 - [ ] Comparison of two runs

@@ -44,5 +44,5 @@ if (existsSync(defaultResourcePackPath())) {
   // Hero picture: the blocks only, no findings or flow labels
   const facResolved = factory().resolve();
   writeFileSync("out/factory-3d.html", toHtml(toVizModel(facResolved, undefined, [], { registry }), { glb: meshGlb(facResolved) }));
-  console.log("out/figure-3d.html, out/kelp-farm-3d.html, out/kelp-twin-3d.html (run scripts/figures.sh for the PNGs)");
+  console.log("3D viewers ready in out/ (including factory-3d.html). Run scripts/figures.sh for the PNGs.");
 }
