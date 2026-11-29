@@ -8,6 +8,7 @@ import {
   meshGlb,
   nucleationReader,
   nucleationWriter,
+  readHopperMinecarts,
   registry,
   schematicComponent,
   toNucleationSchematic,
@@ -100,6 +101,31 @@ describe("container contents", () => {
 });
 
 describe("block entities on import", () => {
+  it("imports empty hopper carts at their sub-block positions with their saved velocity", () => {
+    const a = assembly("track", (c) => void c.block(B.stone()).at([0, 0, 0])).resolve();
+    const s = toNucleationSchematic(a);
+    try {
+      s.addEntityFromSnbt('{id:"minecraft:hopper_minecart",Pos:[0.5d,1.0625d,0.5d],Motion:[-0.125d,0d,0d]}');
+      s.addEntityFromSnbt('{id:"minecraft:item_frame",Pos:[1d,1d,1d]}');
+      assert.deepEqual(readHopperMinecarts(Buffer.from(s.toLitematicB64(), "base64"), "litematic"),
+        [{ at: [0.5, 1.0625, 0.5], motion: [-0.125, 0, 0] }]);
+    } finally {
+      s.clearContents();
+    }
+  });
+
+  it("can omit block entity data without removing the block", () => {
+    const a = assembly("bins", (c) => {
+      c.block(B.hopper().containing(["minecraft:stone", 5])).at([0, 0, 0]);
+      c.block(B.chest().containing(["minecraft:stone", 4])).at([1, 0, 0]);
+    }).resolve();
+    const { bytes } = nucleationWriter.write(a, { format: "litematic" });
+    const imported = schematicComponent({ name: "Bins", bytes, format: "litematic", includeBlockEntity: (pos) => pos[0] === 1 });
+    const r = assembly("filtered", (c) => void c.add(imported)).resolve();
+    assert.equal(r.blocks.get("0,0,0")?.block.id, "minecraft:hopper");
+    assert.equal(r.blocks.get("0,0,0")?.block.items?.length ?? 0, 0);
+    assert.equal(r.blocks.get("1,0,0")?.block.items?.[0]?.count, 4);
+  });
   it("come back as contents and fields after a litematic round trip", () => {
     const a = assembly("be", (f) => {
       f.block(B.hopper().containing(["minecraft:stone", 18], ["minecraft:stick", 4])).at([0, 0, 0]);

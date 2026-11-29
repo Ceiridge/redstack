@@ -8,6 +8,8 @@ import {
   CactusCell,
   CactusRow,
   Chest,
+  CompostCell,
+  mossCompost,
   Crafter,
   CrafterRow,
   DeepWaterDistributor,
@@ -46,6 +48,23 @@ function strandedHoppers(r: ResolvedAssembly, target: string): string[] {
 }
 
 const errorsAndWarnings = (r: ResolvedAssembly) => runChecks(r, { registry }).filter((d) => d.severity !== "info");
+
+describe("CompostCell", () => {
+  it("converts a slow feed at the recipe yield with one guaranteed layer", () => {
+    for (const recipe of Object.values(mossCompost)) {
+      const r = assembly("compost", (c) => {
+        c.add(SupplyChest, { item: recipe.item, perHour: 600 }).at([0, 1, 0]).to(CompostCell({ recipe })).to(Chest);
+      }).resolve();
+      assert.deepEqual(errorsAndWarnings(r), []);
+      assert.ok(Math.abs(analyzeFlow(r).storedPerHour["minecraft:bone_meal"]! - 600 / (1 + 6 / recipe.chance)) < 1e-6);
+    }
+  });
+  it("rejects impossible compost chances", () => {
+    for (const chance of [0, -1, NaN, 1.01]) {
+      assert.throws(() => assembly("bad", (c) => void c.add(CompostCell, { recipe: { ...mossCompost.block, chance } })).resolve(), /compost chance/);
+    }
+  });
+});
 
 describe("ItemStream", () => {
   for (const joint of streamJoints) {

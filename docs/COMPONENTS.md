@@ -7,7 +7,8 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `CactusRow` (`CactusSlice`, `CactusRowCap`) | game-tested | survival per breaker, model matches a 16-cell farm |
 | `CactusCell` | game-tested | the earlier ring design, kept for comparison |
 | `HopperLine` | game-tested | 9,000 items/h measured = model |
-| `ItemStream` | game-tested | Two-wide water channel. All five joints passed 71,640 cobblestone/h in three runs each. Feed aligned item entities at `in`. Collect both lanes at `out`. [Geometry and test limits](experiments/water-streams.md#itemstream) |
+| `CompostCell` | game-tested | A hopper feeds the composter from above. A second hopper extracts bone meal below. Three Fabric runs with moss blocks: **729 ± 20 bone meal/h**. [Model and bank design](experiments/moss-composting.md) |
+| `ItemStream` | game-tested | Two-wide water channel. All six joints passed 71,640 cobblestone/h in three runs each. With `joint: "trapdoor"` the side inlet aligns loose items against a waterlogged chest. The other tests fed aligned items. Collect both lanes at `out`. [Geometry and test limits](experiments/water-streams.md#itemstream) |
 | `DeepWaterDistributor` | game-tested | Four sources with three taps each delivered 76,016 slabs/h into boxes. Feed loose items at `in`. Connect a receiver below each tap at `out`. The first taps fill first. [Loader comparison](experiments/water-streams.md#loader-stream-comparison) |
 | `Chest`, `SupplyChest` | game-tested | storage and test fixture in every scenario |
 | `KelpBonemealCore` | game-tested | 18,000 bone meal/h → ≈ 16,800 kelp/h, model matches |
@@ -31,6 +32,16 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `wire` | game-tested | a TorchClock wired over a wall to a pulse counter two blocks up, past a hopper line: every pulse arrives (3,600/h), the hopper line keeps 9,000/h; the PatternCrafter's clock line, now routed, 8 elements instead of 14, same rates |
 
 *game-tested* = passes on the Fabric test server with Minecraft 26.3; not yet confirmed on a production server.
+
+`CompostCell({ recipe: mossCompost.carpet })` models a moss-carpet feed. Use `inletHopper: false` directly under a downward tap.
+The composter accepts mixed compostable drops in the game. The rate model assumes the single ingredient in `recipe`.
+[`compostBank(segments, recipe, feedPerHour)`](../examples/src/compost-bank.ts) connects three composters per segment to a common store.
+The first taps fill first. More segments help only when the downstream taps get items.
+
+`route(from, to, { via: "water" })` takes loose items from above. The target must be an unlocked hopper one block below the inlet.
+The router tries both shortest horizontal axis orders. It places walls, a floor and fresh sources with dry signs over ice.
+Existing blocks and reserved cells can rule out both orders. Use `ItemStream` for a stepped run or `DeepWaterDistributor` for multiple taps.
+The `water-route` test delivered all 256 items around a bend across two dry joints. That is a delivery test rather than a capacity measurement.
 
 `wire(from, to, { via: "observers" })` sends a two-tick pulse on each separated input edge.
 It can cross one conducting wall block and climb vertically. The router never replaces the wall.

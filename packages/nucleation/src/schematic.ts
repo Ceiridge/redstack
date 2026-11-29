@@ -83,6 +83,22 @@ function parse(bytes: Uint8Array, format: SchematicFormat): Schematic {
   throw new Error(`Import of ${format} is not wired up yet.`);
 }
 
+/** Positions and velocities in the file's coordinate frame. Inventories and UUIDs are not copied. */
+export function readHopperMinecarts(bytes: Uint8Array, format: SchematicFormat): Array<{ at: Vec3; motion: Vec3 }> {
+  const schematic = parse(bytes, format);
+  try {
+    const entities = JSON.parse(schematic.getEntitiesJson()) as Array<{
+      id: string; position: Vec3; nbt: { Motion?: { List: { Double: number }[] } };
+    }>;
+    return entities.filter((e) => e.id === "minecraft:hopper_minecart").map((e) => {
+      const v = e.nbt.Motion?.List;
+      return { at: e.position, motion: [v?.[0]?.Double ?? 0, v?.[1]?.Double ?? 0, v?.[2]?.Double ?? 0] };
+    });
+  } finally {
+    schematic.clearContents();
+  }
+}
+
 export const nucleationReader: SchematicReader = {
   id: "nucleation",
   read(bytes, format) {
@@ -228,6 +244,8 @@ export interface SchematicComponentOptions {
   readonly setup?: (c: ComponentBuilder, find: (match: string | ((block: string) => boolean)) => Placed[]) => void;
   /** Leave out blocks (position in the design's frame, lowest corner at 0,0,0), e.g. a storage hall to replace */
   readonly exclude?: (pos: Vec3, block: string) => boolean;
+  /** Import the block but omit its saved inventory or other data when this returns false. */
+  readonly includeBlockEntity?: (pos: Vec3, block: string) => boolean;
 }
 
 /**
@@ -245,7 +263,7 @@ export function schematicComponent(o: SchematicComponentOptions): ComponentType 
       if (o.exclude?.(pos, b.block)) continue;
       const { id, props } = parseBlockString(b.block);
       let spec = B.of(id, props);
-      if (b.nbt) {
+      if (b.nbt && (o.includeBlockEntity?.(pos, b.block) ?? true)) {
         const { items, data } = blockEntityFields(b.nbt);
         if (items.length) spec = spec.withSlots(items);
         if (Object.keys(data).length) spec = spec.withData(data);

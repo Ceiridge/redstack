@@ -106,10 +106,11 @@ The router places transport between fixed components. Choosing the positions and
   - [x] Crafter for shaped recipes with several ingredients: `PatternCrafter` (seeded grid, fires only while all feeds are backed up; pistons 2,000/h, chests 3,600/h, game-tested including running dry and restarting); `crafts` rates in the flow model (the scarcest ingredient sets the pace)
   - [x] Fold the feed detectors under `PatternCrafter`. Share one clock across multi-ingredient `CrafterRow` grids and stop the row if any feed runs dry.
   - [x] Start and measure Fsaulpaugh's kelp V2 on 26.3: 17,056 raw kelp/h or 600 dried blocks/h at 2,000 bone blocks/h ([test](experiments/kelp-v2.md)).
+  - [x] Benchmark the Tier 2 moss factory and its composting roof. Extract a reusable `CompostCell` and scale it under water taps ([measurements](experiments/moss-composting.md)).
   - [x] Faster shulker loading: `FastShulkerLoader`, two hoppers per box, 18,000/h (game-tested). A TNT cobblestone farm (~208,000/h) needs 12 of them
   - [ ] Water-based collection; a TNT-duper module of our own
   - [ ] Item transport modes beyond hopper chains, each a game-tested gadget with rate, cost and limits:
-    - [x] `ItemStream`: level or downhill two-wide channel with five tested joints. All five passed 71,640 items/h on Fabric. Router integration remains open.
+    - [x] `ItemStream`: level or downhill two-wide channel. The level point-to-point water router uses the sign-and-ice joint.
     - [x] `DeepWaterDistributor`: 76,016 slabs/h into boxes. Compared with the loader stream from Mauschu's slab crafter at the same feed.
     - ice (items sliding on packed/blue ice; whether ice under a water stream helps is to be measured)
     - minecarts: chest/hopper minecarts for long distances and batches; a hopper minecart pulls 20 items/s from a container above (Java), unloading stays the bottleneck
@@ -145,6 +146,6 @@ The router places transport between fixed components. Choosing the positions and
 
 ## Next steps
 1. Real prices: the donutflipper price history converter (phase 2b) – the kelp farm only pays if kelp sells for ≥ 1.075 × bone meal, and the optimizer is only as good as its prices
-2. Item transport: integrate the tested water channels and collectors with the router (`route(…, { via: "water" })`).
+2. Extend `route(…, { via: "water" })` beyond level point-to-point channels: downhill routes, more than one bend and multiple taps.
 3. Mirrored variants as options in the layout search (`free({ mirror: true })`)
 4. Water-based collection and transport modes in the router, our own TNT-duper module

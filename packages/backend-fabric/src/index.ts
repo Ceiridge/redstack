@@ -69,6 +69,7 @@ const STALE_TICKS = 40;
 export class FabricCarpetBackend implements TestBackend {
   readonly id = "fabric-carpet";
   readonly capabilities: ReadonlySet<Capability> = new Set<Capability>([
+    "composting",
     "redstone",
     "block-updates",
     "items",
@@ -201,7 +202,9 @@ export class FabricCarpetBackend implements TestBackend {
     const bot = this.#opts.botName;
     if (s.measure.player) await server.command(`clear ${bot}`);
     for (const act of s.actions) {
-      if (act.type === "insert") await this.#insert(server, w(act.at), act.item, act.count, act.stack ?? 64);
+      if (act.type === "hopper-minecart") {
+        await server.ok(`summon minecraft:hopper_minecart ${w(act.at).join(" ")} {Motion:[${act.motion.map((v) => `${v}d`).join(",")}]}`, /Summoned/);
+      } else if (act.type === "insert") await this.#insert(server, w(act.at), act.item, act.count, act.stack ?? 64);
       else if (act.type === "wait") await server.sprint(act.ticks);
       else if (act.type === "set") await server.ok(`setblock ${w(act.at).join(" ")} ${act.block}`, /Changed the block/);
       else if (act.type === "use") await this.#use(server, a, act.at, act.from ?? standingCell(a, act.at), afk);

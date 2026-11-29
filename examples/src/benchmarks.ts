@@ -9,6 +9,7 @@
  *   tnt-duper-cobblestone-farm.litematic   donut.build "TNT Duper Cobblestone Farm"
  *   kelp-farm-v2.litematic                 schemat.io tu7vbz, "kelp farm V2 /4 shulkers of kelp blocks per hour" by Fsaulpaugh
  *   tuff-deepslate-slab-crafter.litematic  shulkr.com, "Mauschu's Tuff and Deepslate Slab Crafter" (design Mauschu, schematic Shadow)
+ *   tier-2-bonemeal-factory.litematic      "Tier 2 Bonemeal Factory" (file author: RavvixSMP)
  *
  * Run with: pnpm test:game:benchmarks [name...]
  */
@@ -17,8 +18,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { B, DIR_VECTORS, type ComponentType, type Dir, type Vec3, add, assembly, component, hopperItemsPerHour, key } from "@redstack/core";
 import { Chest, ShulkerLoader } from "@redstack/stdlib";
-import { schematicComponent } from "@redstack/nucleation";
-import { type Scenario, scenario } from "@redstack/testing";
+import { readHopperMinecarts, schematicComponent } from "@redstack/nucleation";
+import { type Action, type Scenario, scenario } from "@redstack/testing";
 import { slabStreamFeed, slabStreamWindow } from "./deep-water-distributor.js";
 
 const DIR = process.env["REDSTACK_BENCHMARKS"] ?? resolve(import.meta.dirname, "../benchmarks");
@@ -207,7 +208,50 @@ function kelpV2Throughput(dry: boolean): Scenario {
   });
 }
 
+/** Adapt RavvixSMP's snapshot to Fabric 26.3. Three runs gained 8,089 ± 154 bone meal/h in stationary inventories. */
+export function tier2BonemealBenchmark(roofOnly = false): Scenario {
+  const bytes = readFileSync(resolve(DIR, "tier-2-bonemeal-factory.litematic"));
+  const Farm = schematicComponent({ name: "Tier2BonemealFactory", bytes, format: "litematic",
+    exclude: (pos) => roofOnly && pos[1] < 53,
+    // Keep the hydraulic barriers. Nucleation 0.12.3 emits invalid SNBT for the instruction signs.
+    includeBlockEntity: (_, block) => !block.startsWith("minecraft:oak_sign[") && !block.startsWith("minecraft:oak_wall_sign["),
+  });
+  const a = assembly(roofOnly ? "tier-2-compost-roof" : "tier-2-bonemeal-factory", (c) => void c.add(Farm)).resolve();
+  const meal = "minecraft:bone_meal";
+  // Waterlogged chests turn and align the drops on the seam between the two roof lanes.
+  const corners: Vec3[] = [[18, 56, 24], [1, 56, 21]];
+  const turns: Action[] = corners.map((at) => ({ type: "set", at, block: "minecraft:chest[waterlogged=true]" }));
+  if (roofOnly) return scenario(a, {
+    placement: "strict", requires: ["items", "block-updates", "composting"],
+    durationTicks: 12_000, warmupTicks: 4_000, sampleEveryTicks: 2_000, repeats: 3, actions: turns,
+    feeds: [{ at: [21, 56, 25], item: "minecraft:moss_block", perHour: 30_000, everyTicks: 80 }],
+    measure: { items: [meal], containers: positionsOf(a.blocks.values(), "minecraft:hopper", "minecraft:chest") },
+    expectations: [{ type: "rate-at-least", item: meal, perHour: 2_000 }],
+  });
+  const actions: Action[] = [...turns, ...readHopperMinecarts(bytes, "litematic").map((cart) => ({ type: "hopper-minecart" as const, ...cart }))];
+  for (const { pos, block } of a.blocks.values()) {
+    if (block.id !== "minecraft:dispenser") continue;
+    const target = a.blocks.get(key(add(pos, DIR_VECTORS[block.props["facing"] as Dir])))?.block.id;
+    if (target === "minecraft:moss_block") actions.push({ type: "insert", at: pos, item: meal, count: 256 });
+    else if (target === "minecraft:oak_leaves" || (!target && ["north", "south"].includes(String(block.props["facing"])))) {
+      actions.push({ type: "insert", at: pos, item: "minecraft:water_bucket", count: 1 });
+    }
+  }
+  // This is the subtract comparator's reference chest, not the empty-box feed. Sixteen slots give signal 9.
+  actions.push({ type: "insert", at: [19, 53, 27], item: "minecraft:shulker_box", count: 16, stack: 1 },
+    { type: "use", at: [19, 21, 22] });
+  return scenario(a, {
+    placement: "strict", requires: ["items", "block-updates", "redstone", "fake-player", "composting"],
+    durationTicks: 28_000, warmupTicks: 16_000, sampleEveryTicks: 2_000, repeats: 3, actions,
+    measure: { items: [meal], containers: positionsOf(a.blocks.values(), "minecraft:hopper", "minecraft:chest", "minecraft:dropper",
+      "minecraft:dispenser", "minecraft:shulker_box") },
+    expectations: [{ type: "rate-at-least", item: meal, perHour: 7_000 }],
+  });
+}
+
 export const scenarios: Record<string, () => Scenario> = {
+  "tier-2-bonemeal-factory": tier2BonemealBenchmark,
+  "tier-2-compost-roof": () => tier2BonemealBenchmark(true),
   "slab-loader-stream": () => slabLoaderStream(false),
   "slab-stream-control": () => slabLoaderStream(true),
   "small-fast-kelp-farm": kelpBenchmark,

@@ -14,6 +14,7 @@ import { type FlowAnalysis, analyzeFlow } from "@redstack/flow";
 
 /** What a backend can simulate. Scenarios require capabilities, backends provide them. */
 export type Capability =
+  | "composting"
   | "redstone"
   | "block-updates"
   | "items"
@@ -44,6 +45,8 @@ export interface TestWorld {
 
 /** Preparation actions. Positions in assembly coordinates. More (chunk reload) will follow. */
 export type Action =
+  /** Place an empty hopper cart at its exact position, with velocity in blocks per tick. */
+  | { readonly type: "hopper-minecart"; readonly at: Vec3; readonly motion: Vec3 }
   /** Fills slots from 0 on, `stack` items per slot (default 64; 1 for shulker boxes, tools …) */
   | { readonly type: "insert"; readonly at: Vec3; readonly item: string; readonly count: number; readonly stack?: number }
   | { readonly type: "wait"; readonly ticks: number }

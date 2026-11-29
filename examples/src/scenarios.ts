@@ -32,6 +32,8 @@ import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { streamTest, waterRouteScenario } from "./item-stream.js";
 import { distributorScenario } from "./deep-water-distributor.js";
+import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
+import { waterComposterScenario } from "./water-composter.js";
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
 
 const CROPS = ["items", "block-updates", "random-ticks", "fake-player"] as const;
@@ -521,6 +523,9 @@ export const scenarios: Record<string, () => Scenario> = {
   "hopper-clock": () => clockScenario("hopper"),
   "pulse-extender": extenderScenario,
   "deep-water-distributor": distributorScenario,
+  "compost-bank": compostBankScenario,
+  "compost-cell": compostCellScenario,
+  "water-composter": waterComposterScenario,
   "water-route": waterRouteScenario,
   ...Object.fromEntries(streamJoints.map((joint) => [`item-stream-${joint}`, () => streamTest(joint)])),
   "hopper-line-throughput": hopperLineThroughput,
