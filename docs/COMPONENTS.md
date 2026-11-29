@@ -20,7 +20,7 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `SmelterArray` | game-tested | 4 furnaces: 1,440 stone/h after the warm-up (= model) |
 | `Crafter` | game-tested | fires only on a full grid, so the recipe cannot be pre-empted: planks → 1,127 chests/h, zero buttons, plates or sticks |
 | `PatternCrafter` | game-tested | any recipe, shaped with several ingredients too, fed from up to four sides. A seeded grid keeps the pattern, and it fires only while every feed is backed up, so a slot never runs empty: pistons 2,000/h, chests 3,600/h, nothing but the result, clean stop and restart when an ingredient runs out |
-| `CrafterRow` | game-tested | compact and stackable: 2 blocks per crafter, one clock, gate and switch for the row, one feeding hopper per crafter; 4 crafters: 3,990 chests/h (model 4,000), nothing else |
+| `CrafterRow` | game-tested | One clock, gate and switch for the row. One ingredient: 2 blocks per grid and 3,993 chests/h from four grids. Two to four ingredients: one hopper and detector per ingredient per grid. Two piston grids: 0 with one feed empty, 3,986 pistons/h after refill (model 4,000). |
 | `TorchClock` | game-tested | any period from 12 game ticks in steps of 4, a lever that holds it (saved off), a lockable output; 12/20/36/100 ticks measured exactly on Fabric and mc-tick; cannot carry two pulses |
 | `EdgeDetector` | game-tested | observer watching a note block: a 2-tick pulse on every edge (measured: twice the clock's rate) |
 | `PulseCounter` | game-tested | test fixture: a dropper drops one item into a chest per rising edge |
@@ -28,4 +28,9 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `wire` | game-tested | a TorchClock wired over a wall to a pulse counter two blocks up, past a hopper line: every pulse arrives (3,600/h), the hopper line keeps 9,000/h; the PatternCrafter's clock line, now routed, 8 elements instead of 14, same rates |
 
 *game-tested* = passes on the Fabric test server with Minecraft 26.3; not yet confirmed on a production server.
+
+`CrafterRow` keeps `in0`, `in1`, … for one ingredient. For multiple ingredients use `in0_west`, `in0_north`, … for each grid.
+`patternCrafterFeeds(recipe, numberOfIngredients)` gives the item for each face. Connect a receiver to each `out0`, `out1`, … .
+The multi-ingredient row has an eight-block pitch. Its lever at `(-4,-1,-7)` starts the clock. The schematic starts off.
+`PatternCrafter` uses the same folded detectors. For the chest recipe it uses 58 blocks with one feed (previously 115) or 106 with four (previously 134).
 

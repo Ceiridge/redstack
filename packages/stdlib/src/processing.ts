@@ -1,4 +1,4 @@
-import { B, M, type Vec3, component, hopperItemsPerHour } from "@redstack/core";
+import { B, M, type ComponentBuilder, type Vec3, component, hopperItemsPerHour } from "@redstack/core";
 import { TorchClock, torchClockPeriod } from "./redstone.js";
 import { itemsForSignal } from "./shulker.js";
 
@@ -262,6 +262,73 @@ export function patternCrafterFeeds(recipe: Recipe, faces = 4): CrafterFeed[] {
   return feeds;
 }
 
+const pistonRecipe: Recipe = {
+  pattern: ["PPP", "CIC", "CRC"],
+  key: { R: "minecraft:redstone", C: "minecraft:cobblestone", I: "minecraft:iron_ingot", P: "minecraft:oak_planks" },
+  result: "minecraft:piston",
+};
+
+function supportedDust(c: ComponentBuilder, p: Vec3) {
+  c.block(wire()).at(p);
+  c.block(c.material(M.solid)).at([p[0], p[1] - 1, p[2]]);
+}
+
+function placeSeededCrafter(c: ComponentBuilder, recipe: Recipe, x: number) {
+  const disabled = disabledSlots(recipe);
+  const seed = recipe.pattern.flatMap((row, y) => [0, 1, 2].flatMap((col) => {
+    const id = recipe.key[row[col] ?? " "];
+    return id ? [{ slot: y * 3 + col, id, count: 1 }] : [];
+  }));
+  const crafter = c.block(B.of("minecraft:crafter", { orientation: "down_north" })
+    .withSlots(seed).withData(disabled.length ? { disabled_slots: `[I;${disabled.join(",")}]` } : {})).at([x, 0, 0]);
+  const barrel = c.block(B.of("minecraft:barrel", { facing: "up" })).below(crafter);
+  return c.block(B.hopper().outputTo("down")).below(barrel);
+}
+
+function patternPeriod(c: ComponentBuilder, recipe: Recipe, feeds: readonly CrafterFeed[]) {
+  const ticksPerItem = 72_000 / hopperItemsPerHour(c.env);
+  return torchClockPeriod(1.1 * Math.max(...feeds.map((f) => f.perCraft * ticksPerItem), (recipe.count ?? 1) * ticksPerItem, 12));
+}
+
+/** One seeded grid. Each used feed has a threshold detector folded under its two dust cells. */
+const PatternCell = component({ name: "PatternCell", params: { recipe: pistonRecipe, faces: 4 } }, (c, { recipe, faces }) => {
+  const feeds = patternCrafterFeeds(recipe, faces);
+  const out = placeSeededCrafter(c, recipe, 0);
+  const cover = c.block(c.material(M.solid)).at([0, 1, 0]);
+  c.input("fire", cover, { kind: "signal", description: "One rising edge per craft." });
+  c.output("out", out.down, { item: recipe.result });
+  // Shortest arcs on the perimeter lead each lit torch to the gate at (-2,-2,-3).
+  const perimeter = Array.from({ length: 24 }, (_, i) => turn([-3 + i % 6, -2, -3], Math.floor(i / 6)));
+  const used = new Set<number>([1]);
+  for (const feed of feeds) {
+    const k = FACES.indexOf(feed.face);
+    const at = (v: Vec3) => turn(v, k);
+    const hopper = c.block(B.hopper().outputTo(turnDir("east", k))).at(at([-1, 0, 0]));
+    const comparator = c.block(B.comparator("compare").signalTowards(turnDir("north", k))).at(at([-1, 0, -1]));
+    c.block(c.material(M.solid)).below(comparator);
+    supportedDust(c, at([-1, 0, -2]));
+    supportedDust(c, at([-2, 0, -2]));
+    c.block(B.of("minecraft:redstone_wall_torch", { facing: turnDir("west", k), lit: true })).at(at([-3, -1, -2]));
+    const start = (23 + k * 6) % 24;
+    const step = (1 - start + 24) % 24 <= 12 ? 1 : -1;
+    for (let i = start; i !== 1; i = (i + step + 24) % 24) used.add(i);
+    c.input(feed.face, hopper, { item: feed.item });
+  }
+  for (const i of used) supportedDust(c, perimeter[i]!);
+  c.output("notReady", [-2, -2, -4], { kind: "signal", description: "High while any feeding hopper is below signal 2." });
+  c.crafts(feeds.map((f) => ({ from: f.face, item: f.item, perCraft: f.perCraft })), "out", {
+    output: recipe.result, outputPerCraft: recipe.count ?? 1, maxCraftsPerHour: 72_000 / patternPeriod(c, recipe, feeds),
+  }, "game-mechanic", "One craft per clock period when every feed is ready.");
+});
+
+const PatternLock = component({ name: "PatternLock" }, (c) => {
+  supportedDust(c, [0, 1, 0]);
+  const lock = c.block(B.repeater(1).signalTowards("north")).at([0, 1, -1]);
+  c.block(c.material(M.solid)).below(lock);
+  c.input("in", [0, 0, 0], { kind: "signal" });
+  c.output("out", lock, { kind: "signal" });
+});
+
 /**
  * Crafter for any recipe – shaped with several ingredients too – that can
  * never craft the wrong thing, fed from up to four sides.
@@ -279,8 +346,8 @@ export function patternCrafterFeeds(recipe: Recipe, faces = 4): CrafterFeed[] {
  * (a hopper directly under a crafter pulls its grid empty). The feeding hoppers
  * sit west, north, east and south (`patternCrafterFeeds` tells which takes
  * what). A comparator reads each; two dust behind it are the threshold
- * (signal ≥ 2), a torch inverts it to "not ready", a dust ring under the
- * torches collects those and locks a repeater between a torch clock and the
+ * (signal ≥ 2). A torch on the lower support inverts it to "not ready".
+ * Dust from the used faces locks a repeater between a torch clock and the
  * dust on top of the crafter's top block. The clock's period follows from
  * the recipe: the slowest ingredient, at 8 game ticks per item and face.
  *
@@ -303,11 +370,7 @@ export const PatternCrafter = component(
     description: "Crafts any recipe (shaped, several ingredients) from up to four fed sides; seeded, never crafts anything else. Inputs: west, north, east, south. Output: out.",
     status: "game-tested",
     params: {
-      recipe: {
-        pattern: ["PPP", "CIC", "CRC"],
-        key: { R: "minecraft:redstone", C: "minecraft:cobblestone", I: "minecraft:iron_ingot", P: "minecraft:oak_planks" },
-        result: "minecraft:piston",
-      } as Recipe,
+      recipe: pistonRecipe,
       /** Faces to feed (1–4); at least one per ingredient */
       faces: 4,
       /** Saved running; by default saved off – flip the clock's lever to start */
@@ -316,71 +379,26 @@ export const PatternCrafter = component(
   },
   (c, { recipe, faces, on }) => {
     const feeds = patternCrafterFeeds(recipe, faces);
-    const solid = () => B.of(c.material(M.solid));
-    const dust = (p: Vec3) => {
-      c.block(wire()).at(p);
-      c.block(solid()).at([p[0], p[1] - 1, p[2]]);
-    };
-    const disabled = disabledSlots(recipe);
-    const seed = recipe.pattern.flatMap((row, y) =>
-      [0, 1, 2].flatMap((x) => (recipe.key[row[x] ?? " "] ? [{ slot: y * 3 + x, id: recipe.key[row[x]!]!, count: 1 }] : [])),
-    );
-    c.block(
-      B.of("minecraft:crafter", { orientation: "down_north", triggered: false, crafting: false })
-        .withSlots(seed)
-        .withData(disabled.length ? { disabled_slots: `[I;${disabled.join(",")}]` } : {}),
-    ).at([0, 0, 0]);
-    // The crafter ejects into a barrel: a hopper right below the crafter would pull the grid empty
-    c.block(B.of("minecraft:barrel", { facing: "up", open: false })).at([0, -1, 0]);
-    const out = c.block(B.hopper().outputTo("down")).at([0, -2, 0]);
-
-    // Feeding hoppers and their "not ready" torches, built for the west face and turned.
-    // The cells the feeding hoppers come in through stay free of wiring
-    const approach: Vec3[] = [];
-    feeds.forEach((feed, i) => {
+    const cell = c.add(PatternCell, { recipe, faces }).at([0, 0, 0]);
+    const approach = feeds.flatMap((feed) => {
       const k = FACES.indexOf(feed.face);
-      const at = (v: Vec3) => turn(v, k);
-      const hopper = c.block(B.hopper().outputTo(turnDir("east", k))).at(at([-1, 0, 0]));
-      c.block(B.comparator("compare").signalTowards(turnDir("north", k))).at(at([-1, 0, -1]));
-      c.block(solid()).at(at([-1, -1, -1]));
-      dust(at([-1, 0, -2])); // signal s
-      dust(at([-2, 0, -2])); // s − 1: powers the block only for s ≥ 2
-      c.block(solid()).at(at([-3, 0, -2]));
-      c.block(B.of("minecraft:redstone_wall_torch", { facing: turnDir("west", k), lit: true })).at(at([-4, 0, -2]));
-      approach.push(at([-2, 0, 0]), at([-2, 1, 0]));
-      c.input(feed.face, hopper, { item: feed.item, description: `${feed.item} (${i + 1} of ${feeds.length} feeds)` });
+      c.expose(feed.face, cell.port(feed.face));
+      return [turn([-2, 0, 0], k), turn([-2, 1, 0], k)];
     });
-
-    // Ring under the torches: on while any feed is not ready
-    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) if (Math.abs(x) === 4 || Math.abs(z) === 4) dust([x, -1, z]);
-    // Torch clock; the ring locks its output repeater (the gate) from the south
-    const perItem = 8; // game ticks per item and hopper
-    const need = Math.max(...feeds.map((f) => f.perCraft * perItem), (recipe.count ?? 1) * perItem, 12) * 1.1;
-    const clock = c.add(TorchClock({ period: need, on })).at([-4, -1, -6]);
-    const period = torchClockPeriod(need);
-    c.block(B.repeater(1).signalTowards("north")).at([-2, -1, -5]);
-    c.block(solid()).at([-2, -2, -5]);
-
-    // Clock → the block on top of the crafter, laid by the wire router
-    c.block(solid()).at([0, 1, 0]);
-    c.wire(clock.port("out"), [0, 1, 0], { avoid: approach });
-
-    c.output("out", out.down, { item: recipe.result });
-    const craftsPerHour = 72_000 / period;
-    c.crafts(
-      feeds.map((f) => ({ from: f.face, item: f.item, perCraft: f.perCraft })),
-      "out",
-      { output: recipe.result, outputPerCraft: recipe.count ?? 1, maxCraftsPerHour: craftsPerHour },
-      "game-mechanic",
-      `clock period ${period} game ticks`,
-    );
-    c.note(`Clock period ${period} game ticks: ${Math.round(craftsPerHour)} crafts/h once every feed is backed up.`);
+    const period = patternPeriod(c, recipe, feeds);
+    const clock = c.add(TorchClock({ period, on })).at([-4, -1, -6]);
+    const lock = c.add(PatternLock).at([-2, -2, -4]);
+    c.connect(cell.port("notReady"), lock.port("in"));
+    c.connect(lock.port("out"), clock.port("lock"));
+    c.wire(clock.port("out"), cell.port("fire"), { avoid: approach });
+    c.expose("out", cell.port("out"));
+    c.note(`Clock period ${period} game ticks: ${Math.round(72_000 / period)} crafts/h once every feed is backed up.`);
     c.note("Starts only after the grid and the feeding hoppers fill up (about 63 items per slot plus 23 per hopper).");
   },
 );
 
 /**
- * A row of seeded crafters for a one-ingredient recipe, two blocks per
+ * A row of seeded crafters. For a one-ingredient recipe it takes two blocks per
  * crafter, sharing one clock, one gate and one switch – the compact,
  * stackable counterpart of PatternCrafter.
  *
@@ -398,11 +416,15 @@ export const PatternCrafter = component(
  *
  * Measured (Fabric, 26.3): 4 crafters, planks → 3,990 chests/h (model
  * 4,000), nothing but chests, nothing on the ground.
+ * For two to four ingredients, each grid has one feed per ingredient and an eight-block pitch.
+ * Ports: `in0_west`, `in0_north`, etc. in patternCrafterFeeds order; `out0`, `out1`, etc.
+ * Any missing feed locks the clock for all grids. The lever is at (-4,-1,-7).
+ * Fabric 26.3: two piston grids resumed at 3,986 pistons/h after the last ingredient was supplied.
  */
 export const CrafterRow = component(
   {
     name: "CrafterRow",
-    description: "Row of seeded crafters (one ingredient), shared clock and gate. Inputs: in0…; outputs: out0…",
+    description: "Seeded crafters with a shared clock and gate. One to four ingredients, one hopper per ingredient per grid.",
     status: "game-tested",
     params: {
       recipe: { pattern: ["PPP", "P.P", "PPP"], key: { P: "minecraft:oak_planks" }, result: "minecraft:chest" } as Recipe,
@@ -411,6 +433,12 @@ export const CrafterRow = component(
     },
   },
   (c, { recipe, crafters, on }) => {
+    if (!Number.isSafeInteger(crafters) || crafters < 1) throw new Error("CrafterRow: use a positive integer for crafters.");
+    const ingredients = new Set(recipe.pattern.join("").split("").map((ch) => recipe.key[ch]).filter(Boolean));
+    if (ingredients.size > 1) {
+      multiIngredientRow(c, recipe, crafters, ingredients.size, on);
+      return;
+    }
     const feeds = patternCrafterFeeds(recipe, 1);
     const item = feeds[0]!.item;
     const n = feeds[0]!.perCraft;
@@ -419,18 +447,10 @@ export const CrafterRow = component(
       c.block(wire()).at(p);
       c.block(solid()).at([p[0], p[1] - 1, p[2]]);
     };
-    const disabled = disabledSlots(recipe);
-    const seed = recipe.pattern.flatMap((row, y) => [0, 1, 2].flatMap((x) => (recipe.key[row[x] ?? " "] ? [{ slot: y * 3 + x, id: item, count: 1 }] : [])));
     const last = 2 * (crafters - 1);
     for (let i = 0; i < crafters; i++) {
       const x = 2 * i;
-      c.block(
-        B.of("minecraft:crafter", { orientation: "down_north", triggered: false, crafting: false })
-          .withSlots(seed)
-          .withData(disabled.length ? { disabled_slots: `[I;${disabled.join(",")}]` } : {}),
-      ).at([x, 0, 0]);
-      c.block(B.of("minecraft:barrel", { facing: "up", open: false })).at([x, -1, 0]);
-      const out = c.block(B.hopper().outputTo("down")).at([x, -2, 0]);
+      const out = placeSeededCrafter(c, recipe, x);
       const feed = c.block(B.hopper().outputTo("down")).at([x, 1, 0]);
       // Readiness: comparator → threshold (2 dust) → block → torch (on = not ready)
       c.block(B.comparator("compare").signalTowards("south")).at([x, 1, 1]);
@@ -469,3 +489,47 @@ export const CrafterRow = component(
     c.note(`${crafters} × ${Math.round(perCrafter)} crafts/h once every feeding hopper is backed up; switch: lever at (−4, 2, −1), saved ${on ? "on" : "off"}.`);
   },
 );
+
+/** Spread the clock above the feed chests. Combine all feed alarms below the row. */
+function multiIngredientRow(c: ComponentBuilder, recipe: Recipe, count: number, faces: number, on: boolean) {
+  const feeds = patternCrafterFeeds(recipe, faces);
+  const period = patternPeriod(c, recipe, feeds);
+  const drive = c.add(RowDrive, { count, on, period }).at([0, 0, 0]);
+  for (let i = 0; i < count; i++) {
+    const cell = c.add(PatternCell, { recipe, faces }).at([8 * i, 0, 0]);
+    for (const feed of feeds) c.expose(`in${i}_${feed.face}`, cell.port(feed.face));
+    c.expose(`out${i}`, cell.port("out"));
+    c.connect(drive.port("fire"), cell.port("fire"));
+    c.connect(cell.port("notReady"), drive.port("lock"));
+  }
+  c.note(`One clock, period ${period} game ticks. Flip the lever at (-4,-1,-7) to start. Any missing ingredient holds the row.`);
+}
+
+const RowDrive = component({ name: "RowDrive", params: { count: 2, on: false, period: 36 } }, (c, { count, on, period }) => {
+  const clock = c.add(TorchClock, { period, on }).at([-4, -2, -7]);
+  c.input("clock", [-1, -2, -7], { kind: "signal", optional: true });
+  c.connect(clock.port("out"), c.port("clock"));
+  const diode = (p: Vec3, towards: "north" | "west" | "east") => {
+    const repeater = c.block(B.repeater(1).signalTowards(towards)).at(p);
+    c.block(c.material(M.solid)).below(repeater);
+  };
+  diode([-2, -2, -6], "north");
+  const last = 8 * (count - 1);
+  for (let i = 0; i < count; i++) {
+    const x = 8 * i;
+    diode([x - 2, -2, -4], "north");
+    c.block(wire()).at([x, 2, 0]); // on the cover above the crafter
+  }
+  for (let x = -2; x <= last - 2; x++) {
+    if (x % 8 === 2) diode([x, -2, -5], "west");
+    else supportedDust(c, [x, -2, -5]);
+  }
+  for (let i = 0; i <= 5; i++) supportedDust(c, [-1, -2 + i, -7 + i]);
+  for (let z = -1; z <= 0; z++) supportedDust(c, [-1, 3, z]);
+  for (let x = -1; x <= last; x++) {
+    if (x % 8 === 3) diode([x, 3, 1], "east");
+    else supportedDust(c, [x, 3, 1]);
+  }
+  c.input("lock", Array.from({ length: count }, (_, i): Vec3 => [8 * i - 2, -2, -4]), { kind: "signal", description: "High if any feed needs items." });
+  c.output("fire", Array.from({ length: count }, (_, i): Vec3 => [8 * i, 1, 0]), { kind: "signal", description: `One rising edge per ${period} game ticks when all feeds are ready.` });
+});

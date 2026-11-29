@@ -3,7 +3,7 @@
  * Run with: pnpm test:game [name...]
  */
 
-import { B, type Vec3, assembly } from "@redstack/core";
+import { B, type Vec3, add, assembly } from "@redstack/core";
 import {
   Chest,
   Crafter,
@@ -376,6 +376,37 @@ export function crafterRowScenario(): Scenario {
   });
 }
 
+/** Withhold one ingredient at one end. The common gate must stop both grids, then restart on refill. */
+function pistonRow(resume: boolean): Scenario {
+  const recipe = PatternCrafter.defaults.recipe;
+  const r = assembly("piston-row", (c) => {
+    const row = c.add(CrafterRow, { recipe, crafters: 2 }).at([0, 0, 0]);
+    for (let i = 0; i < 2; i++) {
+      for (const { face, item } of patternCrafterFeeds(recipe)) {
+        const name = `in${i}_${face}`;
+        const inlet = row.template.portView.get(name)!.cells[0]!;
+        const supply = c.add(SupplyChest, { item }, name).at(add(inlet, [0, 1, 0]));
+        c.connect(supply.port("out"), row.port(name));
+      }
+      const name = `out${i}`;
+      const store = c.add(Chest, {}, name).at(row.template.portView.get(name)!.cells[0]!);
+      c.connect(row.port(name), store.port("in"));
+    }
+  }).resolve();
+  const fills = [...r.instances.values()].filter((i) => i.template.typeName === "SupplyChest").map((i) => ({
+    type: "insert" as const, item: i.ports.get("out")!.item!, at: i.origin, count: 27 * 64,
+  }));
+  const withheld = fills.pop()!;
+  return scenario(r, {
+    name: resume ? "piston-row-resume" : "piston-row-starved",
+    durationTicks: 8_000, warmupTicks: resume ? 2_000 : 0, sampleEveryTicks: 500,
+    actions: [...fills, { type: "use", at: [-4, -1, -7] }, ...(resume ? [{ type: "wait" as const, ticks: 5_000 }, withheld] : [])],
+    measure: { items: [recipe.result] },
+    expectations: resume ? [{ type: "matches-flow-model", tolerance: 0.02 }, { type: "no-ground-items" }]
+      : [{ type: "rate-at-most", item: "*", perHour: 0 }, { type: "no-ground-items" }],
+  });
+}
+
 /** EdgeDetector behind a TorchClock: a pulse on both edges, so twice the clock's rate. */
 export function edgeDetectorScenario(): Scenario {
   const r = assembly("edge-detector", (f) => {
@@ -498,6 +529,8 @@ export const scenarios: Record<string, () => Scenario> = {
   "edge-detector": edgeDetectorScenario,
   wire: wireScenario,
   "crafter-row": crafterRowScenario,
+  "piston-row-starved": () => pistonRow(false),
+  "piston-row-resume": () => pistonRow(true),
   "pattern-crafter": () => patternCrafterScenario(),
   "pattern-crafter-resume": () => patternCrafterScenario(true),
   "pattern-crafter-chest": () =>

@@ -102,6 +102,7 @@ The router places transport between fixed components. Choosing the positions and
 ### Phase 5 – Standard library and AI loop
 - [ ] 10–20 proven components (rebuilt from proven designs, respecting licences and credits), each with a test and docs. Game-tested so far: HopperLine, Chest, DoubleChest, SupplyChest, CactusRow, KelpBonemealCore, PlayerPickup, ShulkerLoader, FastShulkerLoader, ShulkerUnloader, ItemFilter, SmelterArray, Crafter (single-ingredient and shapeless recipes), PatternCrafter (any recipe)
   - [x] Crafter for shaped recipes with several ingredients: `PatternCrafter` (seeded grid, fires only while all feeds are backed up; pistons 2,000/h, chests 3,600/h, game-tested including running dry and restarting); `crafts` rates in the flow model (the scarcest ingredient sets the pace)
+  - [x] Fold the feed detectors under `PatternCrafter`. Share one clock across multi-ingredient `CrafterRow` grids and stop the row if any feed runs dry.
   - [x] Faster shulker loading: `FastShulkerLoader`, two hoppers per box, 18,000/h (game-tested). A TNT cobblestone farm (~208,000/h) needs 12 of them
   - [ ] Water-based collection; a TNT-duper module of our own
   - [ ] Item transport modes beyond hopper chains, each a game-tested gadget with rate, cost and limits:

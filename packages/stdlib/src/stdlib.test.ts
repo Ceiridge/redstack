@@ -9,10 +9,12 @@ import {
   CactusRow,
   Chest,
   Crafter,
+  CrafterRow,
   DeepWaterDistributor,
   HopperLine,
   ItemStream,
   KelpBonemealCore,
+  PatternCrafter,
   PlayerPickup,
   SupplyChest,
   cactusGrowthPerHour,
@@ -89,6 +91,28 @@ describe("HopperLine", () => {
     };
     assert.equal(rate(), 9000);
     assert.equal(rate(withSettings(VANILLA_26_3, { id: "fast", hopperTransferTicks: 4 })), 18_000);
+  });
+});
+
+describe("Seeded crafting", () => {
+  it("builds a detector only for each used face", () => {
+    for (const faces of [1, 2, 3, 4]) {
+      const r = assembly("pattern", (c) => void c.add(PatternCrafter, { recipe: Crafter.defaults.recipe, faces }).at([0, 0, 0])).resolve();
+      const blocks = [...r.blocks.values()];
+      assert.equal(blocks.filter((b) => b.block.id === "minecraft:comparator").length, faces);
+      assert.ok(blocks.length <= (faces === 1 ? 60 : 110));
+      assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
+    }
+  });
+  it("shares one clock across four grids and filters each feed by ingredient", () => {
+    const r = assembly("row", (c) => void c.add(CrafterRow, { recipe: PatternCrafter.defaults.recipe }).at([0, 0, 0])).resolve();
+    const row = r.instances.get("CrafterRow#1")!;
+    for (let i = 0; i < 4; i++) {
+      assert.equal(row.template.portView.get(`in${i}_north`)?.item, "minecraft:cobblestone");
+      assert.equal(row.template.portView.get(`out${i}`)?.item, "minecraft:piston");
+    }
+    assert.equal([...r.blocks.values()].filter((b) => b.block.id === "minecraft:lever").length, 1);
+    assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
   });
 });
 
