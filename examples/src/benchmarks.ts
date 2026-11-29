@@ -19,6 +19,7 @@ import { B, type ComponentType, type Vec3, assembly, component, hopperItemsPerHo
 import { Chest, ShulkerLoader } from "@redstack/stdlib";
 import { schematicComponent } from "@redstack/nucleation";
 import { type Scenario, scenario } from "@redstack/testing";
+import { slabStreamFeed, slabStreamWindow } from "./deep-water-distributor.js";
 
 const DIR = process.env["REDSTACK_BENCHMARKS"] ?? resolve(import.meta.dirname, "../benchmarks");
 
@@ -150,7 +151,35 @@ export function slabCrafterBenchmark(lever = false, perHour = 20_000, durationTi
   });
 }
 
+/** Bypass the crafters. The control gives each floor hopper its own empty box to isolate the stream from the loaders. */
+function slabLoaderStream(independentBoxes: boolean): Scenario {
+  const taps: Vec3[] = [];
+  const Farm = load("tuff-deepslate-slab-crafter.litematic", "SlabCrafter", undefined, (pos, block) => {
+    if (!independentBoxes) return false;
+    const [x, y, z] = pos;
+    if (y < 4 || y > 5 || x > 18 || z < 3 || z > 21) return true;
+    if (y !== 4 || !block.startsWith("minecraft:hopper") || ![4, 8, 12, 16, 20].includes(z)) return false;
+    taps.push(pos);
+    return true;
+  });
+  const a = assembly(independentBoxes ? "slab-stream-control" : "slab-loader-stream", (c) => {
+    c.add(Farm).at([0, 0, 0]);
+    for (const pos of taps) {
+      const hopper = c.block(B.hopper().outputTo("down")).at(pos);
+      c.block(B.of("minecraft:shulker_box")).below(hopper);
+    }
+  }).resolve();
+  return scenario(a, {
+    ...slabStreamWindow,
+    placement: "strict",
+    feeds: [{ at: [17, 5, 4], ...slabStreamFeed }],
+    measure: { containers: positionsOf(a.blocks.values(), "minecraft:chest", "minecraft:shulker_box"), items: [slabStreamFeed.item] },
+  });
+}
+
 export const scenarios: Record<string, () => Scenario> = {
+  "slab-loader-stream": () => slabLoaderStream(false),
+  "slab-stream-control": () => slabLoaderStream(true),
   "small-fast-kelp-farm": kelpBenchmark,
   "tnt-duper-cobblestone-farm": tntCobbleBenchmark,
   "kelp-farm-v2": () => kelpV2Benchmark(),

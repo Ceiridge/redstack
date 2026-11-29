@@ -31,6 +31,7 @@ import { cactusFarm, cactusRingFarm } from "./cactus-farm.js";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { streamTest } from "./item-stream.js";
+import { distributorScenario } from "./deep-water-distributor.js";
 
 const CROPS = ["items", "block-updates", "random-ticks", "fake-player"] as const;
 
@@ -480,6 +481,7 @@ export function cactusFarm16(): Scenario {
 }
 
 export const scenarios: Record<string, () => Scenario> = {
+  "deep-water-distributor": distributorScenario,
   ...Object.fromEntries(streamJoints.map((joint) => [`item-stream-${joint}`, () => streamTest(joint)])),
   "hopper-line-throughput": hopperLineThroughput,
   "hopper-collector": hopperCollector,

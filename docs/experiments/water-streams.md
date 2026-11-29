@@ -79,6 +79,29 @@ hoppers and reach the next one; collectors and distributors belong right behind 
 
 ## Two designs studied
 
+### Loader stream comparison
+
+Does moving the taps closer to each source get slabs past full hoppers? Each test feeds finished tuff slabs directly into the stream.
+The nominal input is 80,000/h in batches every 80 ticks. Each run lasts 12,000 ticks with a 4,000-tick warm-up.
+The measurement counts slabs in boxes and storage chests. It excludes slabs still in hoppers.
+
+| Fabric 26.3, three runs each | Slabs/h (mean ± SD) | Loose items at the end |
+|---|---:|---:|
+| `slab-loader-stream`: Mauschu's original loaders, feed at (17,5,4) | 11,182 ± 0 | 5,256 |
+| `slab-stream-control`: same stream and floor taps, each tap pointing down into its own empty box | 36,005 ± 0 | 3,829 |
+| `deep-water-distributor`: independent boxes under taps at distances 1, 2 and 3 from each of four sources | 76,016 ± 0 | 0 |
+
+In the control, stacks stopped at (13,4,4) even with an empty box below each tap.
+The deep-water layout delivered 2.11 times the control rate. Its first hoppers backed up but later taps still collected slabs.
+One empty box per tap lasts the full test. This result does not measure box replacement.
+The 41,600/h whole-farm benchmark below uses raw block input and a different delivery pattern.
+
+An early fixture counted only the first box and reported 9,003/h. Giving each box its own storage port counted all twelve.
+The default distributor model uses the measured aggregate. Rates for other segment counts or hopper speeds are estimates.
+Run `pnpm test:game deep-water-distributor` and `pnpm test:game:benchmarks slab-loader-stream slab-stream-control`.
+
+### Benchmark farms
+
 Both downloaded by hand, not part of the repository (`examples/benchmarks/`, git-ignored); block entities
 (crafter slots, contents) are now imported too.
 

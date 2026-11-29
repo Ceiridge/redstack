@@ -1,4 +1,4 @@
-import { B, M, component, material } from "@redstack/core";
+import { B, M, type Vec3, component, hopperItemsPerHour, material } from "@redstack/core";
 
 export const streamJoints = ["lichen", "fence", "pane", "sign", "step"] as const;
 export type StreamJoint = (typeof streamJoints)[number];
@@ -7,18 +7,22 @@ const fence = material("streamFence", "#minecraft:wooden_fences", "oak_fence");
 const sign = material("streamSign", "#minecraft:wall_signs", "oak_wall_sign");
 const params = { joint: "lichen" as StreamJoint, segments: 3 };
 const reachLength = (joint: StreamJoint) => joint === "step" ? 7 : 8;
+const deepTaps = [1, 2, 3];
 
 /** One source and its run of flowing water. Local +z points downstream. */
 const Reach = component(
-  { name: "StreamReach", params: { joint: params.joint, index: 0 } },
-  (c, { joint, index }) => {
+  { name: "StreamReach", params: { joint: params.joint, index: 0, collect: false } },
+  (c, { joint, index, collect }) => {
     const solid = c.material(M.solid);
     const switchesSides = joint === "lichen" || joint === "fence" || joint === "pane";
     const length = reachLength(joint);
     const wet = index % 2;
-    c.fill(solid, [0, -1, 0], [1, -1, length - 1]);
-    for (const x of [-1, 2]) c.line(solid, [x, 0, 0], "south", length);
-    for (const x of [0, 1]) {
+    const lanes = collect ? 1 : 2;
+    const walls = [-1, lanes];
+    c.fill((p) => collect && deepTaps.includes(p[2]) ? B.hopper().outputTo("down") : B.of(solid),
+      [0, -1, 0], [lanes - 1, -1, length - 1]);
+    for (const x of walls) c.line(solid, [x, 0, 0], "south", length);
+    for (let x = 0; x < lanes; x++) {
       if (switchesSides && x !== wet) {
         const barrier = joint === "lichen" ? B.of("minecraft:glow_lichen", { down: true })
           : joint === "fence" ? B.of(c.material(fence)) : B.of("minecraft:glass_pane");
@@ -30,13 +34,38 @@ const Reach = component(
       }
     }
     if (index > 0 && joint === "sign") {
-      c.fill("minecraft:packed_ice", [0, -1, -1], [1, -1, -1]);
-      for (const x of [-1, 2]) c.block(solid).at([x, 0, -1]);
-      for (const x of [0, 1]) c.block(B.of(c.material(sign), { facing: x === 0 ? "east" : "west" })).at([x, 0, -1]);
+      c.fill("minecraft:packed_ice", [0, -1, -1], [lanes - 1, -1, -1]);
+      for (const x of walls) c.block(solid).at([x, 0, -1]);
+      for (let x = 0; x < lanes; x++) c.block(B.of(c.material(sign), { facing: x === 0 ? "east" : "west" })).at([x, 0, -1]);
     }
     if (index > 0 && joint === "step") {
       for (const x of [-1, 2]) c.block(solid).at([x, 1, 0]);
     }
+  },
+);
+
+/**
+ * Three downward taps in the deep water after each source. Feed loose items at the inlet.
+ * Fabric 26.3: four segments delivered 76,016 slabs/h into twelve boxes at a nominal 80,000/h feed.
+ * The first taps fill first. The output capacity applies to the sum across all receivers.
+ */
+export const DeepWaterDistributor = component(
+  { name: "DeepWaterDistributor", status: "game-tested", params: { segments: 4 } },
+  (c, { segments }) => {
+    if (!Number.isSafeInteger(segments) || segments < 1) throw new Error("DeepWaterDistributor: use a positive integer for segments.");
+    const outputs: Vec3[] = [];
+    c.block(c.material(M.solid)).at([0, 0, -1]);
+    for (let i = 0; i < segments; i++) {
+      const offset = 9 * i;
+      c.add(Reach, { joint: "sign", index: i, collect: true }).at([0, 0, offset]);
+      for (const z of deepTaps) outputs.push([0, -2, z + offset]);
+    }
+    c.block(c.material(M.solid)).at([0, 0, segments * 9 - 1]);
+    c.input("in", [0, 0, 0], { description: "Loose items in the source." });
+    c.output("out", outputs, { description: "One receiver directly below each tap." });
+    const hopperLimit = outputs.length * hopperItemsPerHour(c.env);
+    c.passes("in", "out", Math.min(hopperLimit, 76_016), segments === 4 && c.env.hopperTransferTicks === 8 && c.env.hopperAmount === 1 ? "measured" : "estimate",
+      "Sum across the taps, capped at the tested four-segment load. See docs/experiments/water-streams.md.");
   },
 );
 

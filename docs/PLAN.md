@@ -106,6 +106,7 @@ The router places transport between fixed components. Choosing the positions and
   - [ ] Water-based collection; a TNT-duper module of our own
   - [ ] Item transport modes beyond hopper chains, each a game-tested gadget with rate, cost and limits:
     - [x] `ItemStream`: level or downhill two-wide channel with five tested joints. All five passed 71,640 items/h on Fabric. Router integration remains open.
+    - [x] `DeepWaterDistributor`: 76,016 slabs/h into boxes. Compared with the loader stream from Mauschu's slab crafter at the same feed.
     - ice (items sliding on packed/blue ice; whether ice under a water stream helps is to be measured)
     - minecarts: chest/hopper minecarts for long distances and batches; a hopper minecart pulls 20 items/s from a container above (Java), unloading stays the bottleneck
     - dropper chains and bubble columns for going up

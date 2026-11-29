@@ -9,6 +9,7 @@ import {
   CactusRow,
   Chest,
   Crafter,
+  DeepWaterDistributor,
   HopperLine,
   ItemStream,
   KelpBonemealCore,
@@ -61,6 +62,21 @@ describe("ItemStream", () => {
     for (const segments of [0, -1, 1.5, NaN]) {
       assert.throws(() => ItemStream.instantiate({ segments }), /positive integer/);
     }
+  });
+});
+
+describe("DeepWaterDistributor", () => {
+  it("puts every outlet under a downward tap within three cells of a source", () => {
+    const r = assembly("taps", (c) => void c.add(DeepWaterDistributor).at([0, 0, 0])).resolve();
+    const outlets = r.instances.get("DeepWaterDistributor#1")!.ports.get("out")!.absCells;
+    assert.equal(outlets.length, 12);
+    for (const [x, y, z] of outlets) {
+      const tap = r.blocks.get(key([x, y + 1, z]))!;
+      assert.equal(tap.block.id, "minecraft:hopper");
+      assert.equal(tap.block.props["facing"], "down");
+      assert.ok([1, 2, 3].some((d) => r.blocks.get(key([x, y + 2, z - d]))?.block.id === "minecraft:water"));
+    }
+    assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
   });
 });
 
