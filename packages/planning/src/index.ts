@@ -12,7 +12,7 @@
 
 import { type ResolvedAssembly, billOfMaterials } from "@redstack/core";
 import type { ItemRates, Process, SiteNeeds } from "@redstack/economy";
-import { type FlowAnalysis, analyzeFlow } from "@redstack/flow";
+import { type FlowAnalysis, analyzeFlow, requiredInputs } from "@redstack/flow";
 
 export interface AssemblyProcessOptions {
   readonly id?: string;
@@ -53,10 +53,7 @@ export function processFromAssembly(a: ResolvedAssembly, opts: AssemblyProcessOp
     // Supply items that merely pass through into storage are no product
     if (!flow.externalItems.has(item) && r > 0) outputs[item] = r;
   }
-  const inputs: Record<string, number> = { ...flow.inputsPerHour };
-  for (const [item, r] of Object.entries(flow.convertedPerHour)) {
-    if (flow.externalItems.has(item) && r > 0) inputs[item] = (inputs[item] ?? 0) + r;
-  }
+  const inputs = requiredInputs(flow);
 
   const buildCost: Record<string, number> = {};
   if (opts.buildCost ?? true) {

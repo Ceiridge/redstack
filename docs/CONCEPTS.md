@@ -2,6 +2,17 @@
 
 How designs are written in redstack. The [README](../README.md) has the overview.
 
+## Operating instructions in the viewer
+
+`redstack all` writes an HTML viewer beside the schematic. `redstack render` can also write the viewer.
+Its Model panel lists recurring inputs and stored outputs per hour. Its startup panel lists exposed ports, supply outlets, storage and levers.
+Coordinates use the assembly origin. Set `description` on a port to explain what the player does there.
+Use `c.note("Release the lever to start.", lever)` to attach an instruction to a block.
+The viewer moves the instruction with the block when a parent rotates or mirrors the component.
+Use `c.note("Build the fluid walls first.")` for an instruction about the entire assembly.
+
+## Components and ports
+
 **Components nest.** A component has blocks, ports and a rate model, and may contain other components. A farm is just the top-level component, so a cell, a row of cells, a farm and a whole base compose the same way.
 
 ```ts

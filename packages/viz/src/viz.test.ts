@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { B, assembly, component, runChecks } from "@redstack/core";
+import { B, assembly, component, mirrored, runChecks } from "@redstack/core";
 import { registry } from "@redstack/nucleation";
 import { analyzeFlow } from "@redstack/flow";
 import { blockStyle, figureDirection, toHtml, toSvg, toVizModel } from "./index.js";
@@ -45,6 +45,37 @@ describe("viz model", () => {
 
   it("summarizes yield and fill time", () => {
     assert.ok(model().summary.some((s) => s.startsWith("stone: 9000.0/h")));
+  });
+
+  it("reports the consumed external input rather than the supply chest's capacity", () => {
+    const a = assembly("supply", (c) => {
+      c.output("feed", [0, 0, 0], { external: true, item: "minecraft:moss_block", rate: { basis: "estimate", perHour: 1000 } });
+      c.input("bin", [0, 0, 0]);
+      c.connect(c.port("feed"), c.port("bin"));
+      c.output("meal", [0, -1, 0]);
+      c.converts("bin", "meal", { input: "minecraft:moss_block", output: "minecraft:bone_meal", maxPerHour: 100, outputPerInput: 0.1 }, "estimate");
+      const store = c.add(Store).at([0, -1, 0]);
+      c.connect(c.port("meal"), store.port("in"));
+    }).resolve();
+    const m = toVizModel(a, analyzeFlow(a));
+    assert.ok(m.summary.includes("moss_block: 100.0/h required from outside"));
+    assert.ok(m.summary.includes("bone_meal: 10.0/h into storage"));
+  });
+
+  it("shows an exposed port, lever and operating note after mirroring and rotation", () => {
+    const Machine = component({ name: "Machine" }, (c) => {
+      const lever = c.block(B.of("lever", { powered: true })).at([1, 0, 0]);
+      c.input("start", lever, { kind: "signal", description: "Release to start." });
+      c.note("Keep <left> clear.", lever);
+    });
+    const a = assembly("machine", (c) => {
+      const child = c.add(mirrored(Machine)).at([5, 3, 2]).rotated(1);
+      c.expose("start", child.port("start"));
+    }).resolve();
+    const html = toHtml(toVizModel(a));
+    assert.match(html, /at \(5, 3, 1\)\. Release to start/);
+    assert.match(html, /\(5, 3, 1\): Keep &lt;left> clear/);
+    assert.match(html, /Lever at \(5, 3, 1\), saved powered/);
   });
 });
 

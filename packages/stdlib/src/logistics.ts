@@ -56,6 +56,7 @@ export const SupplyChest = component(
   },
   (c, { item, perHour }) => {
     const chest = c.block(B.chest());
+    c.note(`Fill this chest with ${item}.`, chest);
     c.output("out", chest.down, {
       item,
       external: true,

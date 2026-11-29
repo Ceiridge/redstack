@@ -247,15 +247,25 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
   return { ports, bottlenecks, sinks, inputsPerHour: inputs, storedPerHour: stored, convertedPerHour: converted, externalItems: external, bases, diagnostics };
 }
 
+/** Count bought feed only when a converter uses it. A supply chest states a capacity, not a purchase rate. */
+export function requiredInputs(flow: FlowAnalysis): Record<string, number> {
+  const inputs: Record<string, number> = { ...flow.inputsPerHour };
+  for (const [item, rate] of Object.entries(flow.convertedPerHour)) {
+    if (flow.externalItems.has(item) && rate > 0) inputs[item] = (inputs[item] ?? 0) + rate;
+  }
+  return inputs;
+}
+
 /** Compact text report, e.g. for the CLI or as context for an AI. */
 export function formatFlowReport(f: FlowAnalysis): string {
   const lines: string[] = [];
   const fmt = (n: number) => (Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 1 }) : "∞");
   lines.push("Yield (into storage):");
   for (const [item, r] of Object.entries(f.storedPerHour)) lines.push(`  ${item}: ${fmt(r)}/h`);
-  if (Object.keys(f.inputsPerHour).length) {
+  const inputs = requiredInputs(f);
+  if (Object.keys(inputs).length) {
     lines.push("Required inputs:");
-    for (const [item, r] of Object.entries(f.inputsPerHour)) lines.push(`  ${item}: ${fmt(r)}/h`);
+    for (const [item, r] of Object.entries(inputs)) lines.push(`  ${item}: ${fmt(r)}/h`);
   }
   lines.push(f.bottlenecks.length ? "Bottlenecks:" : "Bottlenecks: none");
   for (const b of f.bottlenecks) {

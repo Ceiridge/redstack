@@ -9,8 +9,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { type BlockInfo, type BlockRegistry, type Diagnostic, type ResolvedAssembly, type Vec3, formatBlock } from "@redstack/core";
-import type { FlowAnalysis } from "@redstack/flow";
+import { type BlockInfo, type BlockRegistry, type Diagnostic, type ResolvedAssembly, type Vec3, add, formatBlock, rotateVec } from "@redstack/core";
+import { type FlowAnalysis, requiredInputs } from "@redstack/flow";
 import { type BlockStyle, type RenderOptions, type Shape, renderSvg } from "./render.js";
 
 export { type BlockStyle, type RenderOptions, type Shape, renderSvg } from "./render.js";
@@ -31,6 +31,8 @@ export interface VizModel {
   readonly highlights: ReadonlyArray<{ at: Vec3; severity: Diagnostic["severity"]; message: string }>;
   /** Short summary lines, e.g. yield and storage fill time */
   readonly summary: readonly string[];
+  /** Operator-facing ports, storage locations and build notes in assembly coordinates. */
+  readonly operation?: readonly string[];
 }
 
 /** Block kinds drawn as something other than a cube. */
@@ -97,12 +99,41 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
   }
 
   const summary: string[] = [];
+  if (flow) {
+    const inputs = Object.entries(requiredInputs(flow));
+    for (const [item, r] of inputs) summary.push(`${item.replace("minecraft:", "")}: ${r.toFixed(1)}/h required from outside`);
+    if (!inputs.length) summary.push("No recurring input in the flow model.");
+  }
   for (const [item, r] of Object.entries(flow?.storedPerHour ?? {})) summary.push(`${item.replace("minecraft:", "")}: ${r.toFixed(1)}/h into storage`);
   for (const s of flow?.sinks ?? []) {
     summary.push(`${s.instanceId} full after ${Number.isFinite(s.hoursToFull) ? `${s.hoursToFull.toFixed(1)} h` : "never"}`);
   }
 
   const styles = new Map<string, BlockStyle | undefined>();
+  const operation = new Set<string>();
+  for (const i of a.instances.values()) {
+    for (const p of i.ports.values()) {
+      const rates = i.template.rates;
+      const supply = rates.find((r) => r.type === "produces" && r.port === p.name && r.external);
+      const storage = rates.some((r) => r.type === "stores" && r.port === p.name);
+      const exposed = a.openPorts.some((e) => e.instanceId === i.id && e.port === p.name);
+      if (!supply && !storage && !exposed) continue;
+      const label = storage ? "Collect" : supply ? "Supply outlet" : p.kind === "signal" ? "Signal" : p.direction === "in" ? "Input" : "Output";
+      const item = p.item ?? (supply?.type === "produces" ? supply.item : undefined);
+      const location = p.absCells.map((v) => `(${v.join(", ")})`).join(", ");
+      operation.add(`${label}: ${i.id}.${p.name}${item ? ` — ${item}` : ""} at ${location}.${p.description ? ` ${p.description}` : ""}`);
+    }
+    for (const note of i.template.notes) operation.add(i.parent ? `${i.id} at (${i.origin.join(", ")}): ${note}` : note);
+    for (const note of i.template.locatedNotes ?? []) {
+      const pos = add(i.origin, rotateVec(note.at, i.rotation));
+      operation.add(`(${pos.join(", ")}): ${note.text}`);
+    }
+    for (const block of i.template.blocks) {
+      if (block.block.id !== "minecraft:lever") continue;
+      const pos = add(i.origin, rotateVec(block.pos, i.rotation));
+      operation.add(`Lever at (${pos.join(", ")}), saved ${String(block.block.props["powered"]) === "true" ? "powered" : "unpowered"}.`);
+    }
+  }
   const styleFor = (id: string) => {
     if (!options.registry) return undefined;
     if (!styles.has(id)) {
@@ -140,6 +171,7 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
     }),
     highlights,
     summary,
+    operation: [...operation],
   };
 }
 
@@ -249,6 +281,7 @@ ${has3d ? `<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.ne
     <div id="view" class="pane"${has3d ? " hidden" : ""}></div>
   </div>
   <aside>
+    <section><h2>Inputs, outputs and startup</h2>${model.operation?.length ? `<p class="sub">Coordinates are relative to the assembly origin (X, Y, Z).</p><ul>${model.operation.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "No operating instructions declared."}</section>
     <section><h2>Model</h2><ul id="summary"></ul></section>
     <section><h2>Findings</h2><ul id="findings"></ul></section>
     <section><h2>Components</h2><ul id="comps"></ul></section>

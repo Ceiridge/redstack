@@ -160,6 +160,7 @@ export interface ComponentTemplate {
   readonly rates: readonly RateDecl[];
   readonly materials: readonly MaterialUse[];
   readonly notes: readonly string[];
+  readonly locatedNotes?: ReadonlyArray<{ readonly text: string; readonly at: Vec3 }>;
   /** Problems found while building, positions in this component's frame */
   readonly diagnostics: readonly Diagnostic[];
 }
@@ -251,6 +252,7 @@ export function mirrorTemplate(t: ComponentTemplate): ComponentTemplate {
     portView: new Map([...t.portView].map(([n, d]) => [n, portDef(d)])),
     children: t.children.map((c) => ({ ...c, origin: mx(c.origin), rotation: normalizeRotation(-c.rotation), template: mirrorTemplate(c.template) })),
     notes: [...t.notes, "mirrored (east ↔ west)"],
+    ...(t.locatedNotes ? { locatedNotes: t.locatedNotes.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     diagnostics: t.diagnostics.map((d) => (d.at ? { ...d, at: mx(d.at) } : d)),
   };
 }
@@ -587,6 +589,7 @@ export class ComponentBuilder {
   readonly #connections: Array<{ from: PortRef; to: PortRef }> = [];
   readonly #rates: RateDecl[] = [];
   readonly #notes: string[] = [];
+  readonly #locatedNotes: Array<{ text: string; at: Vec3 }> = [];
   readonly #materials: MaterialUse[] = [];
   readonly #counters = new Map<string, number>();
   readonly #routes: RouteRequest[] = [];
@@ -849,8 +852,10 @@ export class ComponentBuilder {
     this.#rates.push({ type: "consumes", item, perHour, basis, ...(note ? { note } : {}) });
   }
 
-  note(text: string): void {
-    this.#notes.push(text);
+  /** An optional block or local cell locates the instruction in the compiled viewer. */
+  note(text: string, at?: CellArg): void {
+    if (at) this.#locatedNotes.push({ text, at: toCells(at)[0]! });
+    else this.#notes.push(text);
   }
 
   #addPort(def: PortDef): void {
@@ -945,6 +950,7 @@ export class ComponentBuilder {
       rates: [...this.#rates],
       materials: [...this.#materials],
       notes: [...this.#notes],
+      locatedNotes: [...this.#locatedNotes],
       diagnostics,
     };
   }
