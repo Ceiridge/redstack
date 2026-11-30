@@ -72,6 +72,13 @@ describe("expectations", () => {
     }
   });
 
+  it("checks the content of deliveries even when the number of boxes is correct", () => {
+    const delivery = { ...s, expectations: [{ type: "full-boxes" as const, box: "b", item: "p", itemsPerBox: 1728 }] };
+    const shipment = (p: number) => ({ ...run({}), samples: [{ tick: 0, stored: { b: 0, p: 0 } }, { tick: 1, stored: { b: 2, p } }] });
+    assert.ok(evaluateExpectations(delivery, [shipment(3456)])[0]!.passed);
+    assert.ok(!evaluateExpectations(delivery, [shipment(3456), shipment(3455)])[0]!.passed);
+  });
+
   it("defaults to placement with updates and storage-port measurement", () => {
     assert.equal(s.placement, "with-updates");
     assert.deepEqual(s.measure, {});

@@ -94,6 +94,8 @@ export interface Measurement {
 export type Expectation =
   /** Inclusive bounds in every run. Default: check every sample, including warm-up. */
   | { readonly type: "stock-range"; readonly item: string; readonly min: number; readonly max: number; readonly at?: "end" }
+  /** The delivery measurement contains only full boxes of this product, including the initial stock of a warm run. */
+  | { readonly type: "full-boxes"; readonly box: string; readonly item: string; readonly itemsPerBox: number }
   /** Exactly two single-item arrivals. Use tick samples to measure the time between their edges. */
   | { readonly type: "arrival-pair"; readonly item: string; readonly spacingTicks: number }
   | { readonly type: "rate-at-least"; readonly item: string; readonly perHour: number }
@@ -301,6 +303,11 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
         });
         const when = e.at === "end" ? "at the end" : "in every sample";
         return { expectation: e, passed, message: `${e.item}: expected ${e.min}–${e.max} ${when} of every run.` };
+      }
+      case "full-boxes": {
+        const passed = runs.length > 0 && runs.every(({ samples }) => samples.length > 0 && samples.every(({ stored }) =>
+          (stored[e.item] ?? 0) === (stored[e.box] ?? 0) * e.itemsPerBox));
+        return { expectation: e, passed, message: `Expected ${e.itemsPerBox} ${e.item} per delivered ${e.box} in every sample.` };
       }
       case "arrival-pair": {
         const gaps = runs.map(({ samples }) => {
