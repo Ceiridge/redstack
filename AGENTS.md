@@ -22,6 +22,7 @@ Nothing counts as working until code has verified it. "Test-driven" here does no
 ## 2. Modular and composable
 
 - **Build from components.** A farm is an assembly of components connected through ports – not a list of blocks. Components nest: if a design repeats a unit (a slice, a cell, a module), make the unit a component and compose it (`add`, `to`, `row`, `expose`).
+- **Design large farms at their target throughput.** Start with saleable output per AFK site. Work backwards through packing, processing, collection and inputs. Share clocks, storage and transport where they have spare capacity. Add parallel lanes where one lane would saturate. Compare at least two built sizes by delivered output, footprint and server time per tick. Multiplying a small farm's profit by a copy count is a projection, not a scale test.
 - **No duplication.** If a structure appears twice, it becomes a component or a parameter. If several farms use it, it belongs in `@redstack/stdlib`, with a scenario that tests it.
 - **Parameters over copies.** Variants (breaker block, length, item) are parameters with defaults, not new components.
 - **Relations over coordinates.** Place blocks with `above`, `inFrontOf`, `nextTo` …, repeat with `line`/`fill`; dock components with `to()` (or `attach`/`connect` when there is more than one port). Raw offsets only where geometry is genuinely irregular.
