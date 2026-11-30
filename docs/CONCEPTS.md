@@ -9,6 +9,7 @@ Its Model panel lists recurring inputs and stored outputs per hour. Its startup 
 Coordinates use the assembly origin. Set `description` on a port to explain what the player does there.
 Use `c.note("Release the lever to start.", lever)` to attach an instruction to a block.
 The viewer moves the instruction with the block when a parent rotates or mirrors the component.
+In the 3D view, click a numbered marker to read the instructions for that block. Use **Notes** to hide the markers.
 Use `c.note("Build the fluid walls first.")` for an instruction about the entire assembly.
 
 ## Components and ports

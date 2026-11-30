@@ -33,6 +33,8 @@ export interface VizModel {
   readonly summary: readonly string[];
   /** Operator-facing ports, storage locations and build notes in assembly coordinates. */
   readonly operation?: readonly string[];
+  /** Instructions grouped by block so a lever and its signal port share one marker. */
+  readonly notePins?: ReadonlyArray<{ at: Vec3; messages: readonly string[] }>;
 }
 
 /** Block kinds drawn as something other than a cube. */
@@ -111,6 +113,13 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
 
   const styles = new Map<string, BlockStyle | undefined>();
   const operation = new Set<string>();
+  const notePins = new Map<string, { at: Vec3; messages: string[] }>();
+  const pin = (at: Vec3, message: string) => {
+    const key = at.join(",");
+    const existing = notePins.get(key);
+    if (!existing) notePins.set(key, { at, messages: [message] });
+    else if (!existing.messages.includes(message)) existing.messages.push(message);
+  };
   for (const i of a.instances.values()) {
     for (const p of i.ports.values()) {
       const rates = i.template.rates;
@@ -122,16 +131,22 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
       const item = p.item ?? (supply?.type === "produces" ? supply.item : undefined);
       const location = p.absCells.map((v) => `(${v.join(", ")})`).join(", ");
       operation.add(`${label}: ${i.id}.${p.name}${item ? ` — ${item}` : ""} at ${location}.${p.description ? ` ${p.description}` : ""}`);
+      for (const cell of p.absCells) {
+        if (a.blocks.has(cell.join(","))) pin(cell, `${label}: ${p.name}${item ? ` — ${item}` : ""}. ${p.description ?? ""}`.trim());
+      }
     }
     for (const note of i.template.notes) operation.add(i.parent ? `${i.id} at (${i.origin.join(", ")}): ${note}` : note);
     for (const note of i.template.locatedNotes ?? []) {
       const pos = add(i.origin, rotateVec(note.at, i.rotation));
       operation.add(`(${pos.join(", ")}): ${note.text}`);
+      pin(pos, note.text);
     }
     for (const block of i.template.blocks) {
       if (block.block.id !== "minecraft:lever") continue;
       const pos = add(i.origin, rotateVec(block.pos, i.rotation));
-      operation.add(`Lever at (${pos.join(", ")}), saved ${String(block.block.props["powered"]) === "true" ? "powered" : "unpowered"}.`);
+      const state = String(block.block.props["powered"]) === "true" ? "powered" : "unpowered";
+      operation.add(`Lever at (${pos.join(", ")}), saved ${state}.`);
+      pin(pos, `Lever, saved ${state}.`);
     }
   }
   const styleFor = (id: string) => {
@@ -172,6 +187,7 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
     highlights,
     summary,
     operation: [...operation],
+    notePins: [...notePins.values()],
   };
 }
 
@@ -248,9 +264,15 @@ export function toHtml(model: VizModel, options: HtmlOptions = {}): string {
   #three { position:relative; height:min(72vh,620px); overflow:hidden; }
   #three canvas { display:block; width:100%; height:100%; border-radius:12px; }
   #three .hint { position:absolute; left:12px; bottom:10px; font-size:12px; color:#fff; text-shadow:0 1px 2px #0008; pointer-events:none; }
+  .note-layer { position:absolute; inset:0; pointer-events:none; }
+  .note-pin { position:relative; pointer-events:auto; }
+  .note-pin summary { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; border:2px solid white; background:#00695c; color:white; font:bold 12px system-ui; box-shadow:0 1px 5px #0009; cursor:pointer; }
+  .note-pin summary::-webkit-details-marker { display:none; }
+  .note-pin[open] { z-index:100000 !important; }
+  .note-pin .note-text { position:absolute; top:25px; left:50%; transform:translateX(-50%); width:max-content; max-width:min(240px,60vw); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:7px 10px; box-shadow:0 1px 5px #0005; }
   [hidden] { display:none !important; }
   /* #figure: only the 3D model, e.g. for screenshots */
-  body.figure header, body.figure .bar, body.figure aside, body.figure .hint { display:none; }
+  body.figure header, body.figure .bar, body.figure aside, body.figure .hint, body.figure .note-layer { display:none; }
   body.figure main { display:block; padding:0; }
   body.figure #three { height:100vh; border:0; border-radius:0; }
     body.figure #three canvas { border-radius:0; }
@@ -274,6 +296,7 @@ ${has3d ? `<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.ne
     <button id="zoom">Zoom</button>
   </span>
   <label class="t"><input type="checkbox" id="hl" checked>Findings</label>
+  ${has3d && model.notePins?.length ? `<label class="t" id="notetoggle"><input type="checkbox" id="notes" checked>Notes</label>` : ""}
 </div>
 <main>
   <div>
@@ -316,6 +339,7 @@ ${has3d ? `const show = (three) => {
   $("three").hidden = !three; $("view").hidden = three;
   $("figurelink").hidden = !three || !$("figurelink").hasAttribute("href");
   $("debugtools").style.display = three ? "none" : "contents";
+  if ($("notetoggle")) $("notetoggle").hidden = !three;
   $("tab3d").setAttribute("aria-pressed", String(three)); $("tabdebug").setAttribute("aria-pressed", String(!three));
 };
 $("tab3d").onclick = () => show(true);
@@ -326,6 +350,7 @@ ${has3d ? `<script type="module">
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 {
   const model = window.redstackModel;
   const box = document.getElementById("three");
@@ -340,7 +365,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(4, 10, 6); scene.add(sun);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  const resize = () => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.render(scene, camera); };
+  const labels = new CSS2DRenderer();
+  labels.domElement.className = "note-layer";
+  box.append(labels.domElement);
+  document.getElementById("notes")?.addEventListener("input", (e) => { labels.domElement.hidden = !e.target.checked; });
+  const resize = () => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); labels.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.render(scene, camera); };
   new ResizeObserver(resize).observe(box);
   const bytes = Uint8Array.from(atob("${glb}"), (c) => c.charCodeAt(0));
   const marks = new THREE.Group(); scene.add(marks);
@@ -355,14 +384,37 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
     const lo = [Infinity, Infinity, Infinity];
     for (const b of model.blocks) for (let k = 0; k < 3; k++) lo[k] = Math.min(lo[k], b.pos[k]);
     const off = new THREE.Vector3(mesh.min.x - lo[0], mesh.min.y - lo[1], mesh.min.z - lo[2]);
+    const blockCenter = (at) => new THREE.Vector3(...at).addScalar(0.5).add(off);
     const colors = { error: 0xe5484d, warning: 0xf5a524, info: 0x3e9bf2 };
     for (const h of model.highlights) {
       const geo = new THREE.BoxGeometry(1.04, 1.04, 1.04);
       const cube = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colors[h.severity], transparent: true, opacity: 0.3, depthTest: false }));
       cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: colors[h.severity], depthTest: false })));
-      cube.position.set(h.at[0] + 0.5 + off.x, h.at[1] + 0.5 + off.y, h.at[2] + 0.5 + off.z);
+      cube.position.copy(blockCenter(h.at));
       cube.renderOrder = 10;
       marks.add(cube);
+    }
+    for (const [index, pin] of (model.notePins ?? []).entries()) {
+      const details = document.createElement("details");
+      details.className = "note-pin";
+      const button = document.createElement("summary");
+      button.textContent = String(index + 1);
+      button.title = pin.messages.join("\\n");
+      button.setAttribute("aria-label", "Block note at " + pin.at.join(", ") + ": " + button.title);
+      const content = document.createElement("div");
+      content.className = "note-text";
+      const coords = document.createElement("strong");
+      coords.textContent = "(" + pin.at.join(", ") + ")";
+      content.append(coords);
+      for (const message of pin.messages) {
+        const line = document.createElement("div");
+        line.textContent = message;
+        content.append(line);
+      }
+      details.append(button, content);
+      const label = new CSS2DObject(details);
+      label.position.copy(blockCenter(pin.at));
+      scene.add(label);
     }
     // Fit the occupied cells. Empty corners of a terraced build need no margin.
     const sphere = mesh.getBoundingSphere(new THREE.Sphere());
@@ -409,7 +461,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
     resize();
   }, (e) => { document.body.classList.remove("figure"); box.querySelector(".hint").textContent = "3D model failed to load: " + e; });
   document.getElementById("hl").addEventListener("input", (e) => { marks.visible = e.target.checked; renderer.render(scene, camera); });
-  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    renderer.render(scene, camera);
+    if (!box.hidden && !labels.domElement.hidden && !document.body.classList.contains("figure")) labels.render(scene, camera);
+  });
 }
 </script>` : ""}
 </body>

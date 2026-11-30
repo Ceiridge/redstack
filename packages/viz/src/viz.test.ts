@@ -67,12 +67,17 @@ describe("viz model", () => {
       const lever = c.block(B.of("lever", { powered: true })).at([1, 0, 0]);
       c.input("start", lever, { kind: "signal", description: "Release to start." });
       c.note("Keep <left> clear.", lever);
+      c.note("General setup.");
     });
     const a = assembly("machine", (c) => {
       const child = c.add(mirrored(Machine)).at([5, 3, 2]).rotated(1);
       c.expose("start", child.port("start"));
     }).resolve();
-    const html = toHtml(toVizModel(a));
+    const model = toVizModel(a);
+    assert.deepEqual(model.notePins, [{ at: [5, 3, 1], messages: ["Signal: start. Release to start.", "Keep <left> clear.", "Lever, saved powered."] }]);
+    const html = toHtml(model);
+    assert.doesNotMatch(html, /id="notetoggle"/);
+    assert.match(toHtml(model, { glb: new Uint8Array() }), /id="notetoggle"/);
     assert.match(html, /at \(5, 3, 1\)\. Release to start/);
     assert.match(html, /\(5, 3, 1\): Keep &lt;left> clear/);
     assert.match(html, /Lever at \(5, 3, 1\), saved powered/);
