@@ -92,8 +92,8 @@ export interface Measurement {
 }
 
 export type Expectation =
-  /** Inclusive bounds for stored items at every sample, including warm-up, in every run. */
-  | { readonly type: "stock-range"; readonly item: string; readonly min: number; readonly max: number }
+  /** Inclusive bounds in every run. Default: check every sample, including warm-up. */
+  | { readonly type: "stock-range"; readonly item: string; readonly min: number; readonly max: number; readonly at?: "end" }
   /** Exactly two single-item arrivals. Use tick samples to measure the time between their edges. */
   | { readonly type: "arrival-pair"; readonly item: string; readonly spacingTicks: number }
   | { readonly type: "rate-at-least"; readonly item: string; readonly perHour: number }
@@ -292,11 +292,15 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
   return s.expectations.map((e): ExpectationResult => {
       switch (e.type) {
       case "stock-range": {
-        const passed = runs.length > 0 && runs.every((run) => run.samples.length > 0 && run.samples.every((sample) => {
-          const stock = sample.stored[e.item] ?? 0;
-          return stock >= e.min && stock <= e.max;
-        }));
-        return { expectation: e, passed, message: `${e.item}: expected ${e.min}–${e.max} in every sample of every run.` };
+        const passed = runs.length > 0 && runs.every((run) => {
+          const samples = e.at === "end" ? run.samples.slice(-1) : run.samples;
+          return samples.length > 0 && samples.every(({ stored }) => {
+            const stock = stored[e.item] ?? 0;
+            return stock >= e.min && stock <= e.max;
+          });
+        });
+        const when = e.at === "end" ? "at the end" : "in every sample";
+        return { expectation: e, passed, message: `${e.item}: expected ${e.min}–${e.max} ${when} of every run.` };
       }
       case "arrival-pair": {
         const gaps = runs.map(({ samples }) => {

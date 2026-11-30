@@ -64,6 +64,9 @@ describe("expectations", () => {
     const reserve = { ...s, expectations: [{ type: "stock-range" as const, item: "a", min: 38, max: 44 }] };
     const counts = (xs: number[]) => ({ ...run({}), samples: xs.map((a, tick) => ({ tick, stored: { a } })) });
     assert.ok(evaluateExpectations(reserve, [counts([42, 41, 42])])[0]!.passed);
+    const delivery = { ...s, expectations: [{ ...reserve.expectations[0]!, at: "end" as const }] };
+    assert.ok(evaluateExpectations(delivery, [counts([0, 42])])[0]!.passed);
+    for (const xs of [[42, 0], []]) assert.ok(!evaluateExpectations(delivery, [counts([42]), counts(xs)])[0]!.passed);
     for (const xs of [[42, 10, 42], [45], []]) {
       assert.equal(evaluateExpectations(reserve, [counts([42]), counts(xs)])[0]!.passed, false);
     }
