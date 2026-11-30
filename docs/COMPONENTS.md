@@ -20,6 +20,7 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `ShulkerUnloader` | game-tested | breaks the box only when it just became empty (observer + locked repeater); 8,700 items/h |
 | `ItemFilter` | game-tested | classic hopper sorter: took all coal from a mixed line, not one cobblestone |
 | `SmelterArray` | game-tested | 4 furnaces: 1,440 stone/h after the warm-up (= model) |
+| `BatchHopper` | game-tested | Buffers items that stack to 64. Two 23-item batches passed; the next 22 items stayed in the buffer. [Charcoal consumption with sparse kelp](experiments/kelp-packing.md) |
 | `Crafter` | game-tested | fires only on a full grid, so the recipe cannot be pre-empted: planks → 1,127 chests/h, zero buttons, plates or sticks |
 | `PatternCrafter` | game-tested | any recipe, shaped with several ingredients too, fed from up to four sides. A seeded grid keeps the pattern, and it fires only while every feed is backed up, so a slot never runs empty: pistons 2,000/h, chests 3,600/h, nothing but the result, clean stop and restart when an ingredient runs out |
 | `CrafterRow` | game-tested | One clock, gate and switch for the row. One ingredient: 2 blocks per grid and 3,993 chests/h from four grids. Two to four ingredients: one hopper and detector per ingredient per grid. Two piston grids: 0 with one feed empty, 3,986 pistons/h after refill (model 4,000). |

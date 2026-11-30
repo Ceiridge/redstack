@@ -5,6 +5,7 @@
 
 import { B, type Vec3, add, assembly } from "@redstack/core";
 import {
+  BatchHopper,
   Chest,
   Crafter,
   DoubleChest,
@@ -29,6 +30,7 @@ import {
 import { type Scenario, scenario } from "@redstack/testing";
 import { cactusFarm, cactusRingFarm } from "./cactus-farm.js";
 import { kelpFarm } from "./kelp-farm.js";
+import { kelpPackingFullBox, kelpPackingScenario } from "./kelp-packing.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { streamTest, waterRouteScenario } from "./item-stream.js";
 import { distributorScenario } from "./deep-water-distributor.js";
@@ -38,6 +40,22 @@ import { compactMossScenario, compactMossReserveScenario, compactMossRestartScen
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
 
 const CROPS = ["items", "block-updates", "random-ticks", "fake-player"] as const;
+
+/** A second discharge must work without touching the latch. The last 22 items must stay upstream. */
+export function batchHopperScenario() {
+  const r = assembly("batch-hopper", (c) => c.add(BatchHopper).at([0, 0, 0]).to(Chest)).resolve();
+  const item = "minecraft:kelp";
+  return scenario(r, {
+    requires: ["items", "redstone", "block-updates"],
+    durationTicks: 500, sampleEveryTicks: 100,
+    actions: [23, 23, 22].flatMap((count) => [
+      { type: "drop" as const, at: [0, 1, 0] as Vec3, item, count },
+      { type: "wait" as const, ticks: 400 },
+    ]),
+    measure: { items: [item] },
+    expectations: [{ type: "stock-range", item, min: 46, max: 46 }],
+  });
+}
 
 /** HopperLine throughput: a full supply chest drains through 8 hoppers into a chest. */
 export function hopperLineThroughput(): Scenario {
@@ -556,6 +574,12 @@ export const scenarios: Record<string, () => Scenario> = {
   "pattern-crafter-chest": () =>
     patternCrafterScenario(false, { pattern: ["PPP", "P.P", "PPP"], key: { P: "minecraft:oak_planks" }, result: "minecraft:chest" }),
   "kelp-farm": () => kelpFarmScenario(),
+  "kelp-packing-natural": () => kelpPackingScenario("natural"),
+  "kelp-packing-batch": () => kelpPackingScenario("batch"),
+  "kelp-packing-pulse": () => kelpPackingScenario("pulse"),
+  "kelp-packing-assisted": () => kelpPackingScenario("assisted"),
+  "kelp-packing-full-box": kelpPackingFullBox,
+  "batch-hopper": batchHopperScenario,
   "kelp-farm-mirrored": () => kelpFarmScenario(true),
   "kelp-twin": kelpTwinScenario,
   "cactus-row-fence": () => cactusSurvival("row", "fence"),

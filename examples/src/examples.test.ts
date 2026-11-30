@@ -5,9 +5,30 @@ import { analyzeFlow } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
+import { kelpPacking, kelpPackingFullBox } from "./kelp-packing.js";
 import { compactMossFarm } from "./compact-moss.js";
 
 describe("example farms", () => {
+  it("kelp packing: all feed and harvest variants fit and route product to box storage", () => {
+    for (const mode of ["natural", "assisted", "batch", "pulse"] as const) {
+      const farm = kelpPacking(mode).resolve();
+      assert.deepEqual(runChecks(farm, { registry }).filter((d) => d.severity === "error"), []);
+      const flow = analyzeFlow(farm);
+      assert.deepEqual(flow.sinks.map((s) => s.instanceId), ["Chest#1"]);
+      assert.ok(flow.storedPerHour["minecraft:dried_kelp_block"]! > 0);
+      assert.equal(flow.externalItems.has("minecraft:bone_meal"), mode === "assisted");
+    }
+  });
+
+  it("kelp delivery: count the output chest and all consumables but exclude the box being filled", () => {
+    const s = kelpPackingFullBox();
+    const measured = new Set(s.measure.containers!.map((p) => p.join(",")));
+    for (const { block, pos } of s.assembly.blocks.values()) {
+      if (block.id === "minecraft:shulker_box") assert.ok(!measured.has(pos.join(",")));
+      if (["minecraft:barrel", "minecraft:chest", "minecraft:smoker"].includes(block.id)) assert.ok(measured.has(pos.join(",")));
+    }
+    assert.ok(measured.has("1,0,0"), "include the fertilizer dispenser");
+  });
   it("compact moss: keeps the complete loop inside a ten-block cube and exports only surplus", () => {
     for (const [period, split] of [[184, false], [192, false], [196, false], [184, true]] as const) {
       const farm = compactMossFarm(period, split).resolve();

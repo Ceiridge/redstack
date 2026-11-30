@@ -5,6 +5,35 @@ import { itemsForSignal } from "./shulker.js";
 const wire = () => B.of("minecraft:redstone_wire", {});
 
 /**
+ * Hold a sparse stream until the buffer reaches comparator strength 2 (23 stackable items).
+ * While the buffer drains, feedback removes the strength-1 reference. Only an empty buffer closes the gate.
+ * Fit above a smoker to use most of a charcoal burn even when the crop arrives one item at a time.
+ */
+export const BatchHopper = component({ name: "BatchHopper", status: "game-tested" }, (c) => {
+  const solid = c.material(M.solid);
+  const buffer = c.block(B.hopper().outputTo("west"));
+  const drain = c.block(B.hopper().outputTo("down")).below(buffer);
+  const supported = (block: ReturnType<typeof B.of>, at: Vec3) => c.block(solid).below(c.block(block).at(at));
+  supported(B.comparator("subtract").signalTowards("south"), [0, 0, 1]);
+  supported(B.comparator("subtract").signalTowards("west"), [1, 0, 1]);
+  const ref = c.block(B.of("composter", { level: 1 })).at([2, 0, 1]);
+  c.note("Leave this reference composter at level 1.", ref);
+  supported(B.repeater(1).signalTowards("south"), [0, 0, 2]);
+  c.block(solid).at([0, 0, 3]);
+  supported(wire(), [1, 0, 3]);
+  supported(B.repeater(1).signalTowards("north"), [1, 0, 2]);
+  for (const at of [[-1, 0, 3], [-2, 0, 3], [-2, -1, 2]] as const) supported(wire(), at);
+  // Keep the drain unlocked past its eight-tick cooldown so it delivers the last item too.
+  supported(B.repeater(4).signalTowards("north"), [-2, -1, 1]);
+  c.block(solid).at([-2, -1, 0]);
+  c.block(B.of("redstone_wall_torch", { facing: "east", lit: true })).at([-1, -1, 0]);
+  c.keepClear([-1, 0, 0]);
+  c.input("in", buffer, { description: "Supply items that stack to 64." });
+  c.output("out", drain.down);
+  c.passes("in", "out", hopperItemsPerHour(c.env), "estimate", "One hopper during discharge; the last incomplete batch stays in the buffer.");
+});
+
+/**
  * Item filter (the classic hopper sorter): takes one item type out of a
  * hopper line above it and lets everything else pass.
  *
