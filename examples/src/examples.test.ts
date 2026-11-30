@@ -5,10 +5,34 @@ import { analyzeFlow } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
+import { kelpTower, towerDelivery } from "./kelp-tower.js";
 import { kelpPacking, kelpPackingFullBox } from "./kelp-packing.js";
 import { compactMossFarm } from "./compact-moss.js";
 
 describe("example farms", () => {
+  it("kelp tower: eight decks share the footprint, harvest switch, loader and output chest", () => {
+    for (const levels of [1, 2, 3, 4, 8]) {
+      const a = kelpTower(levels).resolve();
+      assert.deepEqual(runChecks(a, { registry }).filter((d) => d.severity === "error"), []);
+      assert.deepEqual(bounds(a), { min: [-6, -10, -5], max: [16, 5 + 8 * (levels - 1), 7] });
+      const count = (id: string) => [...a.blocks.values()].filter((b) => b.block.id === `minecraft:${id}`).length;
+      assert.equal(count("smoker"), 12 * levels);
+      assert.equal(count("crafter"), levels);
+      for (const id of ["lever", "shulker_box"]) assert.equal(count(id), 1);
+      assert.equal([...a.instances.values()].filter((i) => i.template.typeName === "Chest").length, 1);
+      assert.ok(Math.abs(analyzeFlow(a).storedPerHour["minecraft:dried_kelp_block"]! - 72_000 / 28 / 3 * levels) < 0.01);
+    }
+    for (const n of [0, 2.5, 9]) assert.throws(() => kelpTower(n), /1–8 decks/);
+  });
+
+  it("kelp tower: delivered stock excludes the active box and includes every fertilizer dispenser", () => {
+    const s = towerDelivery();
+    const cells = new Set(s.measure.containers!.map(String));
+    for (const { block, pos } of s.assembly.blocks.values()) {
+      if (block.id === "minecraft:shulker_box") assert.ok(!cells.has(String(pos)));
+      if (block.id === "minecraft:dispenser" && pos[2] === 0 || block.id === "minecraft:chest") assert.ok(cells.has(String(pos)));
+    }
+  });
   it("kelp packing: all feed and harvest variants fit and route product to box storage", () => {
     for (const mode of ["natural", "assisted", "batch", "pulse"] as const) {
       const farm = kelpPacking(mode).resolve();

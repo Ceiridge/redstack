@@ -32,6 +32,7 @@ import { cactusFarm, cactusRingFarm } from "./cactus-farm.js";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpPackingFullBox, kelpPackingScenario } from "./kelp-packing.js";
 import { kelpTwin } from "./kelp-twin.js";
+import { columnSplitScenario, towerDelivery, towerScenario, towerSwitchScenario } from "./kelp-tower.js";
 import { streamTest, waterRouteScenario } from "./item-stream.js";
 import { distributorScenario } from "./deep-water-distributor.js";
 import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
@@ -574,6 +575,16 @@ export const scenarios: Record<string, () => Scenario> = {
   "pattern-crafter-chest": () =>
     patternCrafterScenario(false, { pattern: ["PPP", "P.P", "PPP"], key: { P: "minecraft:oak_planks" }, result: "minecraft:chest" }),
   "kelp-farm": () => kelpFarmScenario(),
+  "kelp-tower-1": () => towerScenario(1),
+  "kelp-tower-4": () => towerScenario(4),
+  "kelp-tower-8": () => towerScenario(8),
+  "kelp-tower-delivery": () => towerDelivery(),
+  "kelp-tower-delivery-1": () => towerDelivery(1),
+  "kelp-tower-refill": () => towerDelivery(8, true),
+  "kelp-column-upper": () => columnSplitScenario(true),
+  "kelp-column-lower": () => columnSplitScenario(false),
+  "kelp-tower-stop": () => towerSwitchScenario(false),
+  "kelp-tower-restart": () => towerSwitchScenario(true),
   "kelp-packing-natural": () => kelpPackingScenario("natural"),
   "kelp-packing-batch": () => kelpPackingScenario("batch"),
   "kelp-packing-pulse": () => kelpPackingScenario("pulse"),

@@ -13,6 +13,8 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `DeepWaterDistributor` | game-tested | Four sources with three taps each delivered 76,016 slabs/h into boxes. Feed loose items at `in`. Connect a receiver below each tap at `out`. The first taps fill first. [Loader comparison](experiments/water-streams.md#loader-stream-comparison) |
 | `Chest`, `SupplyChest` | game-tested | storage and test fixture in every scenario |
 | `KelpBonemealCore` | game-tested | 18,000 bone meal/h → ≈ 16,800 kelp/h, model matches |
+| `plantPackingBed` | game-tested | Fertilizer and downward collection at selected positions on one harvest bus. [Single-outlet comparison](experiments/kelp-packing.md) and [three-lane tower](experiments/kelp-tower.md) |
+| `KelpStockColumn` (example) | game-tested | A shared double chest delivered 128 of 256 items to each deck without any initial stock in the buffers. |
 | `PlayerPickup` | game-tested | the AFK player as an item sink, counted in tests |
 | `free()` + layout search | game-tested | two kelp cores and four chests placed by the search: 34,500 kelp/h measured, model 33,500 |
 | `ShulkerLoader` | game-tested | fires only on a completely full box (subtract comparator against a reference); 3 boxes, nothing lost, 9,000 items/h |
