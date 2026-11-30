@@ -23,6 +23,7 @@ import {
   containerSignal,
   disabledSlots,
   itemsForSignal,
+  plantPackingBed,
   streamJoints,
   withSettings,
 } from "./index.js";
@@ -180,6 +181,23 @@ describe("CactusCell (ring design)", () => {
       assert.deepEqual(strandedHoppers(r, exit), []);
     });
   }
+});
+
+describe("kelp harvest bed", () => {
+  it("puts a downward outlet at every lane end and keeps the other hoppers facing west", () => {
+    const farm = assembly("three-lanes", (c) => {
+      assert.deepEqual(plantPackingBed(c, 5, [1, 5, 9], [0, 4, 8]), [[0, 0, 1], [4, 0, 1], [8, 0, 1]]);
+    }).resolve();
+    for (let x = 0; x < 11; x++) assert.equal(farm.blocks.get(`${x},2,1`)!.block.props["facing"], x % 4 ? "west" : "down");
+    assert.equal([...farm.blocks.values()].filter((b) => b.block.id === "minecraft:dispenser").length, 3);
+  });
+
+  it("rejects an overlong clock bus, missing plants and lanes with no outlet", () => {
+    const build = (n: number, doses: number[], outlets: number[]) => assembly("invalid", (c) => { plantPackingBed(c, n, doses, outlets); }).resolve();
+    assert.throws(() => build(8, [], [0]), /redstone line/);
+    assert.throws(() => build(3, [2], [0]), /odd x/);
+    assert.throws(() => build(3, [], [2]), /west end/);
+  });
 });
 
 describe("KelpBonemealCore with routed supply", () => {

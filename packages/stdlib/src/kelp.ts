@@ -1,4 +1,59 @@
-import { B, M, type Vec3, component } from "@redstack/core";
+import { B, M, type ComponentBuilder, type Vec3, component } from "@redstack/core";
+
+/** Plant, piston and optional fertilizer dispenser. The rear repeater takes the common harvest pulse. */
+const KelpStem = component({ name: "PackingKelpStem", params: { dose: false } }, (c, { dose }) => {
+  const solid = c.material(M.solid);
+  const base = c.block(dose ? B.of("dispenser").outputTo("up") : solid);
+  const plant = c.block(B.of("kelp", { age: 0 })).above(base);
+  const cut = c.block(B.water()).above(plant);
+  const piston = c.block(B.piston().pushing("south")).nextTo(cut, "north");
+  const drive = c.block(B.repeater(1).signalTowards("south")).nextTo(piston, "north");
+  c.input("cut", drive.neighbor("north"), { kind: "signal", description: "Power the rear repeater to cut the second kelp block." });
+  c.block(solid).below(drive);
+  c.block(dose ? B.observer().watching("up") : solid).below(piston);
+  if (dose) c.block(solid).nextTo(base, "north");
+});
+
+/**
+ * Build a harvest bed on the enclosing component's clock. Exposes `drive` and, when fertilized, `meal`.
+ * X positions of stems are 1, 3, ... . The collecting hoppers run west to the nearest downward outlet.
+ * The caller declares the harvest rate at the returned cells using its clock period.
+ */
+export function plantPackingBed(c: ComponentBuilder, stems: number, fertilized: readonly number[], outlets: readonly number[] = [0]): Vec3[] {
+  if (!Number.isInteger(stems) || stems < 1 || stems > 7) throw new Error("plantPackingBed: use 1–7 stems on one redstone line.");
+  const width = 2 * stems + 1;
+  const inBed = (x: number) => Number.isInteger(x) && x >= 0 && x < width;
+  if (fertilized.some((x) => !inBed(x) || x % 2 !== 1)) throw new Error("plantPackingBed: fertilize only odd x positions inside the bed.");
+  if (!outlets.includes(0) || outlets.some((x) => !inBed(x)) || new Set(outlets).size !== outlets.length) {
+    throw new Error("plantPackingBed: use distinct outlet positions inside the bed, including the west end at x=0.");
+  }
+  const solid = c.material(M.solid);
+  const bus = c.line(B.of("redstone_wire"), [0, 2, -3], "east", width);
+  c.line(solid, [0, 1, -3], "east", width);
+  c.input("drive", bus[0]!, { kind: "signal" });
+  c.output("taps", bus.filter((_, x) => x % 2 === 1), { kind: "signal" });
+  const dispensers: Vec3[] = [];
+  for (let x = 0; x < width; x++) {
+    if (x % 2 === 1) {
+      const dose = fertilized.includes(x);
+      const stem = c.add(KelpStem, { dose }).at([x, 0, 0]);
+      c.connect(c.port("taps"), stem.port("cut"));
+      if (dose) dispensers.push([x, 0, 0]);
+    } else {
+      c.block(solid).at([x, 2, -1]);
+      c.block(B.of("smooth_stone_slab", { type: "bottom", waterlogged: true })).at([x, 2, 0]);
+      c.block(solid).at([x, 1, 0]);
+    }
+    c.block(solid).at([x, 3, -2]);
+    c.block(B.water()).at([x, 3, -1]);
+    c.block(B.hopper().outputTo(outlets.includes(x) ? "down" : "west")).at([x, 2, 1]);
+    if (!outlets.includes(x)) c.block(solid).at([x, 1, 1]);
+    c.block(solid).at([x, 3, 2]);
+  }
+  for (const x of [-1, width]) c.fill(solid, [x, 2, -1], [x, 3, 1]);
+  if (dispensers.length) c.input("meal", dispensers, { item: "minecraft:bone_meal" });
+  return outlets.map((x) => c.block(B.hopper().outputTo("down")).at([x, 1, 1]).down);
+}
 
 /**
  * Bone-mealed kelp, rebuilt from the "Small Fast Kelp Farm" on donut.build

@@ -1,5 +1,5 @@
-import { B, M, type Vec3, add, assembly, component, growthFactor, ticksForRandomTicks } from "@redstack/core";
-import { BatchHopper, Chest, Crafter, EdgeDetector, ShulkerLoader, SmelterArray, TorchClock } from "@redstack/stdlib";
+import { B, type Vec3, add, assembly, component, growthFactor, ticksForRandomTicks } from "@redstack/core";
+import { BatchHopper, Chest, Crafter, EdgeDetector, ShulkerLoader, SmelterArray, TorchClock, plantPackingBed } from "@redstack/stdlib";
 import { type Action, scenario } from "@redstack/testing";
 
 const raw = "minecraft:kelp";
@@ -21,53 +21,16 @@ function fuelBarrels(mode: Mode): Vec3[] {
   return [[0, 0, 2], [-1, 0, 2], [-2, 0, 2]];
 }
 
-/** Plant, piston and optional fertilizer dispenser. The rear repeater drives the piston from the bed's common bus. */
-const KelpStem = component({ name: "PackingKelpStem", params: { dose: false } }, (c, { dose }) => {
-  const solid = c.material(M.solid);
-  const base = c.block(dose ? B.of("dispenser").outputTo("up") : solid);
-  const plant = c.block(B.of("kelp", { age: 0 })).above(base);
-  const cut = c.block(B.water()).above(plant);
-  const piston = c.block(B.piston().pushing("south")).nextTo(cut, "north");
-  const drive = c.block(B.repeater(1).signalTowards("south")).nextTo(piston, "north");
-  c.input("cut", drive.neighbor("north"), { kind: "signal", description: "Power the rear repeater to cut the second kelp block." });
-  c.block(solid).below(drive);
-  c.block(dose ? B.observer().watching("up") : solid).below(piston);
-  if (dose) c.block(solid).nextTo(base, "north");
-});
-
-/** Alternating waterlogged slabs refill the cut cells after each piston stroke. */
 const KelpBed = component({ name: "PackingKelpBed", params: { assisted: false, pulse: false } }, (c, { assisted, pulse }) => {
-  const solid = c.material(M.solid);
   const origin = clockOrigin(pulse);
   const clock = c.add(TorchClock, { period: pulse ? pulsePeriod : period }).at(origin);
-  const bus = c.line(B.of("redstone_wire"), [0, 2, -3], "east", 15);
-  c.line(solid, [0, 1, -3], "east", 15);
-  c.input("drive", bus[0]!, { kind: "signal" });
-  c.output("taps", bus.filter((_, x) => x % 2 === 1), { kind: "signal" });
+  const outlets = plantPackingBed(c, 7, assisted ? [1] : []);
   let signal = clock.port("out");
   if (pulse) {
     const detector = c.add(EdgeDetector).attach("in", signal);
     signal = detector.port("out");
   }
   c.connect(signal, c.port("drive"));
-  for (let x = 0; x < 15; x++) {
-    if (x % 2 === 1) {
-      const dose = assisted && x === 1;
-      const stem = c.add(KelpStem, { dose }).at([x, 0, 0]);
-      c.connect(c.port("taps"), stem.port("cut"));
-      if (dose) c.input("meal", [x, 0, 0], { item: meal });
-    } else {
-      c.block(solid).at([x, 2, -1]);
-      c.block(B.of("smooth_stone_slab", { type: "bottom", waterlogged: true })).at([x, 2, 0]);
-      c.block(solid).at([x, 1, 0]);
-    }
-    c.block(solid).at([x, 3, -2]);
-    c.block(B.water()).at([x, 3, -1]);
-    c.block(B.hopper().outputTo(x === 0 ? "down" : "west")).at([x, 2, 1]);
-    if (x !== 0) c.block(solid).at([x, 1, 1]);
-    c.block(solid).at([x, 3, 2]);
-  }
-  for (const x of [-1, 15]) c.fill(solid, [x, 2, -1], [x, 3, 1]);
   c.input("switch", add(origin, [0, 1, 0]), { kind: "signal", description: "Lever powered: stop. Release it to harvest." });
   const potential = 7 * 0.14 * 72_000 / ticksForRandomTicks(c.env, 1) * growthFactor(c.env, "kelp");
   // Square wave: the piston extends for half the cycle. Edge detector: two ticks on every clock edge.
@@ -75,8 +38,7 @@ const KelpBed = component({ name: "PackingKelpBed", params: { assisted: false, p
   const harvestInterval = pulse ? pulsePeriod / 2 : period;
   const extendedTicks = pulse ? 2 : period / 2;
   const natural = potential * (1 - (extendedTicks + 5) / harvestInterval);
-  const catchOutlet = c.block(B.hopper().outputTo("down")).at([0, 1, 1]);
-  c.output("kelp", catchOutlet.down, { item: raw, rate: { perHour: natural, basis: "estimate", note: "Seven tips, 14% growth per random tick while the cut cell has refilled." } });
+  c.output("kelp", outlets, { item: raw, rate: { perHour: natural, basis: "estimate", note: "Seven tips, 14% growth per random tick while the cut cell has refilled." } });
   if (assisted) c.converts("meal", "kelp", { input: meal, output: raw, maxPerHour: 72_000 / period }, "estimate");
 });
 
