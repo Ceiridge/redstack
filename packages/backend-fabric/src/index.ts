@@ -33,9 +33,11 @@ import {
   steadyFrom,
   summarize,
 } from "@redstack/testing";
+import { readRegionBlocks } from "./nbt.js";
 import { Rcon } from "./rcon.js";
 
 export { Rcon } from "./rcon.js";
+export { parseNbt, readRegionBlocks } from "./nbt.js";
 
 export interface FabricCarpetOptions {
   readonly host?: string;
@@ -56,6 +58,11 @@ export interface FabricCarpetOptions {
   readonly noFakePlayer?: boolean;
   /** Backend id in reports (default "fabric-carpet") */
   readonly id?: string;
+  /**
+   * The server's overworld folder on this machine (…/world/dimensions/minecraft/overworld). With it, `probe` reads
+   * blocks from the region files after `/save-all flush` instead of one `/info block` per cell.
+   */
+  readonly worldDir?: string;
 }
 
 /** The server version this backend is set up for (see server-manifest.json). */
@@ -77,11 +84,21 @@ const CLEAR_MAX: Vec3 = [63, 63, 63];
 /** Longest delay of a scheduled tick worth waiting out after clearing (lava flows every 30 ticks) */
 const STALE_TICKS = 40;
 
+/** The state of a probed build at one tick (positions in assembly coordinates). */
+export interface ProbeSnapshot {
+  readonly tick: number;
+  /** Non-air blocks with their state, by "x,y,z" */
+  readonly blocks: ReadonlyMap<string, string>;
+  readonly items: ReadonlyArray<{ readonly at: Vec3; readonly item: string; readonly count: number }>;
+  readonly carts: ReadonlyArray<{ readonly at: Vec3; readonly contents: ReadonlyArray<[string, number]> }>;
+  readonly containers: ReadonlyArray<{ readonly at: Vec3; readonly contents: ReadonlyArray<[string, number]> }>;
+}
+
 export class FabricCarpetBackend implements TestBackend {
   readonly id: string;
   readonly capabilities: ReadonlySet<Capability>;
 
-  readonly #opts: Required<Omit<FabricCarpetOptions, "log" | "id">> & Pick<FabricCarpetOptions, "log">;
+  readonly #opts: Required<Omit<FabricCarpetOptions, "log" | "id" | "worldDir">> & Pick<FabricCarpetOptions, "log" | "worldDir">;
 
   constructor(opts: FabricCarpetOptions) {
     this.#opts = {
@@ -92,6 +109,7 @@ export class FabricCarpetBackend implements TestBackend {
       botName: opts.botName ?? "redstack",
       log: opts.log,
       noFakePlayer: opts.noFakePlayer ?? false,
+      ...(opts.worldDir ? { worldDir: opts.worldDir } : {}),
     };
     this.id = opts.id ?? "fabric-carpet";
     // Without a player nearby there are no random ticks and no spawns. "fake-player" stays: `use` is emulated
@@ -247,12 +265,99 @@ export class FabricCarpetBackend implements TestBackend {
     }
   }
 
+  /**
+   * A mechanism experiment in seconds: builds the scenario's assembly, runs its actions (levers are switched
+   * without a player), then reads every block of the bounding box (plus `margin`), the items on the ground and in
+   * containers and hopper minecarts, at each tick of `at` counted after the actions. No fake player: no random
+   * ticks, so set grown plants in place. Needs Carpet (`/info block`).
+   */
+  async probe(s: Scenario, at: readonly number[], margin = 1): Promise<ProbeSnapshot[]> {
+    const rcon = await Rcon.connect(this.#opts.host, this.#opts.port, this.#opts.password);
+    const server = new Server(rcon);
+    const a = s.assembly;
+    try {
+      await this.#prepareServer(server, s);
+      const { w, lo, hi } = await this.#build(server, s);
+      await server.sprint(1);
+      for (const act of s.actions) {
+        if (act.type === "use") await this.#switchLever(server, a, act.at);
+        else if (act.type === "wait") await server.sprint(act.ticks);
+        else if (act.type === "set") await server.ok(`setblock ${w(act.at).join(" ")} ${act.block}`, /Changed the block/);
+        else if (act.type === "insert") await this.#insert(server, w(act.at), act.item, act.count, act.stack ?? 64);
+        else if (act.type === "hopper-minecart") {
+          await server.ok(`summon minecraft:hopper_minecart ${w(act.at).map((v, i) => v + (i === 1 ? 0 : 0.5)).join(" ")} {Motion:[${act.motion.map((v) => `${v}d`).join(",")}]}`, /Summoned/);
+        } else if (act.type === "drop") {
+          const [x, y, z] = w(act.at);
+          await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:{id:"${act.item}",count:${act.count}},Motion:[0.0,0.0,0.0]}`);
+        }
+      }
+      const box = bounds(a);
+      const area = `x=${lo[0]},y=${lo[1]},z=${lo[2]},dx=${hi[0] - lo[0]},dy=${hi[1] - lo[1]},dz=${hi[2] - lo[2]}`;
+      const local = (p: Vec3) => sub(p, this.#opts.origin);
+      const snapshots: ProbeSnapshot[] = [];
+      let tick = 0;
+      for (const t of [...at].sort((x, y) => x - y)) {
+        if (t > tick) await server.sprint(t - tick);
+        tick = Math.max(tick, t);
+        const blocks = new Map<string, string>();
+        const from: Vec3 = [box.min[0] - margin, box.min[1] - margin, box.min[2] - margin];
+        const to: Vec3 = [box.max[0] + margin, box.max[1] + margin, box.max[2] + margin];
+        if (this.#opts.worldDir) {
+          await server.ok("save-all flush", /Saved/);
+          for (const [k, id] of readRegionBlocks(`${this.#opts.worldDir}/region`, w(from), w(to))) {
+            blocks.set(key(local(k.split(",").map(Number) as unknown as Vec3)), id);
+          }
+        } else {
+          for (let x = from[0]; x <= to[0]; x++)
+            for (let y = from[1]; y <= to[1]; y++)
+              for (let z = from[2]; z <= to[2]; z++) {
+                const text = await server.command(`info block ${w([x, y, z]).join(" ")}`);
+                const m = /Block info for (minecraft:[a-z0-9_]+)((?:, [a-z_]+=[A-Za-z0-9_]+)*) \(id/.exec(text);
+                if (m && !/^minecraft:(cave_|void_)?air$/.test(m[1]!)) blocks.set(key([x, y, z]), `${m[1]!}${m[2] ? `[${m[2].slice(2).toLowerCase().replace(/, /g, ",")}]` : ""}`);
+              }
+        }
+        const entities = async (type: string, path: string) => {
+          const pos = await server.command(`execute as @e[type=${type},${area}] run data get entity @s Pos`);
+          const data = await server.command(`execute as @e[type=${type},${area}] run data get entity @s ${path}`);
+          const at = [...pos.matchAll(/\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]/g)].map((m) => local([Number(m[1]), Number(m[2]), Number(m[3])].map((v) => Math.round(v * 100) / 100) as unknown as Vec3));
+          const parts = data.split(/has the following entity data: /).slice(1);
+          return at.map((p, i) => ({ at: p, contents: countItemsInSnbt(parts[i] ?? "") }));
+        };
+        // An item entity's stack: {count: 2, id: "minecraft:sugar_cane"} (count before id in 26.3)
+        const pos = await server.command(`execute as @e[type=item,${area}] run data get entity @s Pos`);
+        const stacks = (await server.command(`execute as @e[type=item,${area}] run data get entity @s Item`)).split(/has the following entity data: /).slice(1);
+        const items = [...pos.matchAll(/\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]/g)].map((m, i) => ({
+          at: local([Number(m[1]), Number(m[2]), Number(m[3])].map((v) => Math.round(v * 100) / 100) as unknown as Vec3),
+          item: /id: "([^"]+)"/.exec(stacks[i] ?? "")?.[1] ?? "?",
+          count: Number(/count: (\d+)/.exec(stacks[i] ?? "")?.[1] ?? 1),
+        }));
+        const carts = await entities("hopper_minecart", "Items");
+        const containers: Array<{ at: Vec3; contents: Array<[string, number]> }> = [];
+        for (const b of a.blocks.values()) {
+          if (!/chest|barrel|hopper|dropper|dispenser|crafter|shulker_box|furnace|smoker/.test(b.block.id)) continue;
+          const r = await server.command(`data get block ${w(b.pos).join(" ")} Items`);
+          const contents = countItemsInSnbt(r);
+          if (contents.length) containers.push({ at: b.pos, contents });
+        }
+        snapshots.push({ tick: t, blocks, items, carts, containers });
+      }
+      return snapshots;
+    } finally {
+      rcon.close();
+    }
+  }
+
   async #prepareServer(server: Server, s: Scenario): Promise<void> {
     await server.ok("tick freeze");
     // Horizon runs one RCON command per server tick (49 ms each at 20 ticks/s, 0.3 ms on Fabric): placing a
     // kelp module took minutes of idle. The game stays frozen and sprints set their own pace, so a high
     // target rate only shortens the wait between commands (2 ms).
-    if (this.#opts.noFakePlayer) await server.ok("tick rate 1000", /1000/);
+    // (Fabric hangs with a raised tick rate: the watchdog killed it three times during probes)
+    await server.ok(`tick rate ${this.#opts.noFakePlayer ? 1000 : 20}`, /\d/);
+    // Leftovers of earlier runs anywhere in the world: a mob in an old force-loaded chunk hung the server thread for
+    // 60 s while path-finding and the watchdog killed it (twice). Only the current test area stays loaded.
+    await server.command("kill @e[type=!minecraft:player]");
+    await server.command("forceload remove all");
     const rules = {
       ...BASE_GAMERULES,
       random_tick_speed: s.assembly.env.randomTickSpeed,

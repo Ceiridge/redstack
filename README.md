@@ -92,6 +92,7 @@ redstack render  <module.js> -o farm.html     # viewer (3D if assets exist) – 
 redstack all     <module.js> -o farm.litematic
 redstack inspect farm.litematic [-o farm.html|.svg] [--report r.json]  # analyse any schematic; a test report adds its findings in place
 redstack test    <scenarios.js> [name...]      # in-game tests
+redstack probe   <scenarios.js> <name> [--at 0,100]   # a mechanism experiment in seconds: every block and item after n ticks
 #   --backend horizon --parallel 4 --converge  # on a pool of Horizon servers, each run stopped once its rate is steady
 redstack economy <module.js> [--prices p.json] # in/out per hour, build cost, break-even, profit
 redstack optimize <plan.json>                  # which farms how often at which AFK spot
