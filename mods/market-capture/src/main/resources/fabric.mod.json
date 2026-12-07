@@ -1,0 +1,22 @@
+{
+	"schemaVersion": 1,
+	"id": "redstack_market_capture",
+	"version": "${version}",
+	"name": "redstack market capture",
+	"description": "Off by default; switch it on in Mod Menu. Writes the items of every container screen you open (server shop, orders, auction house pages) with their tooltips to .minecraft/redstack/captures, for redstack's price sheet. Reads only; sends nothing.",
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["redstack.capture.CaptureClient"],
+		"modmenu": ["redstack.capture.ModMenuEntry"]
+	},
+	"depends": {
+		"fabricloader": ">=0.19.5",
+		"minecraft": "~26.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*"
+	}
+}

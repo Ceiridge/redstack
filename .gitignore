@@ -8,3 +8,7 @@ out/
 # Server binaries and test worlds are downloaded by script, never committed
 servers/
 worlds/
+
+# Fabric mod builds
+mods/*/build/
+mods/*/.gradle/

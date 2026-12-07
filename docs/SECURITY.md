@@ -36,5 +36,11 @@ Many libraries in this space are small and maintained by individuals. Therefore:
 - The 3D view uses Minecraft's client jar as resource pack: `pnpm assets` downloads it into `~/.cache/redstack` (URL, SHA-1 and SHA-256 pinned in `packages/nucleation/assets-manifest.json`). Mojang's assets are never committed.
 - three.js `0.170.0` (MIT): `pnpm assets` also downloads its five files from jsDelivr into the cache (SHA-256 recorded at first download, pinned in the same manifest). The viewer embeds them, so a page with a 3D model works offline and where jsDelivr is blocked. Without them in the cache the page loads the same version from jsDelivr.
 
+## Fabric client mod (`mods/market-capture`)
+- Gradle wrapper pinned to Gradle 9.9.3 with `distributionSha256Sum` (checked against services.gradle.org).
+- Exact versions, each at least 7 days old when chosen: Fabric Loom 1.19.6, Fabric Loader 0.19.5, Fabric API 0.155.2+26.1.2.
+- `gradle/verification-metadata.xml` pins the SHA-256 of every artifact the build uses (169, recorded on first build: trust on first use). A changed artifact fails the build.
+- Build: `cd mods/market-capture && ./gradlew build` with a JDK 25 (`JAVA_HOME`).
+
 ## Secrets
 - API keys and RCON passwords only in `.env` (in `.gitignore`). Template: `.env.example`.
