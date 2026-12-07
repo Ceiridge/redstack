@@ -10,3 +10,4 @@ export * from "./redstone.js";
 export * from "./kelp-factory.js";
 export * from "./item-transport.js";
 export * from "./hand-setup.js";
+export * from "./flying-machine.js";

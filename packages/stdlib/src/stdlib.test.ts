@@ -292,3 +292,32 @@ describe("processing", () => {
     );
   });
 });
+
+describe("HoneyShuttle", () => {
+  it("stays within 12 blocks per push and refuses more", async () => {
+    const { HoneyShuttle } = await import("./index.js");
+    const a = assembly("shuttle", (f) => f.add(HoneyShuttle, { travel: 10, front: 8, back: 7 })).resolve();
+    const honey = [...a.blocks.values()].filter((b) => b.block.id === "minecraft:honey_block");
+    // 4 engine honey blocks, 8 front blades, the step and 7 back blades
+    assert.equal(honey.length, 4 + 8 + 1 + 7);
+    assert.throws(() => assembly("x", (f) => f.add(HoneyShuttle, { travel: 10, front: 9, back: 7 })).resolve(), /12 blocks per push/);
+    assert.throws(() => assembly("x", (f) => f.add(HoneyShuttle, { travel: 10, front: 8, back: 8 })).resolve(), /12 blocks per push/);
+  });
+
+  it("saves the dock trapdoors in the state their power gives them", async () => {
+    const { HoneyShuttle } = await import("./index.js");
+    const a = assembly("shuttle", (f) => f.add(HoneyShuttle, { travel: 6, westPowered: true })).resolve();
+    const traps = [...a.blocks.values()].filter((b) => b.block.id === "minecraft:oak_trapdoor").map((b) => [b.pos[0], b.block.props["open"]]);
+    assert.deepEqual(traps.sort(), [[-1, true], [10, false]]);
+  });
+});
+
+describe("FlatStream pitch", () => {
+  it("puts a joint before every source, `pitch` cells apart from `phase`", async () => {
+    const { FlatStream } = await import("./index.js");
+    const a = assembly("s", (f) => f.add(FlatStream, { length: 20, pitch: 6, phase: 3, end: true })).resolve();
+    const at = (id: string) => [...a.blocks.values()].filter((b) => b.block.id === id && b.pos[1] === 0).map((b) => b.pos[2]).sort((x, y) => x - y);
+    assert.deepEqual(at("minecraft:water"), [0, 3, 9, 15]);
+    assert.deepEqual(at("minecraft:oak_wall_sign"), [2, 8, 14]);
+  });
+});
