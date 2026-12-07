@@ -60,3 +60,19 @@ The multi-ingredient row has an eight-block pitch. Its lever at `(-4,-1,-7)` sta
 [Kelp comparison on 26.3](experiments/kelp-v2.md): Fsaulpaugh's V2 stored 17,056 ± 728 raw kelp/h, or 600 ± 15 dried blocks/h with coal.
 One redstack core delivered 16,631 ± 318 raw kelp/h to a player. Two cores delivered 33,164 ± 516/h.
 
+## Static checks
+
+`redstack check` runs these before any game test. Each comes from a game test that failed:
+
+| Code | Finds | Found in |
+|---|---|---|
+| `overlap`, `reserved-cell` | two parts in one cell, a part in a cell another needs free. Two parts may share a plain wall (the same block without state, nothing redstone reacts to). | everywhere |
+| `unsupported` | dust, repeaters, comparators, torches, rails, floor levers and buttons without a block below | a smoker stack's bottom layer made nothing: its crafter clock's repeater had popped off |
+| `leaky-water` | water carrying items, or an open fence gate, with open air beside it or below it (not a port) | kelp lost beside the exit gates |
+| `hopper-wall` | a hopper as the side wall of water: items slip past it below its rim | half the harvest slid out under the block columns |
+| `waterfall` | water falling through three or more cells to keep clear: loose items float at its top | bone blocks stuck over a 12-block shaft |
+| `buffer` (info) | a distribution network: one source (a hopper line, or the hoppers under one body of water) feeding two or more consumers. Reports the slots and items that must fill before the last consumer is supplied for certain: the operator's first fill, and what a short test must prefill | the second of two shulker loaders got no box (the first holds 19); the bottom layers of a stack waited for about 99,000 charcoal per module |
+| `build-by-hand` | a block built with contents (seed items, reference items, a crafter's locked slots) and no instruction at it (`c.note(text, at)`): Litematica places blocks only, so whoever builds the farm must put these in by hand. `crafterSetup` and `referenceSetup` word the instructions | the name tag crafters' seed and locked slots and the kelp presses' locked slots were in the schematic but in no instruction |
+
+A component can mark a judged spot with `c.accept(code, cells, reason)`; the check then reports it as info with the reason.
+

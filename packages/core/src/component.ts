@@ -68,6 +68,16 @@ export interface PortDef {
 /** Where a number comes from; needed to compare model and measurement later. */
 export type RateBasis = "game-mechanic" | "measured" | "estimate";
 
+/** A headline figure of a build: an item it delivers or an operator puts in, per hour. */
+export interface DatasheetEntry {
+  readonly kind: "delivers" | "needs";
+  readonly item: string;
+  readonly perHour: number;
+  readonly basis: RateBasis;
+  /** Where the number comes from, e.g. the test that measured it */
+  readonly note?: string;
+}
+
 interface RateMeta {
   readonly basis: RateBasis;
   readonly note?: string;
@@ -161,6 +171,10 @@ export interface ComponentTemplate {
   readonly materials: readonly MaterialUse[];
   readonly notes: readonly string[];
   readonly locatedNotes?: ReadonlyArray<{ readonly text: string; readonly at: Vec3 }>;
+  /** What the build delivers and what an operator puts in, per hour (see `delivers`, `needs`) */
+  readonly datasheet?: readonly DatasheetEntry[];
+  /** Static-check findings judged acceptable here, with the reason (see `accept`) */
+  readonly accepted?: ReadonlyArray<{ readonly code: string; readonly at: Vec3; readonly reason: string }>;
   /** Problems found while building, positions in this component's frame */
   readonly diagnostics: readonly Diagnostic[];
 }
@@ -253,6 +267,7 @@ export function mirrorTemplate(t: ComponentTemplate): ComponentTemplate {
     children: t.children.map((c) => ({ ...c, origin: mx(c.origin), rotation: normalizeRotation(-c.rotation), template: mirrorTemplate(c.template) })),
     notes: [...t.notes, "mirrored (east ↔ west)"],
     ...(t.locatedNotes ? { locatedNotes: t.locatedNotes.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
+    ...(t.accepted ? { accepted: t.accepted.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     diagnostics: t.diagnostics.map((d) => (d.at ? { ...d, at: mx(d.at) } : d)),
   };
 }
@@ -590,6 +605,8 @@ export class ComponentBuilder {
   readonly #rates: RateDecl[] = [];
   readonly #notes: string[] = [];
   readonly #locatedNotes: Array<{ text: string; at: Vec3 }> = [];
+  readonly #accepted: Array<{ code: string; at: Vec3; reason: string }> = [];
+  readonly #datasheet: DatasheetEntry[] = [];
   readonly #materials: MaterialUse[] = [];
   readonly #counters = new Map<string, number>();
   readonly #routes: RouteRequest[] = [];
@@ -852,10 +869,33 @@ export class ComponentBuilder {
     this.#rates.push({ type: "consumes", item, perHour, basis, ...(note ? { note } : {}) });
   }
 
+  /**
+   * A headline figure: what the build delivers per hour, e.g. `c.delivers("minecraft:dried_kelp_block", 11_480,
+   * "measured", "kelp-factory-v2-2-long, Fabric")`. The viewer shows it on top. The flow model does not use it: it
+   * states the result, where `produces` and `passes` model how it comes about.
+   */
+  delivers(item: string, perHour: number, basis: RateBasis, note?: string): void {
+    this.#datasheet.push({ kind: "delivers", item, perHour, basis, ...(note ? { note } : {}) });
+  }
+
+  /** A headline figure: what an operator puts in per hour (see `delivers`). */
+  needs(item: string, perHour: number, basis: RateBasis, note?: string): void {
+    this.#datasheet.push({ kind: "needs", item, perHour, basis, ...(note ? { note } : {}) });
+  }
+
   /** An optional block or local cell locates the instruction in the compiled viewer. */
   note(text: string, at?: CellArg): void {
     if (at) this.#locatedNotes.push({ text, at: toCells(at)[0]! });
     else this.#notes.push(text);
+  }
+
+  /**
+   * Marks a static-check finding at these cells as judged acceptable, e.g.
+   * `c.accept("hopper-wall", hopper, "items move away from it")`. The check
+   * then reports it as info with the reason instead of a warning.
+   */
+  accept(code: string, cells: CellsArg, reason: string): void {
+    for (const at of toCells(cells)) this.#accepted.push({ code, at, reason });
   }
 
   #addPort(def: PortDef): void {
@@ -951,6 +991,8 @@ export class ComponentBuilder {
       materials: [...this.#materials],
       notes: [...this.#notes],
       locatedNotes: [...this.#locatedNotes],
+      accepted: [...this.#accepted],
+      datasheet: [...this.#datasheet],
       diagnostics,
     };
   }

@@ -328,4 +328,38 @@ describe("crosstalk heuristic", () => {
   it("ignores a hopper beside an observer", () => {
     assert.equal(warnings([1, 0, 0]).length, 0);
   });
+
+  it("flags dust that joins another part's dust one block higher, unless a block sits over it", () => {
+    const Dust = component({ name: "Dust", params: { cover: false } }, (c, { cover }) => {
+      c.block(B.of("minecraft:redstone_wire")).at([0, 0, 0]);
+      c.block(B.of("minecraft:stone")).at([0, -1, 0]);
+      if (cover) c.block(B.of("minecraft:stone")).at([0, 1, 0]);
+    });
+    const stair = (cover: boolean) =>
+      runChecks(
+        assembly("x", (f) => {
+          f.add(Dust, { cover }).at([0, 0, 0]);
+          f.add(Dust).at([1, 1, 0]);
+        }).resolve(),
+      ).filter((d) => d.code === "possible-crosstalk");
+    assert.equal(stair(false).length, 1);
+    assert.equal(stair(true).length, 0);
+  });
+});
+
+describe("build-by-hand", () => {
+  const check = (note: boolean) =>
+    runChecks(
+      assembly("x", (f) => {
+        const crafter = f.block(B.of("minecraft:crafter").withSlots([{ slot: 1, id: "minecraft:paper", count: 1 }]).withData({ disabled_slots: "[I;0]" })).at([0, 0, 0]);
+        if (note) f.note("Seed it: 1 paper top middle, lock the top left slot.", crafter);
+      }).resolve(),
+    ).filter((d) => d.code === "build-by-hand");
+
+  it("asks for an instruction at a block built with contents", () => {
+    const d = check(false);
+    assert.equal(d.length, 1);
+    assert.match(d[0]!.message, /1 × paper in slot 1; disabled_slots/);
+    assert.equal(check(true).length, 0);
+  });
 });

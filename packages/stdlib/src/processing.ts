@@ -1,5 +1,6 @@
 import { B, M, type ComponentBuilder, type Vec3, component, hopperItemsPerHour } from "@redstack/core";
 import { TorchClock, torchClockPeriod } from "./redstone.js";
+import { crafterSetup, referenceSetup } from "./hand-setup.js";
 import { itemsForSignal } from "./shulker.js";
 
 const wire = () => B.of("minecraft:redstone_wire", {});
@@ -67,6 +68,7 @@ export const ItemFilter = component(
           ...[1, 2, 3, 4].map((slot) => ({ slot, id: junk, count: 1 })),
         ]),
     ).at([0, 0, 0]);
+    c.note(`By hand: put 18 ${item.replace("minecraft:", "").replace(/_/g, " ")} into the first slot of this hopper and 1 ${junk.replace("minecraft:", "").replace(/_/g, " ")} into each of the other four. The filter passes only what is above the 18; the single items keep the other slots taken.`, [0, 0, 0]);
     c.block(B.of("minecraft:glass")).at([0, 0, -1]); // the filter hopper points into nothing
     const lower = c.block(B.hopper().outputTo("down")).at([0, -1, 0]);
     // Lock: a torch beside the lower hopper, on a block the extra-item signal powers
@@ -78,6 +80,7 @@ export const ItemFilter = component(
     c.block(B.comparator("compare").signalTowards("east")).at([-1, 0, 1]);
     c.block(solid()).at([-1, -1, 1]);
     c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing([junk, itemsForSignal(1, 9)])).at([-2, 0, 1]);
+    c.note(referenceSetup(junk, itemsForSignal(1, 9), "It is the reference (signal 1) that tells the filter hopper holding one item too many."), [-2, 0, 1]);
     c.block(B.repeater(1).signalTowards("south")).at([0, 0, 2]);
     c.block(solid()).at([0, -1, 2]);
     const path: Vec3[] = [
@@ -216,6 +219,7 @@ export const Crafter = component(
         disabled.length ? { disabled_slots: `[I;${disabled.join(",")}]` } : {},
       ),
     ).at([0, 0, 0]);
+    if (disabled.length) c.note(crafterSetup([], disabled, "Only the open slots take the ingredient."), [0, 0, 0]);
     const feed = c.block(B.hopper().outputTo("down")).at([0, 1, 0]);
     const out = c.block(B.hopper().outputTo("down")).at([0, 0, 1]);
     // Full-grid detection: crafter (9 when full) − reference (8)
@@ -224,6 +228,7 @@ export const Crafter = component(
     c.block(B.comparator("compare").signalTowards("north")).at([1, 0, 1]);
     c.block(solid()).at([1, -1, 1]);
     c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing(["minecraft:cobblestone", itemsForSignal(8, 9)])).at([1, 0, 2]);
+    c.note(referenceSetup("minecraft:cobblestone", itemsForSignal(8, 9), "It is the reference (signal 8) the crafter's comparator is measured against: the crafter fires only with every open slot filled."), [1, 0, 2]);
     // → repeater → dust → repeater into a block behind the crafter, which powers it
     c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
     c.block(solid()).at([2, -1, 0]);
@@ -310,6 +315,7 @@ function placeSeededCrafter(c: ComponentBuilder, recipe: Recipe, x: number) {
   }));
   const crafter = c.block(B.of("minecraft:crafter", { orientation: "down_north" })
     .withSlots(seed).withData(disabled.length ? { disabled_slots: `[I;${disabled.join(",")}]` } : {})).at([x, 0, 0]);
+  c.note(crafterSetup(seed, disabled, "The seed keeps every slot for its own ingredient; without it the crafter can take an ingredient into the wrong slot."), [x, 0, 0]);
   const barrel = c.block(B.of("minecraft:barrel", { facing: "up" })).below(crafter);
   return c.block(B.hopper().outputTo("down")).below(barrel);
 }

@@ -118,6 +118,89 @@ describe("components", () => {
     assert.throws(() => Bad.instantiate(), /occupied twice/);
   });
 
+  it("reports a repeater that has no block below it", () => {
+    const Floating = component({ name: "Floating" }, (c) => {
+      c.block(B.stone()).at([0, 0, 0]);
+      c.block(B.repeater(1).signalTowards("east")).at([0, 1, 0]);
+      c.block(B.repeater(1).signalTowards("east")).at([2, 1, 0]);
+    });
+    const d = runChecks(assembly("f", (c) => void c.add(Floating).at([0, 0, 0])).resolve()).filter((x) => x.code === "unsupported");
+    assert.deepEqual(d.map((x) => x.at), [[2, 1, 0]]);
+  });
+
+  it("finds water open to the air and hoppers as its side walls, and reports accepted spots as info", () => {
+    const Lane = component({ name: "Lane" }, (c) => {
+      for (let x = 0; x < 3; x++) c.block(B.stone()).at([x, -1, 0]);
+      c.block(B.water()).at([0, 0, 0]);
+      c.keepClear([1, 0, 0]);
+      c.block(B.hopper().outputTo("down")).at([2, 0, 0]);
+      for (let x = 0; x < 2; x++) for (const z of [-1, 1]) c.block(B.stone()).at([x, 0, z]);
+      c.accept("hopper-wall", [2, 0, 0], "test");
+    });
+    const d = runChecks(assembly("l", (c) => void c.add(Lane).at([0, 0, 0])).resolve());
+    assert.deepEqual(d.filter((x) => x.code === "leaky-water").map((x) => x.at), [[-1, 0, 0]]);
+    assert.equal(d.find((x) => x.code === "hopper-wall")?.severity, "info");
+  });
+
+  it("warns about a waterfall that loose items would float on, not about a one-cell drop", () => {
+    const Drop = component({ name: "Drop", params: { depth: 1 } }, (c, { depth }) => {
+      c.block(B.water()).at([0, 0, 0]);
+      for (let y = -1; y >= -depth; y--) c.keepClear([0, y, 0]);
+      c.block(B.chest()).at([0, -depth - 1, 0]);
+      for (let y = 0; y >= -depth; y--) for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) c.block(B.stone()).at([x, y, z]);
+      c.block(B.stone()).at([0, 1, 0]);
+    });
+    const falls = (depth: number) => runChecks(assembly("d", (c) => void c.add(Drop, { depth }).at([0, 0, 0])).resolve()).filter((x) => x.code === "waterfall").length;
+    assert.equal(falls(1), 0);
+    assert.equal(falls(5), 1);
+  });
+
+  it("reports what a distribution network holds before its last consumer is supplied", () => {
+    // A hopper line feeding a smoker through a branch hopper under each of its cells, fed from a port
+    const Line = component({ name: "Line", params: { cells: 3 } }, (c, { cells }) => {
+      for (let z = 0; z < cells; z++) {
+        c.block(B.hopper().outputTo("south")).at([0, 1, z]);
+        c.block(B.hopper().outputTo("east")).at([0, 0, z]);
+        c.block(B.of("smoker", { facing: "east" })).at([1, 0, z]);
+      }
+      c.input("fuel", [0, 2, 0], { item: "minecraft:charcoal" });
+    });
+    const buffers = (cells: number) => runChecks(assembly("b", (c) => void c.add(Line, { cells }).at([0, 0, 0])).resolve()).filter((x) => x.code === "buffer");
+    assert.equal(buffers(1).length, 0, "one consumer: nothing to distribute");
+    const [d] = buffers(3);
+    assert.equal(d?.severity, "info");
+    // 6 hoppers × 5 slots + 3 smoker fuel slots, 64 charcoal each
+    assert.match(d!.message, /3 smoker behind 9 containers \(6 hopper, 3 smoker\) with 33 slots = 2,112 charcoal/);
+  });
+
+  it("treats the taps under one water lane as one source, and a consumer as joining no networks", () => {
+    // Two taps under one stream, each feeding a dispenser; a second, separate stream with its own two taps
+    const Lane = component({ name: "Lane" }, (c) => {
+      for (let z = 0; z < 4; z++) {
+        if (z === 0) c.block(B.water()).at([0, 1, z]);
+        else c.keepClear([0, 1, z]);
+      }
+      for (const z of [1, 3]) {
+        c.block(B.hopper().outputTo("down")).at([0, 0, z]);
+        c.block(B.of("dispenser", { facing: "down" })).at([0, -1, z]);
+      }
+      c.input("in", [0, 1, 0], { item: "minecraft:shulker_box" });
+    });
+    const d = runChecks(assembly("l", (c) => { c.add(Lane).at([0, 0, 0]); c.add(Lane).at([5, 0, 0]); }).resolve()).filter((x) => x.code === "buffer");
+    assert.equal(d.length, 1);
+    assert.match(d[0]!.message, /2 dispenser behind 4 containers .* = 28 shulker_box\. .*\(×2: the same from \(5,0,1\)\)/);
+  });
+
+  it("lets two parts share a plain wall, but not a block with state", () => {
+    const Wall = component({ name: "Wall" }, (c) => void c.block(B.stone()).at([0, 0, 0]));
+    const Gate = component({ name: "Gate" }, (c) => void c.block(B.of("oak_fence_gate", { open: true })).at([0, 0, 0]));
+    const shared = assembly("shared", (c) => { c.add(Wall).at([0, 0, 0]); c.add(Wall).at([0, 0, 0]); }).resolve();
+    assert.equal(shared.blocks.size, 1);
+    assert.ok(!shared.diagnostics.some((d) => d.code === "overlap"));
+    const clash = assembly("clash", (c) => { c.add(Gate).at([0, 0, 0]); c.add(Gate).at([0, 0, 0]); }).resolve();
+    assert.ok(clash.diagnostics.some((d) => d.code === "overlap"));
+  });
+
   it("a rate on an output needs an item", () => {
     const Bad = component({ name: "Bad" }, (c) => c.output("out", c.block(B.stone()).up, { rate: { perHour: 1, basis: "estimate" } }));
     assert.throws(() => Bad.instantiate(), /needs an item/);

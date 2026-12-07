@@ -8,7 +8,7 @@
  *   const resolved = farm.resolve();
  */
 
-import { type BlockSpec, rotateBlock } from "./blocks.js";
+import { type BlockSpec, REDSTONE_RELEVANT, rotateBlock } from "./blocks.js";
 import {
   type BuildContext,
   ComponentBuilder,
@@ -115,6 +115,9 @@ export function flatten(root: ComponentTemplate, name: string, env: Environment)
       const pos = toAbs(b.pos);
       const k = key(pos);
       const existing = blocks.get(k);
+      // Two parts may share a plain wall: the same block without any state, and nothing redstone reacts to
+      const plain = (x: BlockSpec) => Object.keys(x.props).length === 0 && !REDSTONE_RELEVANT.has(x.id);
+      if (existing && existing.block.id === b.block.id && plain(existing.block) && plain(b.block)) continue;
       if (existing) {
         diagnostics.push({
           severity: "error",

@@ -5,7 +5,7 @@
 import type { ResolvedAssembly } from "./assembly.js";
 import { REDSTONE_RELEVANT } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { DIR_VECTORS, type Dir, type Vec3, add, key, sub } from "./geometry.js";
+import { DIR_VECTORS, type Dir, type Vec3, add, key, rotateVec, sub } from "./geometry.js";
 import { type BlockRegistry, accepts } from "./registry.js";
 import { dustPoints, isContainer } from "./routing.js";
 
@@ -15,13 +15,272 @@ export interface CheckOptions {
 }
 
 export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diagnostic[] {
+  // Findings a component accepted at a cell (with its reason) become info
+  const accepted = new Map<string, string>();
+  for (const i of a.instances.values()) {
+    for (const n of i.template.accepted ?? []) accepted.set(`${n.code}@${key(add(i.origin, rotateVec(n.at, i.rotation)))}`, n.reason);
+  }
+  const judged = (d: Diagnostic): Diagnostic => {
+    const reason = d.at ? accepted.get(`${d.code}@${key(d.at)}`) : undefined;
+    return reason ? { ...d, severity: "info", message: `${d.message} Accepted: ${reason}` } : d;
+  };
   return [
     ...a.diagnostics,
     ...checkConnections(a),
     ...checkUnconnected(a),
     ...checkCrosstalk(a),
+    ...checkSupport(a),
+    ...checkWaterTightness(a),
+    ...checkBuffers(a),
+    ...checkBuildByHand(a),
     ...(options.registry ? [...checkBlockStates(a, options.registry), ...checkMaterials(a, options.registry)] : []),
-  ];
+  ].map(judged);
+}
+
+const NEEDS_FLOOR = new Set(["repeater", "comparator", "redstone_wire", "redstone_torch", "rail", "powered_rail", "detector_rail", "activator_rail"]);
+
+/**
+ * Blocks that pop off without a block below them: dust, repeaters, comparators, standing torches, rails,
+ * and levers or buttons on a floor. A block on the assembly's lowest layer rests on the ground.
+ */
+export function checkSupport(a: ResolvedAssembly): Diagnostic[] {
+  let lowest = Infinity;
+  for (const b of a.blocks.values()) lowest = Math.min(lowest, b.pos[1]);
+  const out: Diagnostic[] = [];
+  for (const b of a.blocks.values()) {
+    const name = b.block.id.replace(/^minecraft:/, "");
+    const floor = NEEDS_FLOOR.has(name) || ((name === "lever" || name.endsWith("_button")) && b.block.props["face"] === "floor");
+    if (!floor || b.pos[1] === lowest || a.blocks.has(key(add(b.pos, [0, -1, 0])))) continue;
+    out.push({ severity: "error", code: "unsupported", message: `${b.instanceId}: ${name} has no block below it and pops off.`, at: b.pos, instances: [b.instanceId] });
+  }
+  return out;
+}
+
+const WET_BLOCKS = new Set(["minecraft:water", "minecraft:kelp", "minecraft:kelp_plant", "minecraft:seagrass", "minecraft:tall_seagrass", "minecraft:bubble_column"]);
+
+/**
+ * Water that carries items must be closed on every side and below: by a block, by more of the same
+ * water, or by a declared port (an intended outlet). Water in the game flows out of an open side, and
+ * loose items leave with it. A hopper is no wall for items: below its rim it is a narrow funnel, and
+ * items slip past it. Open fence gates are item paths too (water stays out, items pass), so their sides
+ * are checked as well. Wet cells are water blocks, waterlogged blocks and kelp, plus the cells to keep
+ * clear that this water flows into (sideways or down).
+ */
+const WATER_FLOW: readonly Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]];
+
+/** Wet cells: water, waterlogged blocks and kelp, plus the cells to keep clear that this water flows into. */
+function wetCells(a: ResolvedAssembly): Map<string, Vec3> {
+  const wet = new Map<string, Vec3>();
+  for (const b of a.blocks.values()) if (WET_BLOCKS.has(b.block.id) || b.block.props["waterlogged"] === true) wet.set(key(b.pos), b.pos);
+  const queue = [...wet.values()];
+  while (queue.length) {
+    const p = queue.pop()!;
+    for (const d of WATER_FLOW) {
+      const n = add(p, d);
+      const k = key(n);
+      if (wet.has(k) || !a.clear.has(k) || a.blocks.has(k)) continue;
+      wet.set(k, n);
+      queue.push(n);
+    }
+  }
+  return wet;
+}
+
+export function checkWaterTightness(a: ResolvedAssembly): Diagnostic[] {
+  const portCells = new Set<string>();
+  for (const i of a.instances.values()) for (const p of i.ports.values()) for (const c of p.absCells) portCells.add(key(c));
+  const wet = wetCells(a);
+  const paths = new Map<string, Vec3>();
+  for (const b of a.blocks.values()) if (b.block.id.endsWith("_fence_gate") && b.block.props["open"] === true) paths.set(key(b.pos), b.pos);
+  const flow = WATER_FLOW;
+  const out: Diagnostic[] = [];
+  // Falling water: three or more cells to keep clear above each other, water flowing down through them.
+  // Loose items do not sink through it; they float at its top (bone blocks stuck over a 12-block shaft).
+  // A drop of one cell, from a stream's end into a pocket or onto a hopper, works.
+  const falling = (p: Vec3) => wet.has(key(p)) && a.clear.has(key(p)) && !a.blocks.has(key(p));
+  for (const p of wet.values()) {
+    if (!falling(p) || falling(add(p, [0, 1, 0]))) continue;
+    let run = 1;
+    while (falling(add(p, [0, -run, 0]))) run++;
+    if (run >= 3) out.push({ severity: "warning", code: "waterfall", message: `Water falls ${run - 1} cells down from (${key(p)}): loose items float at its top instead of sinking. Keep the drop dry (an open fence gate holds the water back).`, at: p });
+  }
+  const seen = new Set<string>();
+  const report = (code: string, at: Vec3, message: string) => {
+    if (seen.has(code + key(at))) return;
+    seen.add(code + key(at));
+    out.push({ severity: "warning", code, message, at });
+  };
+  for (const [cells, what] of [[wet, "Water"], [paths, "An open gate"]] as const) {
+    for (const p of cells.values()) {
+      // A port cell is checked too: water in a stream's first cell flowed out of its open back, and the items
+      // with it (lift-to-lane). Only its neighbours that are ports themselves count as intended outlets.
+      for (const d of what === "Water" ? flow : flow.slice(0, 4)) {
+        const n = add(p, d);
+        const k = key(n);
+        if (wet.has(k)) continue;
+        if (portCells.has(k)) {
+          // A port is an intended outlet, but water flowing into an empty port cell with nothing under it falls on
+          const under = add(n, [0, -1, 0]);
+          if (what === "Water" && d[1] === 0 && !a.blocks.has(k) && !a.clear.has(k) && !a.blocks.has(key(under)) && !a.clear.has(key(under)) && !portCells.has(key(under))) {
+            report("leaky-water", n, `Water at (${key(p)}) flows into the port cell (${k}), which has nothing under it: water and items fall there.`);
+          }
+          continue;
+        }
+        const b = a.blocks.get(k);
+        if (!b) {
+          if (a.clear.has(k)) continue;
+          report("leaky-water", n, `${what} at (${key(p)}) is open towards (${k}): water flows out there and loose items leave.`);
+        } else if (b.block.id === "minecraft:hopper" && d[1] === 0) {
+          report("hopper-wall", n, `The hopper at (${k}) is a side wall of ${what === "Water" ? "water" : "an open gate"} at (${key(p)}): items slip past below its rim. Use a full block.`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Slots a container offers to items coming in (a furnace-like block: the one slot a hopper fills). */
+const SLOTS: Readonly<Record<string, number>> = { hopper: 5, chest: 27, trapped_chest: 27, barrel: 27, dropper: 9, dispenser: 9, crafter: 9 };
+/** Containers that use up or hand on items rather than pass them to a hopper: a distribution network ends there. */
+const CONSUMERS = new Set(["furnace", "blast_furnace", "smoker", "crafter", "composter", "brewing_stand", "dispenser", "dropper"]);
+
+function stackSize(item: string | undefined): number {
+  if (!item) return 64;
+  if (/shulker_box$/.test(item)) return 1;
+  if (/(ender_pearl|snowball|egg|bucket|_sign|_banner)$/.test(item)) return 16;
+  return 64;
+}
+
+/**
+ * Distribution networks: one source feeding two or more consumers (smokers, crafters, dispensers, …)
+ * through hoppers, or through hoppers that pick items out of one body of water. A hopper keeps what
+ * passes while it has room, so the consumers near the source fill first, and the last one is supplied
+ * for certain only once every container of the network is full. Reports that amount (info): it is the
+ * first fill an operator must put in, and what a short test must prefill to measure the running state.
+ * Measured: 19 empty shulker boxes per loader (lane tap, box hopper, dispenser) before the next loader
+ * got any; about 99,000 charcoal per 144-smoker stack.
+ */
+export function checkBuffers(a: ResolvedAssembly): Diagnostic[] {
+  const idAt = (p: Vec3) => a.blocks.get(key(p))?.block.id;
+  const short = (id: string) => id.replace(/^minecraft:/, "");
+  const container = (p: Vec3) => {
+    const id = idAt(p);
+    return id !== undefined && isContainer(id);
+  };
+  const next = (p: Vec3): Vec3[] => {
+    const b = a.blocks.get(key(p))!;
+    if (CONSUMERS.has(short(b.block.id))) return [];
+    const out: Vec3[] = [];
+    const f = b.block.props["facing"];
+    if (b.block.id === "minecraft:hopper" && typeof f === "string" && f in DIR_VECTORS) {
+      const t = add(p, DIR_VECTORS[f as Dir]);
+      if (container(t)) out.push(t);
+    }
+    const below = add(p, [0, -1, 0]);
+    if (idAt(below) === "minecraft:hopper") out.push(below);
+    return out;
+  };
+  // Union-find over cell keys: wet cells of one body of water, and the entries and containers they reach
+  const parent = new Map<string, string>();
+  const find = (k: string): string => {
+    let r = k;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    parent.set(k, r);
+    return r;
+  };
+  const union = (x: string, y: string) => {
+    const [rx, ry] = [find(x), find(y)];
+    if (rx !== ry) parent.set(rx, ry);
+  };
+  // Loose items move through water and through the cells kept clear (falling, sliding): one connected space
+  // is one source. Diagonal neighbours count: a two-wide lane hands its items across where its wet half changes sides.
+  const open = wetCells(a);
+  for (const [k, c] of a.clear) if (!a.blocks.has(k)) open.set(k, c.pos);
+  const around: Vec3[] = [];
+  for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (dx || dz) around.push([dx, 0, dz]);
+  for (const [k, p] of open) {
+    find(k);
+    for (const d of [...around, [0, 1, 0], [0, -1, 0]] as Vec3[]) {
+      const n = key(add(p, d));
+      if (open.has(n)) union(k, n);
+    }
+  }
+  // Entries: hoppers with no container above them. They pick up loose items from the cell above (through a
+  // pane too: items riding beside it reach over the hopper) or are fed by a port.
+  const reached = new Map<string, string[]>();
+  const feeds = new Set<string>();
+  const entryAt = new Map<string, Vec3>();
+  for (const b of a.blocks.values()) {
+    if (b.block.id !== "minecraft:hopper") continue;
+    const above = add(b.pos, [0, 1, 0]);
+    if (container(above)) continue;
+    const start = key(b.pos);
+    entryAt.set(start, b.pos);
+    find(start);
+    // The cell above belongs to the network: a port there names its item
+    feeds.add(key(above));
+    union(start, key(above));
+    if (/(_pane|iron_bars)$/.test(idAt(above) ?? "")) {
+      for (const d of around) {
+        const n = key(add(above, d));
+        if (open.has(n)) union(start, n);
+      }
+    }
+    const cells: string[] = [];
+    const queue = [b.pos];
+    const seen = new Set([start]);
+    while (queue.length) {
+      const p = queue.pop()!;
+      const k = key(p);
+      cells.push(k);
+      // Entries that share a hopper share a network; a consumer (a smoker fed kelp from above and fuel from
+      // the side) belongs to each network that feeds it, and joins none
+      if (!CONSUMERS.has(short(idAt(p)!))) union(start, k);
+      for (const n of next(p)) if (!seen.has(key(n))) {
+        seen.add(key(n));
+        queue.push(n);
+      }
+    }
+    reached.set(start, cells);
+  }
+  const items = new Map<string, string>();
+  for (const i of a.instances.values()) for (const port of i.ports.values()) {
+    if (port.direction === "in" && port.kind === "items" && port.item) for (const c of port.absCells) items.set(key(c), port.item);
+  }
+  // Each network: its entries' containers, and the items the ports in its space or at its containers declare
+  const networks = new Map<string, { at: Vec3; cells: Set<string>; items: Map<string, number> }>();
+  for (const [start, cells] of reached) {
+    const r = find(start);
+    let n = networks.get(r);
+    if (!n) networks.set(r, (n = { at: entryAt.get(start)!, cells: new Set(), items: new Map() }));
+    for (const c of cells) n.cells.add(c);
+  }
+  for (const [k, item] of items) {
+    const n = networks.get(find(k));
+    if (n && (open.has(k) || feeds.has(k) || n.cells.has(k))) n.items.set(item, (n.items.get(item) ?? 0) + 1);
+  }
+  // Report each kind of network once, with the number of copies
+  const kinds = new Map<string, Vec3[]>();
+  const count = (ids: string[]) => {
+    const m = new Map<string, number>();
+    for (const id of ids) m.set(id, (m.get(id) ?? 0) + 1);
+    return [...m].map(([id, c]) => `${c} ${id}`).join(", ");
+  };
+  for (const n of networks.values()) {
+    const ids = [...n.cells].map((k) => short(a.blocks.get(k)!.block.id));
+    const consumers = ids.filter((id) => CONSUMERS.has(id));
+    if (consumers.length < 2) continue;
+    const slots = ids.reduce((s, id) => s + (SLOTS[id] ?? (/shulker_box$/.test(id) ? 27 : 1)), 0);
+    const item = [...n.items].sort((x, y) => y[1] - x[1])[0]?.[0];
+    const amount = `${slots.toLocaleString("en-US")} slots${item ? ` = ${(slots * stackSize(item)).toLocaleString("en-US")} ${short(item)}` : " (×64 items of a stackable item)"}`;
+    const sig = `: ${count(consumers)} behind ${ids.length} containers (${count(ids)}) with ${amount}. Hoppers keep what passes while they have room, so the consumers nearest the source fill first; the last one is supplied for certain once the network is full. Plan that much as the first fill, and prefill it in tests that measure the running rate.`;
+    kinds.set(sig, [...(kinds.get(sig) ?? []), n.at]);
+  }
+  return [...kinds].map(([sig, at]) => {
+    const [first, ...rest] = at;
+    const copies = rest.length ? ` (×${at.length}: the same from ${rest.slice(0, 4).map((p) => `(${key(p)})`).join(", ")}${rest.length > 4 ? ", …" : ""})` : "";
+    return { severity: "info" as const, code: "buffer", message: `Distribution from (${key(first!)})${sig}${copies}`, at: first! };
+  });
 }
 
 /** Every block must exist, and every property and value must be valid for it. */
@@ -240,6 +499,56 @@ export function checkCrosstalk(a: ResolvedAssembly): Diagnostic[] {
         instances: [b.instanceId, n.instanceId],
       });
     }
+    // Dust also joins dust one block higher or lower beside it, unless a block sits over the lower one
+    // (name-tag-compact-2: one cell's threshold dust joined its neighbour's and held it "not ready")
+    if (b.block.id !== "minecraft:redstone_wire") continue;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const up: Vec3 = [b.pos[0] + dx, b.pos[1] + 1, b.pos[2] + dz];
+      const n = a.blocks.get(key(up));
+      if (!n || n.block.id !== "minecraft:redstone_wire" || n.instanceId === b.instanceId) continue;
+      if (a.blocks.has(key([b.pos[0], b.pos[1] + 1, b.pos[2]]))) continue;
+      const pair = [key(b.pos), key(up)].sort().join("|");
+      if (seen.has(pair) || onSignalPort(b, up) || onSignalPort(n, b.pos)) continue;
+      seen.add(pair);
+      out.push({
+        severity: "warning",
+        code: "possible-crosstalk",
+        message: `${b.instanceId} (dust) joins ${n.instanceId}'s dust one block higher at (${up.join(",")}): nothing sits over it to part them.`,
+        at: b.pos,
+        instances: [b.instanceId, n.instanceId],
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Contents a schematic carries but a player building it does not get: Litematica places blocks, not the items in
+ * a container or a crafter's disabled slots. Every such block needs an instruction at it (`c.note(text, at)`), or
+ * whoever builds the farm by hand will not know about it (a crafter seeded with one nugget and one paper, its
+ * other seven slots disabled).
+ */
+export function checkBuildByHand(a: ResolvedAssembly): Diagnostic[] {
+  const noted = new Set<string>();
+  for (const i of a.instances.values()) {
+    for (const n of i.template.locatedNotes ?? []) noted.add(key(add(i.origin, rotateVec(n.at, i.rotation))));
+  }
+  const out: Diagnostic[] = [];
+  for (const b of a.blocks.values()) {
+    const items = b.block.items ?? [];
+    const data = Object.keys(b.block.data ?? {});
+    if ((!items.length && !data.length) || noted.has(key(b.pos))) continue;
+    const what = [
+      ...(items.length ? [`items ${items.map((x) => `${x.count} × ${x.id.replace("minecraft:", "")} in slot ${x.slot}`).join(", ")}`] : []),
+      ...(data.length ? [data.join(", ")] : []),
+    ].join("; ");
+    out.push({
+      severity: "warning",
+      code: "build-by-hand",
+      message: `${b.block.id.replace("minecraft:", "")} at (${b.pos.join(",")}) is built with ${what}, which a player placing the schematic does not get. Put an instruction at this block: c.note(text, at).`,
+      at: b.pos,
+      instances: [b.instanceId],
+    });
   }
   return out;
 }
