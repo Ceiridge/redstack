@@ -91,7 +91,13 @@ function usage(): never {
 async function settled(a: ResolvedAssembly, context?: ResolvedAssembly): Promise<ResolvedAssembly> {
   const password = process.env["REDSTACK_RCON_PASSWORD"];
   if (!password) throw new Error("--settle needs the Fabric test server: REDSTACK_RCON_PASSWORD is not set.");
-  const backend = new FabricCarpetBackend({ host: process.env["REDSTACK_RCON_HOST"] ?? "127.0.0.1", port: Number(process.env["REDSTACK_RCON_PORT"] ?? 25575), password, log: (m) => console.error(m) });
+  const backend = new FabricCarpetBackend({
+    host: process.env["REDSTACK_RCON_HOST"] ?? "127.0.0.1",
+    port: Number(process.env["REDSTACK_RCON_PORT"] ?? 25575),
+    password,
+    log: (m) => console.error(m),
+    worldDir: process.env["REDSTACK_WORLD_DIR"] ?? resolve("../redstack-server/server/world/dimensions/minecraft/overworld"),
+  });
   // A slice of a larger build (an extension piece) settles inside that build: alone, its cut edges would leak
   // water and lose dust connections. Its own cells take their states from the whole.
   const all = await backend.settle(context ?? a);

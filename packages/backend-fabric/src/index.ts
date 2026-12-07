@@ -219,7 +219,7 @@ export class FabricCarpetBackend implements TestBackend {
    * Builds the assembly with block updates, lets it run `ticks` game ticks (levers as saved: clocks off), and
    * reads back the state of every block of the assembly, every cell it keeps clear and every cell beside water:
    * dust connections and power, repeater and torch states, flowing water levels, as the game settles them.
-   * Air comes back as undefined. Needs Carpet (`/info block`).
+   * Air comes back as undefined. Reads the region files with `worldDir`, otherwise needs Carpet (`/info block`).
    */
   async settle(a: ResolvedAssembly, ticks = 200): Promise<Map<string, { id: string; props: Record<string, string> } | undefined>> {
     // No random ticks: kelp and cane would grow during the settling
@@ -237,6 +237,22 @@ export class FabricCarpetBackend implements TestBackend {
         if (b.block.id !== "minecraft:water" && b.block.props["waterlogged"] !== true) continue;
         for (const d of Object.values(FACING)) cells.set(key(add(b.pos, d)), add(b.pos, d));
       }
+      // With the world folder: every cell from the region files in one read (one /info block per cell took over an
+      // hour for the sugar cane shuttle farm's 15,000 cells)
+      const fromRegion = async (ps: readonly Vec3[]) => {
+        await server.ok("save-all flush", /Saved/);
+        const lo = [0, 1, 2].map((i) => Math.min(...ps.map((p) => p[i]!)));
+        const hi = [0, 1, 2].map((i) => Math.max(...ps.map((p) => p[i]!)));
+        const blocks = readRegionBlocks(`${this.#opts.worldDir}/region`, w(lo as unknown as Vec3), w(hi as unknown as Vec3));
+        return (p: Vec3) => {
+          const text = blocks.get(w(p).join(","));
+          if (!text) return undefined;
+          const m = /^([^[]+)(?:\[(.*)\])?$/.exec(text)!;
+          const props: Record<string, string> = {};
+          for (const kv of (m[2] ?? "").split(",").filter(Boolean)) { const [pk, pv] = kv.split("="); props[pk!] = pv!; }
+          return { id: m[1]!, props };
+        };
+      };
       const read = async (p: Vec3) => {
         const text = await server.command(`info block ${w(p).join(" ")}`);
         const m = /Block info for (minecraft:[a-z0-9_]+)((?:, [a-z_]+=[A-Za-z0-9_]+)*) \(id/.exec(text);
@@ -248,7 +264,10 @@ export class FabricCarpetBackend implements TestBackend {
         return { id: m[1]!, props };
       };
       const out = new Map<string, { id: string; props: Record<string, string> } | undefined>();
-      for (const [k, p] of cells) out.set(k, await read(p));
+      if (this.#opts.worldDir) {
+        const get = await fromRegion([...cells.values()]);
+        for (const [k, p] of cells) out.set(k, get(p));
+      } else for (const [k, p] of cells) out.set(k, await read(p));
       // A block that broke because it was placed before what it needs (cane before the water beside it has flowed)
       // is placed once more on the settled world. If it stays, it was the building order; if it breaks again, it is
       // reported as gone (sugar-cane-farm: 360 cane "gone" before this second pass).
@@ -257,7 +276,10 @@ export class FabricCarpetBackend implements TestBackend {
         broken.sort((x, y) => x.pos[1] - y.pos[1]);
         for (const b of broken) await server.command(`setblock ${w(b.pos).join(" ")} ${formatBlock(b.block)}`);
         await server.sprint(ticks);
-        for (const b of broken) out.set(key(b.pos), await read(b.pos));
+        if (this.#opts.worldDir) {
+          const get = await fromRegion(broken.map((b) => b.pos));
+          for (const b of broken) out.set(key(b.pos), get(b.pos));
+        } else for (const b of broken) out.set(key(b.pos), await read(b.pos));
       }
       return out;
     } finally {
