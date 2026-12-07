@@ -455,6 +455,14 @@ export const PatternCrafter = component(
  * Ports: `in0_west`, `in0_north`, etc. in patternCrafterFeeds order; `out0`, `out1`, etc.
  * Any missing feed locks the clock for all grids. The lever is at (-4,-1,-7).
  * Fabric 26.3: two piston grids resumed at 3,986 pistons/h after the last ingredient was supplied.
+ *
+ * `outputLock`: a crafter throws out what the container in front cannot take. With nothing taking
+ * the results away, a nugget crafter (1 ingot → 9) filled its barrel and output hopper and then put
+ * 571 nuggets on the ground (`crafter-output-full`, Horizon). With the lock, a comparator under each
+ * output hopper reads it; two dust are the threshold (≥ 23 items: whatever is below has stopped taking)
+ * and a repeater feeds an alarm line below the row that also holds the clock. The barrel above the
+ * hopper takes the last craft. The cells beside and south of each output hopper are then taken, so the
+ * output goes down (a hopper or a chest right under `out`).
  */
 export const CrafterRow = component(
   {
@@ -465,13 +473,31 @@ export const CrafterRow = component(
       recipe: { pattern: ["PPP", "P.P", "PPP"], key: { P: "minecraft:oak_planks" }, result: "minecraft:chest" } as Recipe,
       crafters: 4,
       on: false,
+      /** Stop the clock while any output hopper is backed up (see above) */
+      outputLock: false,
     },
   },
-  (c, { recipe, crafters, on }) => {
+  (c, { recipe, crafters, on, outputLock }) => {
     if (!Number.isSafeInteger(crafters) || crafters < 1) throw new Error("CrafterRow: use a positive integer for crafters.");
     const ingredients = new Set(recipe.pattern.join("").split("").map((ch) => recipe.key[ch]).filter(Boolean));
     if (ingredients.size > 1) {
       multiIngredientRow(c, recipe, crafters, ingredients.size, on);
+      if (outputLock) {
+        // Alarm line south of the cells, west past the drive, north and into the drive's lock line at (-2,-2,-5)
+        const last = 8 * (crafters - 1);
+        outputAlarms(c, Array.from({ length: crafters }, (_, i) => 8 * i), -5);
+        for (let z = 4; z >= -5; z--) {
+          if (z === 0) {
+            c.block(B.repeater(1).signalTowards("north")).at([-5, -2, z]);
+            c.block(c.material(M.solid)).at([-5, -3, z]);
+          } else supportedDust(c, [-5, -2, z]);
+        }
+        supportedDust(c, [-4, -2, -5]);
+        c.block(B.repeater(1).signalTowards("east")).at([-3, -2, -5]);
+        c.block(c.material(M.solid)).at([-3, -3, -5]);
+        c.accept("possible-crosstalk", [-3, -2, -5], "the repeater feeds the output alarm into the drive's lock line, as intended");
+        c.note(`Output lock: a backed-up output hopper (≥ 23 items) holds the row; it resumes once the output is taken away (alarm line from x = ${last} at z = 5, y = -2).`);
+      }
       return;
     }
     const feeds = patternCrafterFeeds(recipe, 1);
@@ -512,6 +538,14 @@ export const CrafterRow = component(
     c.add(TorchClock({ period: need, on })).at([-4, 1, -1]);
     c.block(B.repeater(1).signalTowards("north")).at([-2, 1, 0]);
     c.block(solid()).at([-2, 0, 0]);
+    if (outputLock) {
+      // Alarm line south of the row at y = -2, west to x = -3, then up a dust stair into the "not ready" line
+      outputAlarms(c, Array.from({ length: crafters }, (_, i) => 2 * i), -3);
+      supportedDust(c, [-3, -1, 4]);
+      supportedDust(c, [-3, 0, 3]);
+      supportedDust(c, [-3, 1, 2]);
+      c.note("Output lock: a backed-up output hopper (≥ 23 items) holds the row; it resumes once the output is taken away.");
+    }
     const period = torchClockPeriod(need);
     const perCrafter = 72_000 / period;
     c.crafts(
@@ -524,6 +558,29 @@ export const CrafterRow = component(
     c.note(`${crafters} × ${Math.round(perCrafter)} crafts/h once every feeding hopper is backed up; switch: lever at (−4, 2, −1), saved ${on ? "on" : "off"}.`);
   },
 );
+
+/**
+ * Per crafter at x (its output hopper at (x,-2,0)): a comparator south of the hopper, two dust (threshold:
+ * signal ≥ 2, ≥ 23 items in five slots), a repeater into an alarm line at z = 5, y = -2 that runs west to
+ * `toX`, with a repeater every eight cells (at x ≡ 3 mod 8, between the crafters of both row kinds).
+ */
+function outputAlarms(c: ComponentBuilder, xs: readonly number[], toX: number) {
+  for (const x of xs) {
+    c.block(B.comparator("compare").signalTowards("south")).at([x, -2, 1]);
+    c.block(c.material(M.solid)).at([x, -3, 1]);
+    c.accept("possible-crosstalk", [x, -2, 1], "the comparator reads the output hopper behind it; it powers nothing but the threshold dust");
+    supportedDust(c, [x, -2, 2]);
+    supportedDust(c, [x, -2, 3]);
+    c.block(B.repeater(1).signalTowards("south")).at([x, -2, 4]);
+    c.block(c.material(M.solid)).at([x, -3, 4]);
+  }
+  for (let x = Math.max(...xs); x >= toX; x--) {
+    if (x > toX && (x % 8 === 3 || x % 8 === -5)) {
+      c.block(B.repeater(1).signalTowards("west")).at([x, -2, 5]);
+      c.block(c.material(M.solid)).at([x, -3, 5]);
+    } else supportedDust(c, [x, -2, 5]);
+  }
+}
 
 /** Spread the clock above the feed chests. Combine all feed alarms below the row. */
 function multiIngredientRow(c: ComponentBuilder, recipe: Recipe, count: number, faces: number, on: boolean) {
