@@ -1,0 +1,193 @@
+import { B, M, component } from "@redstack/core";
+import { TorchClock, torchClockPeriod } from "./redstone.js";
+
+/**
+ * A one-wide water stream along +z on a solid floor, walls on both sides and a roof, for loose items.
+ * A source starts every eight cells; the cell before it is a dry joint (a wall sign over packed ice)
+ * that the items slide across, as in the kelp stem row's stream. Items dropped onto cell 0 (or carried
+ * in from z=-1, with `back: false`) leave at z = length (`out`), where something must take them (a lift, a pocket).
+ *
+ * `taps`: cells whose floor is a hopper that puts the items into the container below (`tap0`, …), the first
+ * ones first; `end`: the stream ends at a wall instead of an output.
+ *
+ * With `gate`, an open fence gate at z = length keeps the water in and the items fall below it (`out` is
+ * then the cell under the gate). Use it for a drop down a shaft: items do not sink through a column of
+ * falling water but float at its top (35 stacks of bone blocks stuck there in `kelp-factory-v2-2`).
+ */
+export const FlatStream = component(
+  {
+    name: "FlatStream",
+    description: "One-wide water stream for loose items, a new source every eight cells. Input: in. Output: out.",
+    status: "draft",
+    params: { length: 16, roof: true, gate: false, back: true, end: false, taps: [] as readonly number[], item: "minecraft:shulker_box", roofFrom: 1 },
+  },
+  (c, { length, roof, gate, back, end, taps, item, roofFrom }) => {
+    if (!Number.isSafeInteger(length) || length < 1) throw new Error("FlatStream: use a positive integer for length.");
+    if (taps.some((z) => !Number.isInteger(z) || z < 0 || z >= length || z % 8 === 7)) throw new Error("FlatStream: taps must be cells 0 … length-1 that are no joints (z % 8 ≠ 7).");
+    const solid = () => B.of(c.material(M.solid));
+    const tapped = new Set(taps);
+    for (let z = 0; z < length; z++) {
+      const joint = z % 8 === 7;
+      if (joint) c.block(B.of(c.material(M.streamSign), { facing: "east" })).at([0, 0, z]);
+      else if (z % 8 === 0) c.block(B.water()).at([0, 0, z]);
+      else c.keepClear([0, 0, z]);
+      // A tap: a hopper in the floor picks the items up that pass over it and puts them into the cell below
+      c.block(joint ? B.of("packed_ice") : tapped.has(z) ? B.hopper().outputTo("down") : solid()).at([0, -1, z]);
+      for (const x of [-1, 1]) c.block(solid()).at([x, 0, z]);
+      // `roofFrom`: the first cells stay open, e.g. under a lift's exit that drops onto cell 0 and walls its east side
+      if (roof && z >= Math.max(1, roofFrom)) c.block(solid()).at([0, 1, z]);
+      // Without a roof the walls are two high: items dropped in from above landed on a one-high wall's edge
+      if (!roof) for (const x of [-1, 1]) c.block(solid()).at([x, 1, z]);
+    }
+    // The first cell's back: without it the source flows out backwards and takes the items along (lift-to-lane).
+    // `back: false` leaves it open for a stream that carries items in from z = -1.
+    if (back) c.block(solid()).at([0, 0, -1]);
+    c.input("in", [0, 0, 0], { item, description: "Loose items dropped onto the first cell." });
+    if (gate) {
+      c.block(B.of("oak_fence_gate", { facing: "south", open: true, in_wall: false, powered: false })).at([0, 0, length]);
+      for (const p of [[-1, 0, length], [1, 0, length], [0, 0, length + 1], [0, 1, length]] as const) c.block(solid()).at(p);
+      c.keepClear([0, -1, length]);
+      c.output("out", [0, -1, length], { item, description: "Loose items falling below the end gate." });
+    } else if (end) {
+      // A closed end: what no tap took waits at the end wall (the last tap should lie right before it)
+      c.block(solid()).at([0, 0, length]);
+    } else c.output("out", [0, 0, length], { item, description: "Loose items leaving the stream's end." });
+    for (const [i, z] of taps.entries()) c.output(`tap${i}`, [0, -2, z], { item, description: `Items the floor hopper at cell ${z} takes, into the container below it.` });
+    if (!end) c.passes("in", "out", 72_000, "estimate", "One-wide stream; the ItemStream joints passed 71,640 items/h.");
+    for (const i of taps.keys()) c.passes("in", `tap${i}`, 9_000, "game-mechanic", "A floor hopper takes 2.5 items/s.");
+  },
+);
+
+/**
+ * Item elevator: soul sand under a column of water sources (a bubble column) lifts loose items to the
+ * top. There the column opens to +x under a roof: the top cell's current pushes the items two cells
+ * along, onto a hopper that passes them down into `out` (a container). A hopper right on top of the
+ * column caught nothing: the items rose into its funnel below the rim and stuck (`elevator-hopper-top`).
+ * Measured with shulker boxes, 24 blocks up: 573 of 600 per hour arrived (`elevator-side`).
+ *
+ * Items enter at the bottom cell (0,1,0) from the -z side (`in`), e.g. from the end of a stream.
+ *
+ * `exit: "gate"`: no hopper (one hopper passes 9,000 items/h): the top stream runs three cells, an open fence
+ * gate at its end holds the water back, the items pass it and fall into the cell below it (`out`, (3, h-1, 0)),
+ * e.g. down a dry shaft into a lane's inlet pocket.
+ */
+export const BubbleLift = component(
+  {
+    name: "BubbleLift",
+    description: "Bubble column item elevator with a side exit over a hopper. Input: in (bottom, from -z). Output: out (container under the hopper).",
+    status: "draft",
+    params: { height: 24, item: "minecraft:shulker_box", exit: "hopper" as "hopper" | "gate", entry: "open" as "open" | "joint" },
+  },
+  (c, { height, item, exit, entry }) => {
+    if (!Number.isSafeInteger(height) || height < 3) throw new Error("BubbleLift: use a height of at least 3.");
+    const glass = () => B.glass();
+    c.block(B.of("soul_sand")).at([0, 0, 0]);
+    for (let y = 1; y <= height; y++) {
+      c.block(B.water()).at([0, y, 0]);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        if (y === 1 && dz === -1) continue;
+        if (y === height && dx === 1) continue;
+        c.block(glass()).at([dx, y, dz]);
+      }
+    }
+    // Top run along +x under a roof: two cells to keep clear, then the hopper's cell (hopper exit) or a third
+    // cell and the gate (gate exit: the gate sits three cells out, so that a lane's pocket under it clears the column)
+    const run = exit === "gate" ? 3 : 2;
+    for (let x = 0; x <= run; x++) c.block(glass()).at([x, height + 1, 0]);
+    for (let x = 1; x <= run; x++) {
+      if (!(exit === "gate" && x === run)) c.keepClear([x, height, 0]);
+      for (const dz of [1, -1]) c.block(glass()).at([x, height, dz]);
+    }
+    c.block(glass()).at([run + 1, height, 0]);
+    if (exit === "gate") {
+      // The flowing top cells carry the items through the open gate; they fall into the cell below it
+      c.block(B.of("oak_fence_gate", { facing: "east", open: true, in_wall: false, powered: false })).at([run, height, 0]);
+      c.block(glass()).at([2, height - 1, 0]);
+      c.keepClear([run, height - 1, 0]);
+      for (const p of [[run + 1, height - 1, 0], [run, height - 1, 1], [run, height - 1, -1]] as const) c.block(glass()).at(p);
+    } else c.block(B.hopper().outputTo("down")).at([2, height - 1, 0]);
+    // The entry cell: floor and side walls, or the stream's water (and the items) would fall past the column.
+    // Open, the column's water flows out into it and pushes the items back: 6,600 charcoal stayed in front of
+    // the column on Fabric and on Horizon (lift-to-lane). `entry: "joint"` makes it a dry joint instead, a sign
+    // (it holds the water back, items pass it) over packed ice that the items slide across into the column.
+    if (entry === "joint") {
+      c.block(B.of(c.material(M.streamSign), { facing: "east" })).at([0, 1, -1]);
+      c.block(B.of("packed_ice")).at([0, 0, -1]);
+    } else {
+      c.keepClear([0, 1, -1]);
+      c.block(glass()).at([0, 0, -1]);
+    }
+    for (const p of [[1, 1, -1], [-1, 1, -1]] as const) c.block(glass()).at(p);
+    c.input("in", [0, 1, -1], { item, description: "Loose items carried into the bottom cell from -z." });
+    if (exit === "gate") {
+      c.output("out", [3, height - 1, 0], { item, description: "Loose items falling below the top gate." });
+      c.passes("in", "out", 72_000, "estimate", "Stacks of items ride the column; no hopper limits the exit.");
+    } else {
+      c.output("out", [2, height - 2, 0], { item, description: "The hopper at the top puts the items into a container here." });
+      c.passes("in", "out", 9_000, "game-mechanic", "The top hopper takes 2.5 items/s.");
+    }
+  },
+);
+
+/**
+ * Metered input: an operator empties whole inventories into chests; droppers put the items into a stream one at a
+ * time, as fast as hoppers take them. Dropped straight onto a supply lane, an inventory passed the lane's taps (a
+ * tap takes what fits into its five slots) and went to the overflow, and what waited longer than five minutes in
+ * front of the lift despawned: 3,600 of 7,600 paper (name-tag-factory-2-startup, Horizon).
+ *
+ * Frame: the stream runs along +z at x = 0, y = 0 over cells 0 … droppers (the source at cell 0), roofed, with a
+ * back wall at z = -1; items leave at (0, 0, droppers + 1) (`out`, e.g. a bubble lift's entry). West of cells
+ * 1 … droppers a dropper faces the stream, a hopper above it and a chest above that (pairs make double chests: `in`). A torch
+ * clock (period 12, the fastest TorchClock) south-west of the row fires all droppers through dust on the blocks
+ * behind them: the dust runs straight along z, so it points into neither the droppers' hoppers nor anything else.
+ * Saved off with its lever: saved running, the clock was dead after the blocks were placed (name-tag-factory-1).
+ * Rate: 6,000 items/h per dropper (the hopper above it could pass 9,000).
+ */
+export const MeteredInput = component(
+  {
+    name: "MeteredInput",
+    description: "Chests, hoppers and clocked droppers that meter loose items into a stream. Input: in (the chests). Output: out.",
+    status: "draft",
+    params: { droppers: 2, item: "minecraft:paper" },
+  },
+  (c, { droppers, item }) => {
+    // Cell 0 is the source and cells 1 … droppers flow: in the source's still water the items stayed put
+    // (name-tag-factory-1 with one dropper and no flowing cell). Seven cells run from one source.
+    if (!Number.isSafeInteger(droppers) || droppers < 1 || droppers > 6) throw new Error("MeteredInput: use 1 to 6 droppers.");
+    const solid = () => B.of(c.material(M.solid));
+    const chests: Array<[number, number, number]> = [];
+    for (let z = 0; z <= droppers; z++) {
+      if (z === 0) c.block(B.water()).at([0, 0, z]);
+      else c.keepClear([0, 0, z]);
+      c.block(solid()).at([0, -1, z]);
+      c.block(solid()).at([1, 0, z]);
+      c.block(solid()).at([0, 1, z]);
+      if (z === 0) {
+        c.block(solid()).at([-1, 0, z]);
+        continue;
+      }
+      // Dropper, its hopper, its chest; the clock line's block behind the dropper with the dust on it
+      c.block(B.of("minecraft:dropper", { facing: "east", triggered: false })).at([-1, 0, z]);
+      c.block(B.hopper().outputTo("down")).at([-1, 1, z]);
+      const pair = droppers - (droppers % 2);
+      const type = z > pair ? "single" : z % 2 === 1 ? "right" : "left";
+      c.block(B.of("minecraft:chest", { facing: "west", type, waterlogged: false })).at([-1, 2, z]);
+      chests.push([-1, 2, z]);
+      c.block(solid()).at([-2, 0, z]);
+      c.block(B.of("minecraft:redstone_wire")).at([-2, 1, z]);
+    }
+    c.block(solid()).at([0, 0, -1]);
+    // The clock: its output repeater at (-3, 1, 0) powers the dust at (-2, 1, 0), which turns south along the row
+    c.add(TorchClock, { period: 12 }).at([-5, 1, 0]);
+    c.block(solid()).at([-2, 0, 0]);
+    c.block(B.of("minecraft:redstone_wire")).at([-2, 1, 0]);
+    // Hold: power into the clock's block holds the clock (TorchClock's hold), its output low
+    c.input("hold", [-5, 1, 0], { kind: "signal", optional: true, description: "Power into the clock's block stops the droppers, e.g. while the lane behind overflows." });
+    c.input("in", chests, { item, description: "Chests to empty an inventory into." });
+    c.output("out", [0, 0, droppers + 1], { item, description: "Loose items leaving the stream." });
+    const perHour = droppers * (72_000 / torchClockPeriod(12));
+    c.passes("in", "out", perHour, "game-mechanic", `${droppers} dropper(s), one item per clock pulse each, fed by one hopper each`);
+    c.note(`Empty inventories of ${item.replace("minecraft:", "").replace(/_/g, " ")} into these chests: up to ${perHour.toLocaleString("en-US")} per hour go on.`, chests[0]);
+    c.note("Switch this lever on once to start the droppers.", [-5, 2, 0]);
+  },
+);

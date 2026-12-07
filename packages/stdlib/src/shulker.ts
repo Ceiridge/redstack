@@ -204,9 +204,9 @@ export const FastShulkerLoader = component(
     name: "FastShulkerLoader",
     description: "Shulker loader with two filling hoppers (18,000 items/h). Inputs: in, boxes. Output: out.",
     status: "game-tested",
-    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone" },
+    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", drop: false },
   },
-  (c, { box, reference }) => {
+  (c, { box, reference, drop }) => {
     const solid = () => B.of(c.material(M.solid));
     const wire = () => B.of("minecraft:redstone_wire", {});
     c.block(B.of(box, { facing: "up" })).at([0, 0, 0]);
@@ -217,9 +217,14 @@ export const FastShulkerLoader = component(
     const boxHopper = c.block(B.hopper().outputTo("down")).at([0, 1, -1]);
     const west = c.block(B.hopper().outputTo("east")).at([-1, 0, 0]);
     const south = c.block(B.hopper().outputTo("north")).at([0, 0, 1]);
-    // The broken box falls through the gap onto the collector
-    c.block(B.hopper().outputTo("south")).at([0, -2, 0]);
-    const out = c.block(B.hopper().outputTo("south")).at([0, -2, 1]);
+    // The broken box falls through the gap onto the collector (`drop`: it keeps falling, e.g. into a stream)
+    const out = drop ? undefined : c.block(B.hopper().outputTo("south")).at([0, -2, 1]);
+    if (drop) {
+      c.keepClear([0, -2, 0]);
+      // The broken box springs out sideways: in kelp-factory-v2-2 a full box hopped south out of the gap and lay
+      // on the wall of the stream below. Close the gap's open sides (north and east are the circuit's blocks).
+      for (const p of [[0, -1, 1], [-1, -1, 0]] as const) c.block(solid()).at(p);
+    } else c.block(B.hopper().outputTo("south")).at([0, -2, 0]);
 
     // Full detection: box − reference(14)
     c.block(B.comparator("subtract").signalTowards("east")).at([1, 0, 0]);
@@ -261,7 +266,8 @@ export const FastShulkerLoader = component(
 
     c.input("in", [west, south], { description: "items into the top of either filling hopper" });
     c.input("boxes", boxHopper, { item: box, description: "empty shulker boxes" });
-    c.output("out", out.neighbor("south"), { description: "full shulker boxes" });
+    if (out) c.output("out", out.neighbor("south"), { description: "full shulker boxes" });
+    else c.output("out", [0, -2, 0], { item: box, description: "full shulker boxes, falling" });
     c.passes("in", "out", 2 * hopperItemsPerHour(c.env), "game-mechanic", "two filling hoppers; the output counts items inside boxes");
     c.note("Keep the dispenser stocked with empty boxes.");
   },

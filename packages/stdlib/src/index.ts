@@ -7,3 +7,6 @@ export * from "./kelp.js";
 export * from "./shulker.js";
 export * from "./processing.js";
 export * from "./redstone.js";
+export * from "./kelp-factory.js";
+export * from "./item-transport.js";
+export * from "./hand-setup.js";
