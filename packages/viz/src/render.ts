@@ -12,6 +12,8 @@ export interface RenderOptions {
   readonly rotation?: number;
   /** Hide blocks above this y (cut-away view) */
   readonly maxY?: number;
+  /** Hide blocks below this y (with maxY: one layer) */
+  readonly minY?: number;
   /** Show item rates on connections */
   readonly flows?: boolean;
   /** Show findings (errors, warnings, bottlenecks) */
@@ -87,6 +89,7 @@ export function renderSvg(model: VizModel, options: RenderOptions = {}): string 
   const showFlows = options.flows ?? true;
   const showHighlights = options.highlights ?? true;
   const maxY = options.maxY ?? Infinity;
+  const lowY = options.minY ?? -Infinity;
 
   // World → view coordinates (rotation about the centre of each block)
   const view = (p: V3): V3 => {
@@ -100,7 +103,7 @@ export function renderSvg(model: VizModel, options: RenderOptions = {}): string 
   const P = (x: number, y: number, z: number): [number, number] => [(x - z) * a, ((x + z) * a) / 2 - y * a];
 
   const blocks = model.blocks
-    .filter((b) => b.pos[1] <= maxY)
+    .filter((b) => b.pos[1] <= maxY && b.pos[1] >= lowY)
     .map((b) => ({ ...b, v: view(b.pos), style: b.style ?? fallbackStyle(b.block) }));
   const solid = new Set(blocks.filter((b) => b.style.solid).map((b) => b.v.join(",")));
   blocks.sort((p, q) => p.v[0] + p.v[1] + p.v[2] - (q.v[0] + q.v[1] + q.v[2]) || p.v[1] - q.v[1]);
@@ -165,7 +168,7 @@ export function renderSvg(model: VizModel, options: RenderOptions = {}): string 
   // Findings: red/orange outline boxes on top of everything
   if (showHighlights) {
     for (const h of model.highlights) {
-      if (h.at[1] > maxY) continue;
+      if (h.at[1] > maxY || h.at[1] < lowY) continue;
       const [x, y, z] = view(h.at);
       const color = h.severity === "error" ? "#e5484d" : h.severity === "warning" ? "#f5a524" : "#3e9bf2";
       const pts = [P(x, y + 1, z), P(x + 1, y + 1, z), P(x + 1, y + 1, z + 1), P(x, y + 1, z + 1)];
@@ -186,7 +189,7 @@ export function renderSvg(model: VizModel, options: RenderOptions = {}): string 
       placed.some(([a0, b0, a1, b1]) => x0 < a1 && x1 > a0 && y0 < b1 && y1 > b0);
     for (const e of model.edges) {
       const cell = e.cells[0];
-      if (!cell || e.perHour <= 0 || cell[1] > maxY) continue;
+      if (!cell || e.perHour <= 0 || cell[1] > maxY || cell[1] < lowY) continue;
       const k = cell.join(",");
       if (seen.has(k)) continue;
       seen.add(k);

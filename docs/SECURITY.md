@@ -34,7 +34,7 @@ Many libraries in this space are small and maintained by individuals. Therefore:
 
 ## Game assets and browser libraries
 - The 3D view uses Minecraft's client jar as resource pack: `pnpm assets` downloads it into `~/.cache/redstack` (URL, SHA-1 and SHA-256 pinned in `packages/nucleation/assets-manifest.json`). Mojang's assets are never committed.
-- The viewer page loads three.js from jsDelivr, pinned to an exact version (`0.170.0`), only when a 3D model is embedded.
+- three.js `0.170.0` (MIT): `pnpm assets` also downloads its five files from jsDelivr into the cache (SHA-256 recorded at first download, pinned in the same manifest). The viewer embeds them, so a page with a 3D model works offline and where jsDelivr is blocked. Without them in the cache the page loads the same version from jsDelivr.
 
 ## Secrets
 - API keys and RCON passwords only in `.env` (in `.gitignore`). Template: `.env.example`.

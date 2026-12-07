@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { B, assembly, component, mirrored, runChecks } from "@redstack/core";
 import { registry } from "@redstack/nucleation";
 import { analyzeFlow } from "@redstack/flow";
-import { blockStyle, figureDirection, toHtml, toSvg, toVizModel } from "./index.js";
+import { blockStyle, figureDirection, itemsFor, toHtml, toSvg, toVizModel } from "./index.js";
 
 const Source = component({ name: "Source", params: { rate: 20_000 } }, (c, { rate }) => {
   const h = c.block(B.hopper().outputTo("forward"));
@@ -74,13 +74,49 @@ describe("viz model", () => {
       c.expose("start", child.port("start"));
     }).resolve();
     const model = toVizModel(a);
-    assert.deepEqual(model.notePins, [{ at: [5, 3, 1], messages: ["Signal: start. Release to start.", "Keep <left> clear.", "Lever, saved powered."] }]);
+    assert.deepEqual(model.notePins, [{ at: [5, 3, 1], messages: ["Signal: start. Release to start.", "Keep <left> clear."] }]);
     const html = toHtml(model);
     assert.doesNotMatch(html, /id="notetoggle"/);
     assert.match(toHtml(model, { glb: new Uint8Array() }), /id="notetoggle"/);
-    assert.match(html, /at \(5, 3, 1\)\. Release to start/);
-    assert.match(html, /\(5, 3, 1\): Keep &lt;left> clear/);
-    assert.match(html, /Lever at \(5, 3, 1\), saved powered/);
+    // One numbered step per pinned block, both notes in it, the place shown and clickable
+    assert.match(html, /<button class="pin-ref" data-at="5,3,1"[^>]*>1<\/button><div><p>Signal: start\. Release to start\.<\/p><p>Keep &lt;left> clear\.<\/p><span class="coord">\(5, 3, 1\)<\/span>/);
+    assert.match(html, /<summary>All details \(3\)[\s\S]*General setup[\s\S]*Lever at \(5, 3, 1\), saved powered/);
+  });
+
+  it("pins a note repeated in copies of a part once, and only notes placed at a block", () => {
+    const Part = component({ name: "Part" }, (c) => {
+      c.note("Fill this chest.", c.block(B.chest()).at([0, 0, 0]));
+      c.note("Built from 12 hoppers.");
+    });
+    const model = toVizModel(assembly("copies", (c) => {
+      for (let i = 0; i < 3; i++) c.add(Part).at([4 * i, 0, 0]);
+    }).resolve());
+    assert.deepEqual(model.notePins, [{ at: [0, 0, 0], messages: ["Fill this chest. (×3)"], also: [[4, 0, 0], [8, 0, 0]] }]);
+    assert.deepEqual(model.operation, ["(0, 0, 0): Fill this chest. (×3: the same at (4, 0, 0), (8, 0, 0))"]);
+    assert.equal(model.details?.length, 3);
+  });
+});
+
+describe("build info", () => {
+  it("gives the size and the items a player places", () => {
+    const m = model();
+    assert.deepEqual(m.build?.size, [1, 1, 3]);
+    assert.deepEqual(m.build?.materials, [{ item: "hopper", count: 2 }, { item: "chest", count: 1 }]);
+    const html = toHtml(m);
+    assert.match(html, /<span class="val">1 × 1 × 3<\/span>/);
+    assert.match(html, /room to dig out: 3 \(100 % of it built\)/);
+    assert.match(html, /2 kinds, 3 blocks: 2 inventory slots, about 1 shulker boxes/);
+    assert.match(html, /<tr data-item="hopper">[\s\S]*?<td class="num">2<\/td>/);
+  });
+
+  it("maps block states to items", () => {
+    assert.deepEqual(itemsFor("minecraft:redstone_wall_torch", {}), [["redstone_torch", 1]]);
+    assert.deepEqual(itemsFor("minecraft:oak_wall_sign", { facing: "east" }), [["oak_sign", 1]]);
+    assert.deepEqual(itemsFor("minecraft:redstone_wire", {}), [["redstone", 1]]);
+    assert.deepEqual(itemsFor("minecraft:water", { level: 0 }), [["water_bucket", 1]]);
+    assert.deepEqual(itemsFor("minecraft:stone_slab", { type: "double", waterlogged: false }), [["stone_slab", 2]]);
+    assert.deepEqual(itemsFor("minecraft:chest", { waterlogged: true }), [["water_bucket", 1], ["chest", 1]]);
+    assert.deepEqual(itemsFor("minecraft:bubble_column", {}), []);
   });
 });
 
@@ -107,6 +143,31 @@ describe("svg renderer", () => {
   });
 });
 
+describe("headline figures", () => {
+  it("shows what a build delivers and needs, with the basis, and a test's result", () => {
+    const a = assembly("farm", (c) => {
+      c.block(B.chest()).at([0, 0, 0]);
+      c.delivers("minecraft:dried_kelp_block", 11_480, "measured", "kelp-factory-v2-2-long");
+      c.needs("minecraft:charcoal", 12_960, "game-mechanic");
+    }).resolve();
+    const m = toVizModel(a, undefined, [], { test: { scenario: "s", backend: "fabric-carpet", passed: true, measuredPerHour: { "minecraft:dried_kelp_block": 22_960, "*": 1 }, ticks: 216_000, runs: 1 } });
+    assert.deepEqual(m.datasheet?.map((d) => [d.kind, d.item, d.perHour]), [["delivers", "minecraft:dried_kelp_block", 11_480], ["needs", "minecraft:charcoal", 12_960]]);
+    const html = toHtml(m);
+    assert.match(html, /<h2>Output<\/h2><div class="fig big"><span class="val">11,480<small>\/h<\/small><\/span> <span class="what">dried kelp block<\/span> <span class="basis b-measured" title="kelp-factory-v2-2-long">measured<\/span>/);
+    assert.match(html, /Inputs per hour[\s\S]*12,960[\s\S]*charcoal[\s\S]*game mechanic/);
+    assert.match(html, /Test <span class="badge pass">passed<\/span>[\s\S]*22,960[\s\S]*s · fabric-carpet · 3 game hours/);
+  });
+
+  it("groups findings by check, the worst first", () => {
+    const html = toHtml({ ...model(), highlights: [
+      { at: [0, 0, 0], severity: "info", message: "fine", code: "hopper-wall" },
+      { at: [1, 0, 0], severity: "warning", message: "look", code: "possible-crosstalk" },
+      { at: [2, 0, 0], severity: "warning", message: "look", code: "possible-crosstalk" },
+    ] });
+    assert.match(html, /<details class="group" data-sev="warning" open><summary><span class="sev-warning">warning<\/span> <b>possible-crosstalk<\/b> <span class="pill">2<\/span>[\s\S]*data-at="1,0,0"[\s\S]*data-at="2,0,0"[\s\S]*<details class="group" data-sev="info"><summary>/);
+  });
+});
+
 describe("html viewer", () => {
   it("selects a reproducible figure angle in degrees", () => {
     assert.deepEqual(figureDirection(null), [0.9, 0.75, 0.55]);
@@ -126,7 +187,8 @@ describe("html viewer", () => {
 
   it("contains syntactically valid module scripts, with and without 3D", () => {
     const fakeGlb = new Uint8Array([0x67, 0x6c, 0x54, 0x46]);
-    for (const html of [toHtml(model()), toHtml(model(), { glb: fakeGlb })]) {
+    const three = { three: "", BufferGeometryUtils: "", GLTFLoader: "", OrbitControls: "", CSS2DRenderer: "" };
+    for (const html of [toHtml(model()), toHtml(model(), { glb: fakeGlb }), toHtml(model(), { glb: fakeGlb, three })]) {
       for (const [, script] of html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)) {
         const file = join(mkdtempSync(join(tmpdir(), "redstack-viz-")), "viewer.mjs");
         writeFileSync(file, script!);
@@ -135,9 +197,13 @@ describe("html viewer", () => {
     }
   });
 
-  it("loads three.js only when a 3D model is embedded", () => {
-    assert.doesNotMatch(toHtml(model()), /importmap/);
-    assert.match(toHtml(model(), { glb: new Uint8Array([1]) }), /importmap[\s\S]*three@0\.170\.0/);
+  it("loads three.js only when a 3D model is embedded, and from jsDelivr only without embedded sources", () => {
+    assert.doesNotMatch(toHtml(model()), /jsdelivr|import\(/);
+    assert.match(toHtml(model(), { glb: new Uint8Array([1]) }), /cdn\.jsdelivr\.net\/npm\/three@0\.170\.0\//);
+    const three = { three: "export const x = 1;", BufferGeometryUtils: "", GLTFLoader: "", OrbitControls: "", CSS2DRenderer: "" };
+    const html = toHtml(model(), { glb: new Uint8Array([1]), three });
+    assert.doesNotMatch(html, /jsdelivr/);
+    assert.match(html, /createObjectURL/);
   });
 });
 

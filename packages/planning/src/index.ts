@@ -53,7 +53,13 @@ export function processFromAssembly(a: ResolvedAssembly, opts: AssemblyProcessOp
     // Supply items that merely pass through into storage are no product
     if (!flow.externalItems.has(item) && r > 0) outputs[item] = r;
   }
-  const inputs = requiredInputs(flow);
+  const inputs: Record<string, number> = { ...requiredInputs(flow) };
+  // The assembly's own headline figures (`delivers`, `needs`) where the flow model finds nothing, e.g. when the
+  // parts are joined by hopper routes between cells rather than by ports
+  const sheet = [...a.instances.values()].filter((i) => !i.parent).flatMap((i) => i.template.datasheet ?? []);
+  const declared = (kind: "delivers" | "needs") => sheet.filter((d) => d.kind === kind);
+  if (!Object.keys(outputs).length) for (const d of declared("delivers")) outputs[d.item] = (outputs[d.item] ?? 0) + d.perHour;
+  if (!Object.keys(inputs).length) for (const d of declared("needs")) inputs[d.item] = (inputs[d.item] ?? 0) + d.perHour;
 
   const buildCost: Record<string, number> = {};
   if (opts.buildCost ?? true) {

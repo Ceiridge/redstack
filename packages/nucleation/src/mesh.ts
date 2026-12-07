@@ -45,3 +45,21 @@ export function meshGlb(assembly: ResolvedAssembly, options: MeshOptions = {}): 
     s.clearContents();
   }
 }
+
+/** three.js sources the viewer embeds, by the specifier the viewer imports them as. */
+export type ThreeSources = Readonly<Record<"three" | "BufferGeometryUtils" | "GLTFLoader" | "OrbitControls" | "CSS2DRenderer", string>>;
+
+/**
+ * The three.js files `pnpm assets` downloaded (checksums verified there), or undefined when they are
+ * missing; the viewer then loads three.js from jsDelivr.
+ */
+export function loadThreeSources(): ThreeSources | undefined {
+  const manifest = JSON.parse(readFileSync(new URL("../assets-manifest.json", import.meta.url), "utf8")) as {
+    three: { version: string; files: Record<string, string> };
+  };
+  const dir = join(process.env["REDSTACK_CACHE"] ?? join(homedir(), ".cache", "redstack"), `three-${manifest.three.version}`);
+  const files = Object.keys(manifest.three.files).map((f) => join(dir, f));
+  if (!files.every((f) => existsSync(f))) return undefined;
+  const [three, BufferGeometryUtils, GLTFLoader, OrbitControls, CSS2DRenderer] = files.map((f) => readFileSync(f, "utf8")) as [string, string, string, string, string];
+  return { three, BufferGeometryUtils, GLTFLoader, OrbitControls, CSS2DRenderer };
+}

@@ -5,11 +5,26 @@ How designs are written in redstack. The [README](../README.md) has the overview
 ## Operating instructions in the viewer
 
 `redstack all` writes an HTML viewer beside the schematic. `redstack render` can also write the viewer.
-Its Model panel lists recurring inputs and stored outputs per hour. Its startup panel lists exposed ports, supply outlets, storage and levers.
+
+The top of the viewer shows the headline figures:
+
+- **Output** and **Inputs per hour**: what the assembly declares with `c.delivers(item, perHour, basis, note)` and `c.needs(item, perHour, basis, note)`. Each figure shows its basis (`measured`, `game mechanic`, `estimate`). Hover the basis to see the note. Without these declarations, the viewer shows the flow model's storage and outside inputs.
+- **Test**: the result of a test report, if you give one (`redstack render x.js -o x.html --report out/x.report.json`).
+- **Size**: X × Y × Z, the blocks to place and the room to dig out underground.
+- **Checks**: the number of findings. Select it to open the findings.
+
+The 3D view has view presets (**Top**, **Front**, **Side**, **Reset**) and a layer control. **Up to layer** cuts the build open above a layer. **Only layer** shows one layer, to build it row by row. `?layer=only:-3` in the URL opens the viewer at that layer. **Plan** shows the isometric debug picture with the item flows.
+
+The side panel has four tabs:
+
+- **Operate**: the assembly's own notes, then one numbered step for each block with an instruction. The numbers match the markers in the 3D view. Select a number to fly to that block.
+- **Materials**: the material list with stacks and the shulker boxes it fills. Tick off what you have (the browser keeps the ticks), filter the list, or copy it as text.
+- **Findings**: the findings grouped by check, errors first. Select a position to fly to it.
+- **Parts**: the components, their status and the flow model.
+
 Coordinates use the assembly origin. Set `description` on a port to explain what the player does there.
 Use `c.note("Release the lever to start.", lever)` to attach an instruction to a block.
 The viewer moves the instruction with the block when a parent rotates or mirrors the component.
-In the 3D view, click a numbered marker to read the instructions for that block. Use **Notes** to hide the markers.
 Use `c.note("Build the fluid walls first.")` for an instruction about the entire assembly.
 
 ## Components and ports
@@ -57,7 +72,7 @@ for (const core of [a, b]) for (const side of ["West", "East"])
 
 ## Reproduce a 3D camera angle
 
-In the viewer's 3D tab, orbit the model and select **Open this angle as a figure**.
+In the viewer's 3D view, orbit the model and select **Figure**.
 Copy the resulting URL to reuse the angle in a render. For example: `factory-3d.html?camera=-24,29#figure`.
 `camera` takes the azimuth and elevation in degrees. Azimuth 0 looks from +z. Azimuth 90 looks from +x.
 Elevation must be greater than −90 and less than 90. The viewer fits the model to the image size.
