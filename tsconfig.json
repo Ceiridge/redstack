@@ -14,6 +14,9 @@
       "path": "./packages/economy"
     },
     {
+      "path": "./packages/recipes"
+    },
+    {
       "path": "./packages/market-static"
     },
     {

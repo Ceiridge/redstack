@@ -37,6 +37,12 @@
     },
     {
       "path": "../../packages/backend-mctick"
+    },
+    {
+      "path": "../../packages/recipes"
+    },
+    {
+      "path": "../../packages/market-donut"
     }
   ]
 }

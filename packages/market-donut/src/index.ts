@@ -1,38 +1,187 @@
 /**
- * DonutSMP module.
+ * DonutSMP market.
  *
- * As of 2026-11-25:
- * - The official DonutSMP public API has been disabled completely according
- *   to third-party projects (e.g. lootseller.io). There is no live data.
- * - Since the update of 2–3 June 2026 there is no /shop any more; trading
- *   happens via the auction house (/ah) and buy orders (/orders).
- * - Historical prices: when donutflipper shut down (2026-11-23) it published
- *   its price history since August 2026 as plain files. A converter into the
- *   @redstack/market-static format is planned (check the licence first).
+ * Three places to trade (user's description, 2026-12-07):
+ * - Server shop (/sell, sell axe): every item has a fixed "worth". /sell first
+ *   fills buy orders above the worth, then takes any amount at the worth.
+ * - Orders (/orders): players' buy orders ("1M cobblestone at 5 each"). Any
+ *   item, enchanted tools too (durability does not matter). Limited by the
+ *   orders' size.
+ * - Auction house (/ah): single listings of a stack or a filled shulker box.
+ *   Someone has to buy them.
+ * 18 order slots and 18 auction slots per player. A 2 % tax is burnt, but the
+ * price shown is what the buyer pays and the seller receives: nothing to deduct.
  *
- * Until then: maintain prices as JSON and load them via StaticPriceSource.
- * Verify everything here before relying on it – server economies change often.
+ * Price data: there is no public list of worths, and the official API is no
+ * longer offered (user, 2026-12-07). The server shows worths (/worth), orders
+ * and auction listings as container screens; the market-capture client mod
+ * (mods/market-capture) writes those pages down, `readCaptures` reads the
+ * prices out of them, and the sheet (`parseMarketSheet`) keeps them.
  */
 
-import type { MarketProfile } from "@redstack/economy";
+import { readFileSync } from "node:fs";
+import type { ItemMarket, MarketProfile, SellTier } from "@redstack/economy";
 import { StaticPriceSource } from "@redstack/market-static";
+import { ORDER_DEPTH } from "./captures.js";
 
 export const donutProfile: MarketProfile = {
   id: "donutsmp",
   name: "DonutSMP",
   currency: "$",
   channels: [
-    { id: "auction", name: "Auction house (/ah)", notes: "fees not verified" },
-    { id: "orders", name: "Buy orders (/orders)", notes: "fees not verified" },
+    { id: "shop", name: "Server shop (/sell): fixed worth, any amount", feeRate: 0 },
+    { id: "orders", name: "Buy orders (/orders): limited by the orders' size", feeRate: 0, notes: "2 % tax is in the shown price" },
+    { id: "auction", name: "Auction house (/ah): someone has to buy", feeRate: 0, notes: "2 % tax is in the shown price; 18 listings per player" },
   ],
   notes: [
-    "Public API disabled (as of Nov 2026)",
-    "/shop removed in June 2026",
-    "TNT duping is in use and allowed according to a player (Nov 2026, unverified); other dupes and exploits risk a ban",
+    "No API (no longer offered, 2026-12-07): prices come from captured /worth, /orders and /ah screens",
+    "18 order slots and 18 auction slots per player",
   ],
 };
+
+/** One row of the market sheet */
+export interface MarketRow {
+  readonly item: string;
+  /** Server shop worth: paid for any amount */
+  readonly worth?: number;
+  /** Highest buy order: what a seller receives */
+  readonly orderPrice?: number;
+  /** How many items the orders above the worth still take (captured; at least this many) */
+  readonly orderOpen?: number;
+  /** How many items the orders at that price take per day (estimate) */
+  readonly orderPerDay?: number;
+  /** Cheapest auction listing, per item: a sell price for a few items */
+  readonly ahPrice?: number;
+  readonly note?: string;
+}
+
+export const SHEET_COLUMNS = ["item", "name", "worth", "order_price", "order_open", "order_per_day", "ah_price", "note", "why"] as const;
+
+/**
+ * Parses a number as Donut shows it or a person types it: "1.2K", "$3M",
+ * "45,000", "2,5" (German decimal comma), "1.5B". Empty → undefined.
+ */
+export function parseAmount(text: string, where: string): number | undefined {
+  let t = text.trim().replace(/^\$/, "").replace(/\s/g, "");
+  if (t === "" || t === "-" || t === "?") return undefined;
+  const suffix = /([kmb])$/i.exec(t)?.[1]?.toLowerCase();
+  if (suffix) t = t.slice(0, -1);
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, "");
+  else if (/^\d+,\d+$/.test(t)) t = t.replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(t)) throw new Error(`${where}: "${text}" is not an amount (examples: 600, 1.2K, $3M, 2,5).`);
+  const n = Number(t) * (suffix === "k" ? 1e3 : suffix === "m" ? 1e6 : suffix === "b" ? 1e9 : 1);
+  return n;
+}
+
+/** Splits one CSV line; fields may be quoted ("a, b") */
+function csvFields(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cur += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === "," || ch === ";") {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+const csvQuote = (s: string) => (/[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+
+/** Reads the market sheet (CSV, comma or semicolon). Columns by header name; unknown columns are kept out. */
+export function parseMarketSheet(text: string, where = "market sheet"): MarketRow[] {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "" && !l.trimStart().startsWith("#"));
+  if (!lines.length) return [];
+  const header = csvFields(lines[0]!).map((h) => h.trim().toLowerCase());
+  const col = (name: string) => header.indexOf(name);
+  if (col("item") < 0) throw new Error(`${where}: the first line must be a header with an "item" column (${SHEET_COLUMNS.join(",")}).`);
+  const rows: MarketRow[] = [];
+  const seen = new Set<string>();
+  for (let n = 1; n < lines.length; n++) {
+    const f = csvFields(lines[n]!);
+    const get = (name: string) => (col(name) >= 0 ? (f[col(name)] ?? "").trim() : "");
+    const raw = get("item");
+    if (!raw) continue;
+    const item = raw.includes(":") ? raw : `minecraft:${raw}`;
+    if (seen.has(item)) throw new Error(`${where}, line ${n + 1}: ${item} appears twice.`);
+    seen.add(item);
+    const at = `${where}, line ${n + 1} (${item})`;
+    const num = (name: string) => parseAmount(get(name), `${at}, ${name}`);
+    const worth = num("worth");
+    const orderPrice = num("order_price");
+    const orderOpen = num("order_open");
+    const orderPerDay = num("order_per_day");
+    const ahPrice = num("ah_price");
+    const note = get("note");
+    rows.push({
+      item,
+      ...(worth !== undefined ? { worth } : {}),
+      ...(orderPrice !== undefined ? { orderPrice } : {}),
+      ...(orderOpen !== undefined ? { orderOpen } : {}),
+      ...(orderPerDay !== undefined ? { orderPerDay } : {}),
+      ...(ahPrice !== undefined ? { ahPrice } : {}),
+      ...(note ? { note } : {}),
+    });
+  }
+  return rows;
+}
+
+export function formatMarketSheet(rows: readonly (MarketRow & { name?: string; why?: string })[]): string {
+  const cell = (v: number | string | undefined) => (v === undefined ? "" : csvQuote(String(v)));
+  const lines = [SHEET_COLUMNS.join(",")];
+  for (const r of rows) {
+    lines.push([r.item.replace(/^minecraft:/, ""), r.name, r.worth, r.orderPrice, r.orderOpen, r.orderPerDay, r.ahPrice, r.note, r.why].map(cell).join(","));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Sheet rows → markets for the valuation (user, 2026-12-07):
+ * - Selling: the worth (server shop, any amount); other players' top order if
+ *   it pays more (limited to its daily amount); the cheapest auction listing
+ *   (a few items: 18 listings per player).
+ * - Buying: an own buy order at the top order's price: others' orders show
+ *   that sellers fill orders at that price. Never below the worth: /sell pays
+ *   the worth, so nobody fills a lower order. Without a captured order there is
+ *   no buy price: whether anyone sells the item in bulk is not known (an order
+ *   just above the worth would only fill if someone /sells the item).
+ */
+export function marketFromRows(rows: readonly MarketRow[]): Map<string, ItemMarket> {
+  const out = new Map<string, ItemMarket>();
+  for (const r of rows) {
+    const sell: SellTier[] = [];
+    if (r.worth !== undefined) sell.push({ price: r.worth, channel: "shop" });
+    // Orders that take fewer than ORDER_DEPTH items above the worth are too thin to sell or buy a farm's volume
+    const deep = r.orderOpen === undefined || r.orderOpen >= ORDER_DEPTH;
+    if (deep && r.orderPrice !== undefined && (r.worth === undefined || r.orderPrice > r.worth)) {
+      sell.push({ price: r.orderPrice, channel: "orders", perHour: (r.orderPerDay ?? 0) / 24 });
+    }
+    if (r.ahPrice !== undefined) sell.push({ price: r.ahPrice, channel: "auction", perHour: 0 });
+    const buy = deep && r.orderPrice !== undefined ? Math.max(r.orderPrice, r.worth ?? 0) : undefined;
+    out.set(r.item, {
+      ...(sell.length ? { sell } : {}),
+      ...(buy !== undefined ? { buy, buyChannel: "own buy order" } : {}),
+    });
+  }
+  return out;
+}
+
+export function loadMarketSheet(path: string): MarketRow[] {
+  return parseMarketSheet(readFileSync(path, "utf8"), path);
+}
 
 /** Loads Donut prices from a locally maintained file in the static format. */
 export function donutPricesFromFile(path: string, feeRate = 0): StaticPriceSource {
   return StaticPriceSource.fromPath(path, feeRate);
 }
+export * from "./captures.js";

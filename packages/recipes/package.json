@@ -1,0 +1,19 @@
+{
+  "name": "@redstack/recipes",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Minecraft recipes, item tags and fuels read from the game's server jar, as item conversions for the economy",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@redstack/economy": "workspace:*"
+  },
+  "license": "MIT"
+}

@@ -275,3 +275,4 @@ export interface Optimizer {
 }
 export * from "./milp.js";
 export * from "./optimize.js";
+export * from "./valuation.js";

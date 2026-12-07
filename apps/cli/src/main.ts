@@ -8,9 +8,11 @@
  *   redstack render  <module.js> -o <file>     picture (.svg) or viewer (.html, 3D if assets exist)
  *   redstack all     <module.js> -o <file>     all of the above
  *   redstack inspect <file.litematic> [-o x.html] [--report r.json]   analyse an existing schematic (with a test report: its findings in place)
- *   redstack test    <scenarios.js> [name...] [--backend fabric|mc-tick]  in-game scenarios (see test-command.ts)
+ *   redstack test    <scenarios.js> [name...] [--backend fabric|horizon|mc-tick] [--parallel n] [--converge]
+ *                                              in-game scenarios (see test-command.ts)
  *   redstack economy <module.js> [--prices f.json] [--fee 0.05] [--ms-per-tick n]
  *                                              in and out per hour, build cost, break-even, profit
+ *   redstack market <sheet|values|crafts|item> [--market sheet.csv] [--top] [--automatic] [--all]   item values through every recipe (see market-command.ts)
  *   redstack optimize <plan.json>              which farms how often at which AFK spot (see optimize-command.ts)
  *
  * Options: --format litematic|schem, --data-version <n>, --json, --rotation <0-3>, --title <text>, --no-3d
@@ -29,17 +31,21 @@ import {
   type ComponentType,
   type ResolvedAssembly,
   type SchematicFormat,
+  type Vec3,
   billOfMaterials,
   bounds,
+  formatBlock,
   formatDiagnostic,
   hasErrors,
   runChecks,
 } from "@redstack/core";
+import { FabricCarpetBackend } from "@redstack/backend-fabric";
 import { analyzeFlow, formatFlowReport } from "@redstack/flow";
-import { defaultResourcePackPath, formatOf, meshGlb, nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
+import { defaultResourcePackPath, formatOf, loadThreeSources, meshGlb, nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
 import { type TestReport, reportDiagnostics } from "@redstack/testing";
 import { toHtml, toSvg, toVizModel } from "@redstack/viz";
 import { economyCommand } from "./economy-command.js";
+import { marketCommand } from "./market-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { testCommand } from "./test-command.js";
 
@@ -62,17 +68,73 @@ async function loadAssembly(path: string): Promise<Assembly> {
   throw new Error(`${path} does not export an Assembly or a component as default.`);
 }
 
+/** A module's `settleContext` export: the whole build that the exported slice is cut from (see `settled`) */
+async function settleContext(path: string): Promise<ResolvedAssembly | undefined> {
+  const mod = (await import(pathToFileURL(resolve(path)).href)) as { settleContext?: unknown };
+  return mod.settleContext instanceof Assembly ? mod.settleContext.resolve() : undefined;
+}
+
 function usage(): never {
   console.error(
-    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize> <module.js|file> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json]",
+    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n]",
   );
   process.exit(2);
+}
+
+/**
+ * The assembly with every block as the game settles it: built on the Fabric test server with block updates, run
+ * 200 ticks with the levers as saved, read back (dust connections and power, repeater, torch and comparator states,
+ * flowing water). Container contents and other block-entity data stay as designed.
+ */
+async function settled(a: ResolvedAssembly, context?: ResolvedAssembly): Promise<ResolvedAssembly> {
+  const password = process.env["REDSTACK_RCON_PASSWORD"];
+  if (!password) throw new Error("--settle needs the Fabric test server: REDSTACK_RCON_PASSWORD is not set.");
+  const backend = new FabricCarpetBackend({ host: process.env["REDSTACK_RCON_HOST"] ?? "127.0.0.1", port: Number(process.env["REDSTACK_RCON_PORT"] ?? 25575), password, log: (m) => console.error(m) });
+  // A slice of a larger build (an extension piece) settles inside that build: alone, its cut edges would leak
+  // water and lose dust connections. Its own cells take their states from the whole.
+  const all = await backend.settle(context ?? a);
+  const own = new Set([...a.blocks.keys(), ...a.clear.keys()]);
+  for (const b of a.blocks.values()) {
+    if (b.block.id !== "minecraft:water" && b.block.props["waterlogged"] !== true) continue;
+    for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) own.add([b.pos[0] + d[0]!, b.pos[1] + d[1]!, b.pos[2] + d[2]!].join(","));
+  }
+  const states = context ? new Map([...all].filter(([k]) => own.has(k))) : all;
+  const blocks = new Map(a.blocks);
+  let changed = 0;
+  let added = 0;
+  const gone: string[] = [];
+  for (const [k, st] of states) {
+    const before = a.blocks.get(k);
+    const pos = k.split(",").map(Number) as unknown as Vec3;
+    if (!st) {
+      if (before) { blocks.delete(k); gone.push(`${before.block.id.replace("minecraft:", "")} at (${k})`); }
+      continue;
+    }
+    // A clock saved running may be caught mid-pulse: moving parts stay as designed (no piston heads, pistons
+    // retracted, droppers and crafters untriggered)
+    if (/^minecraft:(piston_head|moving_piston)$/.test(st.id)) {
+      if (!before) blocks.delete(k);
+      continue;
+    }
+    const same = before && before.block.id === st.id;
+    const keep = same ? { ...(before.block.items ? { items: before.block.items } : {}), ...(before.block.data ? { data: before.block.data } : {}) } : {};
+    const props: Record<string, string | number | boolean> = { ...st.props };
+    if (same) for (const p of ["extended", "triggered", "crafting"]) if (p in before.block.props) props[p] = before.block.props[p]!;
+    const block = { id: st.id, props, ...keep };
+    if (!before) added++;
+    else if (formatBlock(before.block) !== formatBlock(block)) changed++;
+    blocks.set(k, { pos, block, instanceId: before?.instanceId ?? a.name });
+  }
+  console.error(`settled: ${changed} block states changed, ${added} blocks added (flowing water), ${gone.length} gone${gone.length ? `: ${gone.slice(0, 8).join(", ")}` : ""}`);
+  return { ...a, blocks };
 }
 
 /** Viewer HTML, with a textured 3D tab when the resource pack is available. */
 function viewer(resolved: ResolvedAssembly, model: ReturnType<typeof toVizModel>, with3d: boolean): string {
   if (!with3d || !existsSync(defaultResourcePackPath())) return toHtml(model);
-  return toHtml(model, { glb: meshGlb(resolved) });
+  const three = loadThreeSources();
+  if (!three) console.warn('three.js is not in the cache: the 3D tab will load it from jsDelivr. Run "pnpm assets" to embed it.');
+  return toHtml(model, { glb: meshGlb(resolved), ...(three ? { three } : {}) });
 }
 
 async function main(): Promise<void> {
@@ -86,27 +148,64 @@ async function main(): Promise<void> {
       rotation: { type: "string", default: "0" },
       title: { type: "string" },
       "no-3d": { type: "boolean", default: false },
+      settle: { type: "boolean", default: false },
       prices: { type: "string" },
       backend: { type: "string" },
+      parallel: { type: "string" },
+      converge: { type: "boolean", default: false },
       fee: { type: "string" },
       "ms-per-tick": { type: "string" },
       report: { type: "string" },
+      market: { type: "string" },
+      top: { type: "boolean", default: false },
+      automatic: { type: "boolean", default: false },
+      all: { type: "boolean", default: false },
+      trading: { type: "boolean", default: false },
+      limit: { type: "string" },
     },
   });
   const [cmd, target, ...rest] = positionals;
-  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize"];
+  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
   const with3d = !values["no-3d"];
   // Findings of an in-game test, shown where they happened
-  const testDiags = values.report ? reportDiagnostics(JSON.parse(readFileSync(resolve(values.report), "utf8")) as TestReport) : [];
+  const testReport = values.report ? (JSON.parse(readFileSync(resolve(values.report), "utf8")) as TestReport) : undefined;
+  const testDiags = testReport ? reportDiagnostics(testReport) : [];
+  // The report's result for the viewer's headline
+  const test = testReport
+    ? {
+        scenario: testReport.scenario,
+        backend: testReport.backend,
+        passed: testReport.passed,
+        measuredPerHour: Object.fromEntries(Object.entries(testReport.summary).map(([item, s]) => [item, s.mean])),
+        ticks: testReport.runs[0]?.ticks ?? 0,
+        runs: testReport.runs.length,
+      }
+    : undefined;
 
   if (cmd === "test") {
     const passed = await testCommand(target, rest, {
       json: values.json ?? false,
       outDir: values.out ?? "out/reports",
       ...(values.backend ? { backend: values.backend } : {}),
+      parallel: Number(values.parallel ?? 1),
+      converge: values.converge ?? false,
     });
     process.exit(passed ? 0 : 1);
+  }
+
+  if (cmd === "market") {
+    await marketCommand(target, rest, {
+      ...(values.market ? { market: values.market } : {}),
+      ...(values.out ? { out: values.out } : {}),
+      top: values.top ?? false,
+      automatic: values.automatic ?? false,
+      all: values.all ?? false,
+      trading: values.trading ?? false,
+      limit: Number(values.limit ?? 30),
+      json: values.json ?? false,
+    });
+    return;
   }
 
   if (cmd === "optimize") {
@@ -141,7 +240,7 @@ async function main(): Promise<void> {
   const diags = runChecks(assembly, { registry });
   const flow = analyzeFlow(assembly);
   const allDiags = [...diags, ...flow.diagnostics];
-  const model = () => toVizModel(assembly, flow, [...allDiags, ...testDiags], { registry });
+  const model = () => toVizModel(assembly, flow, [...allDiags, ...testDiags], { registry, ...(test ? { test } : {}) });
 
   if (cmd === "check" || cmd === "all") {
     if (values.json) console.log(JSON.stringify(allDiags, null, 2));
@@ -158,6 +257,8 @@ async function main(): Promise<void> {
     await economyCommand(assembly, flow, {
       json: values.json ?? false,
       ...(values.prices ? { prices: values.prices } : {}),
+      ...(values.market ? { market: values.market } : {}),
+      top: values.top ?? false,
       ...(values.fee ? { fee: Number(values.fee) } : {}),
       ...(values["ms-per-tick"] ? { msPerTick: Number(values["ms-per-tick"]) } : {}),
     });
@@ -170,7 +271,12 @@ async function main(): Promise<void> {
     writeFileSync(
       out,
       out.endsWith(".html")
-        ? viewer(assembly, model(), with3d)
+        ? values.settle
+          ? await (async () => {
+              const s = await settled(assembly, await settleContext(target));
+              return viewer(s, toVizModel(s, flow, [...allDiags, ...testDiags], { registry, ...(test ? { test } : {}) }), with3d);
+            })()
+          : viewer(assembly, model(), with3d)
         : toSvg(model(), { rotation: Number(values.rotation), ...(values.title ? { title: values.title } : {}) }),
     );
     console.log(`Rendered: ${out}`);
@@ -184,7 +290,9 @@ async function main(): Promise<void> {
     if (!values.out) usage();
     const format = values.format as SchematicFormat;
     const dv = values["data-version"] ? Number(values["data-version"]) : undefined;
-    const res = nucleationWriter.write(assembly, {
+    // --settle: the blocks as the game settles them (dust shapes and power, flowing water), from the Fabric server
+    const written = values.settle ? await settled(assembly, await settleContext(target)) : assembly;
+    const res = nucleationWriter.write(written, {
       format,
       ...(dv !== undefined ? { targetDataVersion: dv } : {}),
       author: "redstack",

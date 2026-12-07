@@ -32,6 +32,9 @@ importers:
       '@redstack/flow':
         specifier: workspace:*
         version: link:../../packages/flow
+      '@redstack/market-donut':
+        specifier: workspace:*
+        version: link:../../packages/market-donut
       '@redstack/market-static':
         specifier: workspace:*
         version: link:../../packages/market-static
@@ -41,6 +44,9 @@ importers:
       '@redstack/planning':
         specifier: workspace:*
         version: link:../../packages/planning
+      '@redstack/recipes':
+        specifier: workspace:*
+        version: link:../../packages/recipes
       '@redstack/testing':
         specifier: workspace:*
         version: link:../../packages/testing
@@ -138,6 +144,12 @@ importers:
       '@redstack/flow':
         specifier: workspace:*
         version: link:../flow
+
+  packages/recipes:
+    dependencies:
+      '@redstack/economy':
+        specifier: workspace:*
+        version: link:../economy
 
   packages/stdlib:
     dependencies:

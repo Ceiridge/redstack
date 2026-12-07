@@ -78,7 +78,7 @@ Requirements: Node.js ≥ 22.18 and pnpm 10 (`corepack enable`).
 git clone https://github.com/Ceiridge/redstack.git && cd redstack
 pnpm install --frozen-lockfile
 pnpm test        # build + unit tests
-pnpm assets      # optional: Minecraft textures for the 3D view (downloaded, checksum-verified, never committed)
+pnpm assets      # optional: Minecraft textures and three.js for the 3D view (downloaded, checksum-verified, never committed)
 pnpm example     # checks, flow model, .litematic and viewer for the example farm
 ```
 
@@ -87,13 +87,15 @@ pnpm example     # checks, flow model, .litematic and viewer for the example far
 ```bash
 redstack check   <module.js>                  # static checks
 redstack flow    <module.js>                  # flow model
-redstack build   <module.js> -o farm.litematic [--data-version n]
+redstack build   <module.js> -o farm.litematic [--data-version n] [--settle]   # --settle: block states as the game settles them (Fabric test server)
 redstack render  <module.js> -o farm.html     # viewer (3D if assets exist) – or .svg
 redstack all     <module.js> -o farm.litematic
 redstack inspect farm.litematic [-o farm.html|.svg] [--report r.json]  # analyse any schematic; a test report adds its findings in place
 redstack test    <scenarios.js> [name...]      # in-game tests
+#   --backend horizon --parallel 4 --converge  # on a pool of Horizon servers, each run stopped once its rate is steady
 redstack economy <module.js> [--prices p.json] # in/out per hour, build cost, break-even, profit
 redstack optimize <plan.json>                  # which farms how often at which AFK spot
+redstack market <sheet|values|crafts|item>     # item values through every recipe and game mechanic (docs/ECONOMY.md)
 ```
 
 `redstack` is `node apps/cli/dist/main.js`. A module's default export is an assembly or a component. See [`examples/src`](examples/src).
@@ -119,11 +121,12 @@ Four in-game hours take about 25 seconds. Details: [packages/backend-fabric](pac
 | [`nucleation`](packages/nucleation) | adapter for [Nucleation](https://github.com/Schem-at/Nucleation): schematic I/O, block registry, 3D meshes |
 | [`viz`](packages/viz) | viewer: 3D, isometric debug view, SVG |
 | [`testing`](packages/testing), [`backend-fabric`](packages/backend-fabric), [`backend-mctick`](packages/backend-mctick) | scenarios, reports, model comparison; Fabric + Carpet server over RCON; Nucleation's tick engine |
-| [`economy`](packages/economy), [`market-static`](packages/market-static), [`market-donut`](packages/market-donut) | processes, AFK spots, markets, plan evaluation |
+| [`economy`](packages/economy), [`market-static`](packages/market-static), [`market-donut`](packages/market-donut) | processes, AFK spots, markets, plan evaluation, item valuation over conversions |
+| [`recipes`](packages/recipes) | the game's recipes and item tags read from the server jar, plus mechanics the data does not hold (composting, bartering, …) |
 | [`planning`](packages/planning) | a farm's flow model as an economic process (inputs, outputs, build cost, break-even) |
 | [`apps/cli`](apps/cli) | the `redstack` command |
 
-More: [concepts](docs/CONCEPTS.md) · [components](docs/COMPONENTS.md) · [architecture](docs/ARCHITECTURE.md) · [roadmap](docs/PLAN.md) · [experiments](docs/experiments) · [supply-chain policy](docs/SECURITY.md)
+More: [economy](docs/ECONOMY.md) · [concepts](docs/CONCEPTS.md) · [components](docs/COMPONENTS.md) · [architecture](docs/ARCHITECTURE.md) · [roadmap](docs/PLAN.md) · [experiments](docs/experiments) · [supply-chain policy](docs/SECURITY.md)
 
 ## Contributing
 

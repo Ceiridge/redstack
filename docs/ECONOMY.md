@@ -1,0 +1,92 @@
+# Economy: what is an item worth?
+
+`redstack market` rates items through every recipe and game mechanic. It answers two questions:
+
+- What does an item cost at the cheapest? Buy it, or make it from cheaper items.
+- What does it bring at the most? Sell it, or turn it into something worth more first.
+
+`redstack economy` and `redstack optimize` rate farms (see [CONCEPTS.md](CONCEPTS.md)). This page covers the item side.
+
+## Data
+
+| Part | Source | Package |
+|---|---|---|
+| Recipes and item tags | Read from the game jar of the test server: crafting, smelting, blasting, smoking, campfire, stonecutting, smithing, rockets, brewing (potions as `potion{strength}`, three bottles per reagent, 1/20 blaze powder per brew). 1,993 recipes in 26.3. | `@redstack/recipes` |
+| Villager trades | Read from the game jar (`data/minecraft/villager_trade`, 26.3): 350 trades at base price, marked "needs a player" (not AFK). 41 trades that give randomly enchanted items or maps are left out. Used only with `--trading`: at base price and without their use limit, trades form loops that gain every round (item → emerald → item), so values never settle. | `@redstack/recipes` (`trades.ts`) |
+| Mechanics | Written down, with a game-rule basis: composting (113 items), piglin bartering, bone meal on tall flowers, shearing pumpkins, filling buckets and water bottles, stripping logs, hardening concrete, copper oxidation | `@redstack/recipes` (`mechanics.ts`) |
+| Fuels, crafting remainders | Written down (in the game's code, not its data) | `@redstack/recipes` |
+| Prices | A sheet, filled by hand or from captured screens | `@redstack/market-donut` |
+
+Left out:
+- Recipes whose result is the same item with other components: dyeing, banner and book copies, armour trims, tipped arrows.
+- Enchanting (random results).
+- Trade price changes: demand raises prices, curing a villager and Hero of the Village lower them. A trade can be used `max_uses` times per restock, and a villager restocks up to twice a day.
+
+Farms that turn space and time into items (moss, kelp, mobs) are not conversions. They are assemblies with measured rates.
+
+## DonutSMP
+
+| Channel | How it sells | In the model |
+|---|---|---|
+| Server shop (`/sell`, sell axe) | A fixed worth per item, any amount. `/sell` first fills buy orders above the worth. | Unlimited sell tier `shop` |
+| Orders (`/orders`) | Other players' buy orders, limited by their size. Buying: an own order at the top order's price. | Limited sell tier `orders`, only if above the worth. **Buy price** = max(top order, worth). |
+| Auction house (`/ah`) | Single listings; someone has to buy. For selling a few items, not for buying in bulk. | Limited sell tier `auction` (`ah_price`, per item) |
+
+- **Order depth:** `order_price` is the price at which the orders take at least 1,000 items, not the single highest order. Orders that take fewer than 1,000 items above the worth neither sell nor set a buy price. A single order for one stone pressure plate at 2,000 had made stone cost 2,000 and put a farm’s build cost at 13.8 M instead of 1.7 M.
+- **Seller floor:** An order only fills if it pays at least what a seller gets elsewhere. Elsewhere means selling the item directly (orders included) or after steps with one input each: crafting a block back into its pieces, smelting, cutting ingots into nuggets. A raw copper block therefore costs at least 9 × the raw copper price, even when its top order is lower. Without this rule, buying blocks and taking them apart looked like a bargain: copper nuggets at 26 instead of 112.
+- **Buy price:** A buy order below the worth never fills, because `/sell` pays the worth. Without a captured order there is no buy price. Whether anyone sells the item in bulk is not known, and the worth list alone made items look cheap that nobody sells (waxed copper blocks for 15).
+
+- **Tax:** The 2 % tax is already in the price shown. Nothing is deducted again.
+- **Slots:** 18 order slots and 18 auction slots per player limit how much goes through `/orders` and `/ah`. The server shop has no limit, so a farm's bulk sells there.
+- **Price data:** There is no public list of worths and no API any more. The tracker sites show only `/orders` and `/ah` prices. The server shows worths (`/worth`), orders and auction listings as container screens. The client mod [`mods/market-capture`](../mods/market-capture/README.md) writes those pages down, and `redstack market import` reads them into the sheet.
+
+## Captured screens (DonutSMP, 2026-12-07)
+
+The server runs 26.3. A 26.1.2 client gets stand-in items for newer blocks, named for example `26.3 Poplar Log`. The importer takes the item from that name.
+
+| Screen title | Tooltip line | Read as |
+|---|---|---|
+| `Item Prices (Page n)` (`/worth`) | `$ 6.4B` | Worth of one item |
+| `Orders (Page n)` | `$ 62.61 each`, `895k/2.4m Delivered` | Price per item, still open = 2.4m − 895k |
+| `Auction (Page n)` | `$ 80.5K` | Price of the whole listing. 64 obsidian for 80.5K is 1,258 each. The AH sorts by this total. |
+
+- **Enchanted books:** They are their own items, for example `enchanted_book{sharpness_5}`.
+- **Left out:** Other enchanted gear and shulker boxes with mixed contents. They are not a plain item's price.
+- **`order_open`:** The amount the orders above the worth still take. It is a lower bound when not every order page was opened.
+
+## Commands
+
+```
+redstack market sheet                 # out/donut-market.csv: farm products first, then what they make in one step; keeps values
+redstack market values [--top]        # farm products: sell directly or process first, and how
+redstack market crafts [--top]        # buy every input, convert once, sell: best margins
+redstack market item <id>             # one item: cost, value, chain to the sale, best uses
+redstack market import <capture.jsonl…>  # prices from the capture mod into the sheet
+redstack economy <module.js>          # a farm's profit per hour with the sheet: outputs at their best value, inputs at the cheapest way to get them
+  --trading                           # include villager trades (see above)
+  --automatic                         # only conversions without a player (crafter, furnace, composter, dispenser)
+  --all                               # every item, not only farm products
+  --market file.csv                   # another sheet
+```
+
+- **Default (bulk):** An item's value counts only channels that take any amount. That is the server shop, where a farm's output goes.
+- **`--top`:** Also counts the best buy order. That is the right price for the first few thousand items.
+
+The sheet columns are `item`, `worth`, `order_price`, `order_per_day` and `ah_price`. Leave unknown cells empty. Amounts can be written as `600`, `1.2K`, `$3M`, `45,000` or `2,5`.
+
+## How the values are computed
+
+Both values are computed by fixed-point iteration over all conversions:
+
+- **Cost:** The cheapest of buying the item and making it from its cheapest inputs. Smelting adds the cheapest fuel per item. A lava bucket gives its bucket back.
+- **Value:** The best of selling the item and putting it into a conversion and selling what comes out.
+
+The other inputs of that conversion count at what they give up: their price, or more if they bring more elsewhere. An input therefore gets only what it adds. Honeycomb on a copper block that is worth as much unwaxed adds nothing. The exception is the value an input has through the same conversion. Paper and a nugget in a name tag would otherwise each charge the other the name tag's margin. For that case, the second-best value from another source is used.
+
+Unit tests: `packages/economy/src/valuation.test.ts`, `packages/recipes/src/recipes.test.ts`, `packages/market-donut/src/market-donut.test.ts`.
+
+## Limits
+
+- **Expected values:** Compost and bartering use expected values from game rules, not measurements.
+- **Throughput:** Values are per item. How many items per hour a station makes (a crafter, a furnace, a piglin) is a farm's design question. `ticks` on smelting conversions gives the furnace time.
+- **No volume limit in bulk mode:** If an order only takes 10,000 a day, the bulk value ignores it. The `--top` value counts it at any amount.

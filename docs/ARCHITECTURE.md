@@ -19,6 +19,7 @@ economy                               (standalone: knows nothing about blocks)
 market-static ──> economy
 market-donut ──> economy, market-static   (other SMPs: their own market-* module)
 planning ──> core, flow, economy          (assembly → process)
+recipes ──> economy                       (game jar → conversions; game mechanics)
 
 logic (planned) ──> core              (redstone logic, CPUs)
 ```

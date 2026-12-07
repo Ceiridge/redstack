@@ -22,7 +22,9 @@
     "@redstack/economy": "workspace:*",
     "@redstack/market-static": "workspace:*",
     "@redstack/planning": "workspace:*",
-    "@redstack/backend-mctick": "workspace:*"
+    "@redstack/backend-mctick": "workspace:*",
+    "@redstack/recipes": "workspace:*",
+    "@redstack/market-donut": "workspace:*"
   },
   "license": "MIT"
 }
