@@ -1,5 +1,7 @@
 # Sugar cane → paper farm
 
+> Superseded by version 2, [sugar-cane-shuttle.md](sugar-cane-shuttle.md): a honey flying machine per layer instead of a piston per plant. It has about an eighth of the cost per plant and a ninth of the server time per tick.
+
 Why: paper orders on DonutSMP take 21.5 million at ≥ 353 (captured 2026-12-07). Cane sold to the shop brings 60, as paper about 370, and in the name tag hub 488. See [farm-ranking.md](farm-ranking.md). Code: `examples/src/sugar-cane-farm.ts`, experiments: `examples/src/sugar-cane-experiments.ts`.
 
 ## Mechanics from the 26.3 game code

@@ -145,24 +145,27 @@ under them) need about a third of that cost and plant 67 % of the area. Four cau
    hopper clocks. So the farm used a 19-repeater torch clock where a hopper clock does.
 
 Work, in this order:
-- [ ] **Survey first** (AGENTS.md §3 step 0): for every farm, a design brief in `docs/designs/<farm>.md`. It lists
+- [x] **Survey first** (AGENTS.md §3 step 0), first brief: [designs/sugar-cane.md](designs/sugar-cane.md). For every farm, a design brief in `docs/designs/<farm>.md`. It lists
   the known designs per axis (harvest, collection, trigger, layout pattern) with their best known numbers, sources
   and the best design to beat.
 - [ ] **`redstack compare <a.js> <b.js> …`**: candidates side by side, computed statically in seconds. Columns:
   output value per hour (game mechanic × measured efficiency), build cost from the market sheet, cost per
   production unit, payback time, blocks to place (build effort), footprint and volume, value per hour per chunk
   of simulation area, and entities (minecarts). The Pareto front is marked.
-- [ ] **Mechanism tests in seconds**: scenarios that set grown plants in place, run one or more harvest cycles and
-  count what reaches the output (`collect-ratio` expectation). They need no random ticks and so run on the Horizon
-  pool in parallel. Rate = growth from the game code × measured collection ratio.
+- [x] **Mechanism tests in seconds**: `redstack probe` builds a scenario, runs its actions and reads every block
+  (from the region files), item, cart and container after n ticks: about 1 s per probe on Fabric. Scenarios set
+  grown plants in place and run harvest cycles; no random ticks needed. Rate = growth from the game code × the
+  share that reaches the output. Still open: a `collect-ratio` expectation, and probes on the Horizon pool.
 - [ ] **Time-lapse confirmation**: a scenario option `timeLapse: k` runs with random tick speed 3k and reports
   rates divided by k. Valid where growth is linear in random ticks and the harvest keeps up; the final
   confirmation stays at speed 3.
-- [ ] **Building blocks** with scenarios: `HopperClock` with a period parameter (items in the hoppers), a
-  two-way `FlyingMachine` (stops at both ends, starts on a pulse), `HopperCartLine` (rails under a row, unloading
+- [ ] **Building blocks** with scenarios: done: the two-way `HoneyShuttle` (docks at both ends, each trapdoor flip
+  sends it back), `FlatStream` with `pitch`. Open: `HopperClock` with a period parameter (items in the hoppers), `HopperCartLine` (rails under a row, unloading
   into a hopper at the end), and an observer trigger on a sensor plant.
 - [ ] **Checks from this round**: dust lying on a piston (does not power it), sugar cane without water beside its
-  soil, a torch clock with a long period (use a hopper clock).
+  soil, a torch clock with a long period (use a hopper clock), a plant whose growth cell lies in a flying machine's
+  engine column, a movable block beside a flying machine's path, a redstone torch saved in a state it does not
+  settle in.
 - [ ] **Pattern search** for plants with neighbour rules (sugar cane and water, cactus, bamboo): the densest
   periodic tile that the chosen harvester and collector can serve, found by exhaustive search over small tiles.
 

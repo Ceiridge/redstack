@@ -1,0 +1,228 @@
+/**
+ * Sugar cane → paper farm, version 2: a honey flying machine per layer sweeps across the cane lines and pushes
+ * each top block into the water lane beside it (docs/experiments/sugar-cane-shuttle.md).
+ *
+ * Layer (y relative to the layer's soil, x along the machine's travel, z along the lines):
+ * - Lines along z from -7 to 7: cane on dirt (14 plants; none at z = 0, under the machine's engine), then a lane
+ *   two water cells wide, then the next line
+ *   (x: …, cane, water, water, cane, …). Each cane line has water on both sides.
+ * - Lanes: sources at z = 0 and -1 in both cells flow to both ends (with one source in the middle, items on it
+ *   stayed: no current there; 30 of 900 in one pass); at z = ±8 an open fence gate holds the water back
+ *   and the items fall through it. The shafts under the gates lie outside the swept area, so they pass straight
+ *   down through the layers below, through their gates, onto the collectors under the bottom layer.
+ * - The machine (stdlib `HoneyShuttle`) rests at the west dock (x = 0 … 3). Its lower row with the blades runs at
+ *   the cane's top height (y = 3): it breaks the top block of every cane and pushes the item into the lane ahead.
+ *   Cane kept at two blocks regrows its top at the full rate. Only the engine's upper row and the rear half's step
+ *   pass above (y = 4, z = 0 and -1). With blades on the upper row the engine's lower row broke the middle block of
+ *   the plants at z = 0 and 1, and their tops fell onto the stumps: 12 of 90 items lost in one pass.
+ * - The next layer's floor is at y = 5: layers 6 apart. Above the engine's upper row it is glazed terracotta,
+ *   which honey does not stick to.
+ * Probe experiments (flying-machine-experiments.ts): with lanes two wide, 94 % of the items fell into the lanes
+ * and the rest stayed in the field's end lane; one-wide lanes caught 56 % (the machine pushed the items on).
+ *
+ * Trips: a torch clock at each end (period 100 game ticks) feeds a torch tower beside the docks. Every edge
+ * flips the trapdoor of each layer's dock; a machine docked there sets off. One trip takes about 10 game ticks
+ * per block, so each machine sweeps back and forth with a pause of at most 2.5 s at each dock.
+ *
+ * Collection: two streams under the bottom layer (z = ±7) carry the items west to the hub: a channel along z,
+ * a buffer chest, a crafter (3 sugar cane → 3 paper) and output chests.
+ */
+
+import { B, type ComponentBuilder, type Vec3, assembly } from "@redstack/core";
+import { CrafterRow, FlatStream, HoneyShuttle, TorchClock } from "@redstack/stdlib";
+import { type Scenario, scenario } from "@redstack/testing";
+import { CANE_PER_PLANT_HOUR, paperRecipe } from "./sugar-cane-farm.js";
+
+/** Plants per line (z = -7 … 7 without 0, the engine's column) */
+export const LINE = 14;
+const HALF = 7;
+export const LAYER = 6;
+/** Torch clocks at the bottom of the towers; even, so that tower blocks sit at even heights */
+const CLOCK_Y = -18;
+const CLOCK_PERIOD = 100;
+const HUB_X = -4;
+/** Measured (sugar-cane-shuttle-20x3, Fabric 26.3, 3 h): 2,646 paper/h from 840 plants */
+export const CANE_MEASURED = 3.15;
+
+const stone = () => B.of("minecraft:stone");
+const caneX = (i: number) => 6 + 3 * i;
+
+/** x of the east dock for n lines */
+export function eastDock(lines: number): number {
+  return 3 * lines + 8;
+}
+
+function buildLayer(f: ComponentBuilder, y: number, lines: number, soil: string) {
+  // The docks' trapdoors sit beside the towers: west at y + 3 (a torch), east at y + 4 (a block)
+  const end = eastDock(lines);
+  const isCane = (x: number) => x >= 6 && x <= caneX(lines - 1) && (x - 6) % 3 === 0;
+  const isLane = (x: number) => x >= 4 && x <= caneX(lines - 1) + 2 && !isCane(x);
+  for (let x = -1; x <= end; x++) {
+    for (let z = -HALF - 2; z <= HALF + 2; z++) {
+      const edge = Math.abs(z) === HALF + 2;
+      const gate = isLane(x) && Math.abs(z) === HALF + 1;
+      // Floor under the water and along the edges (|z| ≥ 8), none under the soil; holes under the gates (the shafts).
+      // The edges close the layer below: items that the lane current carries through a gate drift one block outwards
+      // as they fall, and without it they stayed in the pocket on the wall below and despawned (about 600/h).
+      // Above the machine's upper row and step (z = 0, -1) of the layer below: glazed terracotta, which honey does not
+      // stick to
+      if ((isLane(x) || Math.abs(z) >= HALF + 1) && !gate) f.block(y > 0 && (z === 0 || z === -1) ? B.of("minecraft:white_glazed_terracotta", { facing: "north" }) : stone()).at([x, y - 1, z]);
+      if (edge) {
+        // Up to the next layer: pushed items landed on a wall three high (37 of 900 in one pass)
+        for (const h of [0, 1, 2, 3, 4]) f.block(stone()).at([x, y + h, z]);
+      } else if (isCane(x)) {
+        if (Math.abs(z) === HALF + 1) {
+          // The line's end, up to the next layer: items pushed out of the end plants hung on the edge of a wall three
+          // high. Beside the blades (y + 3) glazed terracotta, which honey does not stick to.
+          for (const h of [0, 1, 2, 4]) f.block(stone()).at([x, y + h, z]);
+          f.block(B.of("minecraft:white_glazed_terracotta", { facing: "north" })).at([x, y + 3, z]);
+        } else if (z === 0) {
+          // No plant under the engine: a cane that regrew in the gap between the machine's two halves (open for a few
+          // ticks each step) blocked it for good (sugar-cane-shuttle-20x3, first run: one machine of three after 70 min)
+          f.block(stone()).at([x, y, z]);
+        } else {
+          f.block(B.of(soil)).at([x, y, z]);
+          for (const h of [1, 2, 3]) f.keepClear([x, y + h, z]);
+        }
+      } else if (isLane(x)) {
+        if (gate) {
+          f.block(B.of("minecraft:oak_fence_gate", { facing: "east", open: true, in_wall: false, powered: false })).at([x, y, z]);
+          f.keepClear([x, y - 1, z]);
+        } else if (z === 0 || z === -1) f.block(B.water()).at([x, y, z]);
+        else f.keepClear([x, y, z]);
+      } else f.block(stone()).at([x, y, z]);
+    }
+  }
+  // The machine's lower row (the blades) at the cane's top height
+  f.add(HoneyShuttle, { travel: end - 4, front: HALF, back: HALF, westPowered: towerLit(y + 3), eastPowered: towerLit(y + 4) }).at([0, y + 3, 0]);
+}
+
+/**
+ * With the clock off (its output low) the tower settles alternately: the torch on the bottom block is lit, the
+ * block above it powered, the next torch off, … Built in that state: a torch that lights up while the farm is
+ * pasted flips a dock's trapdoor and sends its machine off into the unfinished field.
+ */
+function towerLit(y: number): boolean {
+  return y % 2 !== 0 ? ((y - (CLOCK_Y + 1)) / 2) % 2 === 0 : y > CLOCK_Y && towerLit(y - 1);
+}
+
+/** A torch tower from the clock at y = CLOCK_Y up to `top`: blocks at even heights, torches between */
+function tower(f: ComponentBuilder, x: number, top: number) {
+  for (let y = CLOCK_Y; y <= top; y += 2) {
+    f.block(stone()).at([x, y, 0]);
+    if (y + 1 <= top) f.block(B.of("minecraft:redstone_torch", { lit: towerLit(y + 1) })).at([x, y + 1, 0]);
+  }
+}
+
+export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil = "minecraft:dirt") {
+  if (lines < 1 || layers < 1) throw new Error("sugarCaneShuttle: at least one line and one layer.");
+  return assembly(`sugar-cane-shuttle-${lines}x${layers}`, (f) => {
+    const end = eastDock(lines);
+    for (let j = 0; j < layers; j++) buildLayer(f, LAYER * j, lines, soil);
+    const top = LAYER * (layers - 1);
+
+    // Collectors: under the shafts at z = ±8, flowing west (rotated: +z of the stream is -x); joints every 6 cells
+    // under cane lines, never under a shaft
+    for (const z of [-HALF - 1, HALF + 1]) {
+      f.add(FlatStream, { length: end - HUB_X, roof: false, gate: true, item: "minecraft:sugar_cane", pitch: 6, phase: 3 }).rotated(1).at([end, -2, z]);
+    }
+    // Hub channel along z at x = HUB_X, y = -4: sources at both ends (under the collectors' gates), a gate in the
+    // middle over the hub's hopper
+    for (let z = -HALF - 2; z <= HALF + 2; z++) {
+      for (const x of [HUB_X - 1, HUB_X + 1]) f.block(stone()).at([x, -4, z]);
+      if (Math.abs(z) === HALF + 2) f.block(stone()).at([HUB_X, -4, z]);
+      else if (Math.abs(z) === HALF + 1) f.block(B.water()).at([HUB_X, -4, z]);
+      else if (z === 0) f.block(B.of("minecraft:oak_fence_gate", { facing: "south", open: true, in_wall: false, powered: false })).at([HUB_X, -4, z]);
+      else f.keepClear([HUB_X, -4, z]);
+      if (z !== 0) f.block(stone()).at([HUB_X, -5, z]);
+    }
+    f.block(B.hopper().outputTo("down")).at([HUB_X, -5, 0]);
+    f.block(B.chest()).at([HUB_X, -6, 0]);
+    f.block(B.hopper().outputTo("down")).at([HUB_X, -7, 0]);
+    f.add(CrafterRow, { recipe: paperRecipe, crafters: 1, outputLock: true }).at([HUB_X, -9, 0]);
+    let y = -12;
+    for (let i = 0; i < outputChests; i++) {
+      f.block(B.chest()).at([HUB_X, y, 0]);
+      if (i < outputChests - 1) f.block(B.hopper().outputTo("down")).at([HUB_X, y - 1, 0]);
+      y -= 2;
+    }
+
+    // Clocks and towers: west trapdoors at y = 3 + 6j beside the tower's torches, east trapdoors at y = 4 + 6j
+    // beside its blocks
+    f.add(TorchClock, { period: CLOCK_PERIOD }).at([-5, CLOCK_Y, 0]);
+    tower(f, -2, top + 3);
+    f.add(TorchClock, { period: CLOCK_PERIOD }).rotated(2).at([end + 4, CLOCK_Y, 0]);
+    tower(f, end + 1, top + 4);
+
+    const plants = LINE * lines * layers;
+    f.delivers("minecraft:paper", Math.round(plants * CANE_MEASURED), "measured", `${plants} plants × 3.15 cane/h: sugar-cane-shuttle-20x3 on Fabric, 2,646 paper/h over 3 h (model 3.30)`);
+    f.note(`${plants} sugar cane plants: ${layers} layer(s) of ${lines} lines × ${LINE}. One honey flying machine per layer.`);
+    f.note("Build order: water (the sources at z = 0 and -1 of every lane), then the cane. Cane beside dry soil breaks at once.", [caneX(0), 1, 0]);
+    f.note("Start: flip both clock levers (west and east). Stop: flip them back; the machines finish their trip and stay docked.", [-5, CLOCK_Y + 1, 0]);
+    f.note("East clock lever: flip it together with the west one.", [end + 4, CLOCK_Y + 1, 0]);
+    f.note("Empty the paper chests; when they are full the crafter stops and the cane waits in the buffer chest (1,728).", [HUB_X, -12, 0]);
+  });
+}
+
+export default () => sugarCaneShuttle();
+
+/** Both shuttle clock levers and the crafter row's clock lever */
+export function levers(lines: number): Vec3[] {
+  return [[-5, CLOCK_Y + 1, 0], [eastDock(lines) + 4, CLOCK_Y + 1, 0], [HUB_X - 4, -7, -1]];
+}
+
+/**
+ * One harvest without growth: every cane set three blocks tall once the lanes have filled, both clocks on, then
+ * `ticks` game ticks. Items in the hub (channel hopper, buffer chest, crafter, output chests) against the cane
+ * blocks broken.
+ */
+function harvestOnce(lines: number, layers: number, ticks: number, soil = "minecraft:dirt"): Scenario {
+  const r = sugarCaneShuttle(lines, layers, 2, soil).resolve();
+  const planting: { type: "set"; at: Vec3; block: string }[] = [];
+  for (let j = 0; j < layers; j++) for (let i = 0; i < lines; i++) for (let z = -HALF; z <= HALF; z++) if (z !== 0) for (const h of [1, 2, 3]) planting.push({ type: "set", at: [caneX(i), LAYER * j + h, z], block: "minecraft:sugar_cane" });
+  return scenario(r, {
+    name: `sugar-cane-shuttle-harvest-${lines}x${layers}${soil.endsWith("dirt") ? "" : `-${soil.replace("minecraft:", "")}`}`,
+    requires: ["items", "redstone", "block-updates"],
+    durationTicks: ticks,
+    warmupTicks: 0,
+    sampleEveryTicks: ticks,
+    // The machines without block updates (they would start while being built), the rest with (water must flow)
+    placement: { strict: (id) => id.includes("HoneyShuttle") },
+    actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
+    measure: { items: ["minecraft:sugar_cane", "minecraft:paper"] },
+  });
+}
+
+const OUTPUTS: readonly Vec3[] = [[HUB_X, -12, 0], [HUB_X, -14, 0]];
+
+/**
+ * Growth at random tick speed 3: every cane set two blocks tall once the lanes have filled, all clocks on. Paper per
+ * hour into the output chests (emptied at every sample, as an operator would) after a warm-up that fills the
+ * crafter (3 × 64 cane) and the streams.
+ */
+function growth(lines: number, layers: number, hours: number): Scenario {
+  const r = sugarCaneShuttle(lines, layers).resolve();
+  const plants = LINE * lines * layers;
+  const planting: { type: "set"; at: Vec3; block: string }[] = [];
+  for (let j = 0; j < layers; j++) for (let i = 0; i < lines; i++) for (let z = -HALF; z <= HALF; z++) if (z !== 0) for (const h of [1, 2]) planting.push({ type: "set", at: [caneX(i), LAYER * j + h, z], block: "minecraft:sugar_cane" });
+  return scenario(r, {
+    name: `sugar-cane-shuttle-${lines}x${layers}`,
+    requires: ["items", "redstone", "block-updates", "random-ticks"],
+    world: { afkSpot: [Math.round(eastDock(lines) / 2), LAYER * layers + 2, 0] },
+    durationTicks: 36_000 + 72_000 * hours,
+    warmupTicks: 36_000,
+    sampleEveryTicks: 3_600,
+    placement: { strict: (id) => id.includes("HoneyShuttle") },
+    actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
+    measure: { containers: [[HUB_X, -6, 0]], collect: OUTPUTS, items: ["minecraft:paper", "minecraft:sugar_cane"] },
+    expectations: [{ type: "rate-at-least", item: "minecraft:paper", perHour: plants * CANE_PER_PLANT_HOUR * 0.85 }],
+  });
+}
+
+export const scenarios: Record<string, () => Scenario> = {
+  "sugar-cane-shuttle-harvest-6x1": () => harvestOnce(6, 1, 1200),
+  "sugar-cane-shuttle-harvest-6x2": () => harvestOnce(6, 2, 1200),
+  "sugar-cane-shuttle-harvest-20x3": () => harvestOnce(20, 3, 2400),
+  "sugar-cane-shuttle-harvest-20x3-mud": () => harvestOnce(20, 3, 2400, "minecraft:mud"),
+  "sugar-cane-shuttle-20x3": () => growth(20, 3, 3),
+};
