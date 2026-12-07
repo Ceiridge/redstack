@@ -129,6 +129,43 @@ The router places transport between fixed components. Choosing the positions and
 
 **Exit:** an AI composes a new farm variant from the library that passes all tests without human intervention.
 
+### Phase 5b – Find the best design first, and fast
+
+Lesson from the first sugar cane farm (experiments/sugar-cane-farm.md): it took three Fabric runs of two game hours
+to reach 1,297 paper/h. Then it turned out to be the wrong design. A piston per plant costs about 3,700 $ per
+plant, and only 25 % of each layer is cane. Known community designs (a flying machine over rows, hopper minecarts
+under them) need about a third of that cost and plant 67 % of the area. Four causes:
+
+1. **No survey.** The design started from first principles, not from the best known designs and their numbers.
+2. **No comparison before building.** Cost per plant, plants per area and build effort were noticed after the
+   in-game runs, not computed for candidates before them.
+3. **Slow tests.** Every finding waited for random ticks: long Fabric runs. The harvest and the collection are
+   deterministic and could be tested in seconds with grown plants set in place.
+4. **Missing building blocks.** The stdlib had no flying machine, no hopper minecart line and only fixed-period
+   hopper clocks. So the farm used a 19-repeater torch clock where a hopper clock does.
+
+Work, in this order:
+- [ ] **Survey first** (AGENTS.md §3 step 0): for every farm, a design brief in `docs/designs/<farm>.md`. It lists
+  the known designs per axis (harvest, collection, trigger, layout pattern) with their best known numbers, sources
+  and the best design to beat.
+- [ ] **`redstack compare <a.js> <b.js> …`**: candidates side by side, computed statically in seconds. Columns:
+  output value per hour (game mechanic × measured efficiency), build cost from the market sheet, cost per
+  production unit, payback time, blocks to place (build effort), footprint and volume, value per hour per chunk
+  of simulation area, and entities (minecarts). The Pareto front is marked.
+- [ ] **Mechanism tests in seconds**: scenarios that set grown plants in place, run one or more harvest cycles and
+  count what reaches the output (`collect-ratio` expectation). They need no random ticks and so run on the Horizon
+  pool in parallel. Rate = growth from the game code × measured collection ratio.
+- [ ] **Time-lapse confirmation**: a scenario option `timeLapse: k` runs with random tick speed 3k and reports
+  rates divided by k. Valid where growth is linear in random ticks and the harvest keeps up; the final
+  confirmation stays at speed 3.
+- [ ] **Building blocks** with scenarios: `HopperClock` with a period parameter (items in the hoppers), a
+  two-way `FlyingMachine` (stops at both ends, starts on a pulse), `HopperCartLine` (rails under a row, unloading
+  into a hopper at the end), and an observer trigger on a sensor plant.
+- [ ] **Checks from this round**: dust lying on a piston (does not power it), sugar cane without water beside its
+  soil, a torch clock with a long period (use a hopper clock).
+- [ ] **Pattern search** for plants with neighbour rules (sugar cane and water, cactus, bamboo): the densest
+  periodic tile that the chosen harvester and collector can serve, found by exhaustive search over small tiles.
+
 ### Phase 6 – Discovery
 - [ ] Parameter search over variants (flow model pre-filters, the test server scores)
 - [ ] Mechanism catalogue: ways the game produces items, with references to the (unobfuscated since 26.1) source code

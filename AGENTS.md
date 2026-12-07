@@ -30,6 +30,7 @@ Nothing counts as working until code has verified it. "Test-driven" here does no
 - **Environment-aware rates.** Compute rates from `c.env` (`hopperItemsPerHour`, `ticksForRandomTicks`, `growthFactor`), never from constants that silently assume vanilla.
 - **Semantic block helpers.** Use `outputTo`, `signalTowards`, `watching`, `pushing` instead of raw `facing` values – that is where the classic mistakes are.
 - **Let the search place what does not need a fixed spot.** `inst.free({ rotations, within })` plus `connect`/`route` links; keep the boxes tight (ground level, height range), it makes the search fast and the result meaningful. Read the `layout` info line: "optimal" or "best within the budget".
+- **Test the deterministic part deterministically.** Growth is random and slow; harvest and collection are not. Set grown plants in place, run harvest cycles and measure the share that reaches the output (seconds, Horizon pool). Combine it with the growth rate from the game code. Use long random-tick runs only to confirm.
 - **Iterate on mc-tick, confirm on Fabric.** `--backend mc-tick` runs a scenario in milliseconds and is right for redstone and hoppers; anything with players, crafting, smelting, growth or several filled shulker boxes needs the Fabric server. A component is `game-tested` only after Fabric.
 - **Contents and block data are part of the design.** Filter items, reference droppers, crafter disabled slots: `B.hopper().containing(...)`, `.withData({ disabled_slots: "[I;4]" })` – they are exported with the schematic.
 - **Let the router lay transport.** Connect ports with `c.route`, `c.collect` or `c.distribute` instead of placing hoppers by hand, unless the exact hopper layout is the point of the component (a collection bed under crops). Declare item paths and player cells with `keepClear` so the router avoids them.
@@ -42,6 +43,7 @@ Nothing counts as working until code has verified it. "Test-driven" here does no
 
 ## 3. Workflow for a new farm or component
 
+0. **Survey before designing.** Write `docs/designs/<farm>.md`: the known designs (wiki, community schematics, our own), split into axes (harvest, collection, trigger, layout pattern, processing), each with its best known numbers and source. Name the design to beat. Then build two or more candidates as parameters of one module and compare them with `redstack compare` (output value per hour, build cost, cost per unit, blocks, footprint) **before** any long game test. Tell the user the candidates and the numbers, each with its basis.
 1. Look in `@redstack/stdlib` for what exists. Extend it if a building block is missing.
 2. Write the component or assembly (`examples/src/` for farms).
 3. `pnpm build && node apps/cli/dist/main.js all <module> -o out/<name>.litematic` – fix all errors (they include invalid block states and materials, checked against Minecraft's block table), read the warnings.
