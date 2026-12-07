@@ -79,6 +79,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] First components game-tested: HopperLine, Chest, SupplyChest, CactusCell, CactusRow
 - [x] Server time per tick (lag) per run; positions of lost items
 - [x] Backends declare which environments they cannot reproduce
+- [x] Horizon (Rust 26.3 server) as a second game backend: `--backend horizon`, a server pool for `--parallel n` (scripts/horizon-pool.mjs), `--converge` stops a run once its rate is steady and measures only the steady part (docs/experiments/horizon-backend.md)
 - [x] mc-tick (Nucleation) as a fast backend for redstone and item logistics: native tool in `packages/backend-mctick` (engine from the submodule), `redstack test --backend mc-tick`; refuses unmodelled blocks (cactus), cannot do players, crafting or smelting; shulker boxes stack wrongly there, so loaders are verified on Fabric
 - [ ] Use the vanilla GameTest framework for component tests
 - [x] Build mc-tick in CI and require the hopper and redstone scenarios to pass.

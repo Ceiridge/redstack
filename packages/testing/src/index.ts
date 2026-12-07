@@ -89,6 +89,11 @@ export interface Measurement {
   readonly player?: boolean;
   /** Items to count. Default: the flow model's stored items plus inserted items. */
   readonly items?: readonly string[];
+  /**
+   * Containers an operator empties: counted and emptied at every sample, what they held adds to the count.
+   * For outputs that would fill up within the run and stop the farm (a full chest pauses a locked row).
+   */
+  readonly collect?: readonly Vec3[];
 }
 
 export type Expectation =
@@ -111,6 +116,11 @@ export interface Feed {
   readonly item: string;
   readonly perHour: number;
   readonly everyTicks?: number;
+  /**
+   * `container`: put the items into the container at `at` (filling up stacks, then empty slots), as an operator
+   * fills an input chest. Default: loose items appear at `at`.
+   */
+  readonly into?: "container";
 }
 
 export interface Scenario {
@@ -132,6 +142,50 @@ export interface Scenario {
   readonly feeds: readonly Feed[];
   readonly measure: Measurement;
   readonly expectations: readonly Expectation[];
+  /** Stop early once the measured rates are steady (see `steady`) */
+  readonly converge?: Converge;
+}
+
+/**
+ * When a run may stop before `durationTicks`: after the warm-up, the last `windows` windows of at least
+ * `windowTicks` each show the same rate within `tolerance` of their mean, for every item that grew by
+ * `minUnits` or more in them, and they span `minTicks` or more. The run then reports the rate over these
+ * windows only, not over the start-up before them. Coarse items (a few full boxes) do not count: their rate
+ * jumps with each unit.
+ */
+export interface Converge {
+  readonly tolerance: number;
+  readonly windows: number;
+  readonly windowTicks: number;
+  readonly minTicks: number;
+  readonly minUnits: number;
+}
+
+export const DEFAULT_CONVERGE: Converge = { tolerance: 0.03, windows: 3, windowTicks: 1_200, minTicks: 3_600, minUnits: 50 };
+
+/** The tick from which the samples show steady rates (see `Converge`), or undefined while they do not. */
+export function steadyFrom(samples: readonly Sample[], warmupTicks: number, c: Converge): number | undefined {
+  const after = samples.filter((x) => x.tick >= warmupTicks);
+  const end = after[after.length - 1];
+  if (!end) return undefined;
+  // Window edges, walking back from the end: each window spans at least windowTicks
+  const edges = [end];
+  for (let i = after.length - 2; i >= 0 && edges.length <= c.windows; i--) {
+    if (edges[edges.length - 1]!.tick - after[i]!.tick >= c.windowTicks) edges.push(after[i]!);
+  }
+  if (edges.length <= c.windows) return undefined;
+  edges.reverse();
+  const first = edges[0]!;
+  if (end.tick - first.tick < c.minTicks) return undefined;
+  let judged = 0;
+  for (const item of Object.keys(end.stored)) {
+    if ((end.stored[item] ?? 0) - (first.stored[item] ?? 0) < c.minUnits) continue;
+    const rates = edges.slice(1).map((x, i) => ((x.stored[item] ?? 0) - (edges[i]!.stored[item] ?? 0)) / (x.tick - edges[i]!.tick));
+    const mean = rates.reduce((a, b) => a + b, 0) / rates.length;
+    if (rates.some((r) => Math.abs(r - mean) > c.tolerance * Math.abs(mean))) return undefined;
+    judged++;
+  }
+  return judged > 0 ? first.tick : undefined;
 }
 
 export interface ScenarioOptions {
@@ -147,6 +201,7 @@ export interface ScenarioOptions {
   readonly feeds?: readonly Feed[];
   readonly measure?: Measurement;
   readonly expectations?: readonly Expectation[];
+  readonly converge?: Converge;
 }
 
 /** Scenario with sensible defaults: empty world, default game rules, one run. */
@@ -165,6 +220,7 @@ export function scenario(assembly: ResolvedAssembly, o: ScenarioOptions): Scenar
     feeds: o.feeds ?? [],
     measure: o.measure ?? {},
     expectations: o.expectations ?? [],
+    ...(o.converge ? { converge: o.converge } : {}),
   };
 }
 
@@ -220,6 +276,9 @@ export interface TestReport {
  */
 export function reportDiagnostics(report: TestReport): Diagnostic[] {
   const out: Diagnostic[] = [];
+  // In a passed test, full hoppers and items on the ground are observations: buffers fill by design and items
+  // ride water streams. In a failed one they point at the cause.
+  const observed = (severity: "warning" | "error") => (report.passed ? "info" : severity);
   const seen = new Set<string>();
   for (const run of report.runs) {
     for (const e of run.events) {
@@ -228,7 +287,7 @@ export function reportDiagnostics(report: TestReport): Diagnostic[] {
         if (seen.has(k)) continue;
         seen.add(k);
         const instance = typeof e.data?.["instance"] === "string" ? [e.data["instance"] as string] : [];
-        out.push({ severity: "warning", code: "test-backed-up", message: `In the test (${report.backend}): ${e.message}`, at: e.at, instances: instance });
+        out.push({ severity: observed("warning"), code: "test-backed-up", message: `In the test (${report.backend}): ${e.message}`, at: e.at, instances: instance });
       } else if (e.type === "ground-items") {
         const positions = (Array.isArray(e.data?.["positions"]) ? (e.data["positions"] as Vec3[]) : e.at ? [e.at] : []).slice(0, 10);
         for (const p of positions) {
@@ -236,10 +295,10 @@ export function reportDiagnostics(report: TestReport): Diagnostic[] {
           if (seen.has(k)) continue;
           seen.add(k);
           const total = typeof e.data?.["items"] === "number" ? ` (${e.data["items"]} lost in total)` : "";
-          out.push({ severity: "error", code: "test-ground-items", message: `In the test (${report.backend}): items on the ground here${total}.`, at: p });
+          out.push({ severity: observed("error"), code: "test-ground-items", message: `In the test (${report.backend}): items on the ground here${total}.`, at: p });
         }
       } else if (e.at) {
-        out.push({ severity: "warning", code: `test-${e.type}`, message: `In the test (${report.backend}): ${e.message}`, at: e.at });
+        out.push({ severity: observed("warning"), code: `test-${e.type}`, message: `In the test (${report.backend}): ${e.message}`, at: e.at });
       }
     }
   }
@@ -276,13 +335,32 @@ export function summarize(runs: readonly RunResult[]): Record<string, { mean: nu
  * consumption (e.g. bone meal draining from the supply containers).
  */
 export function ratesFromSamples(samples: readonly Sample[], warmupTicks: number): Record<string, number> {
-  const start = samples.find((s) => s.tick >= warmupTicks) ?? samples[0];
-  const end = samples[samples.length - 1];
+  const first = samples.findIndex((s) => s.tick >= warmupTicks);
+  const i0 = first < 0 ? 0 : first;
+  const i1 = samples.length - 1;
+  const start = samples[i0];
+  const end = samples[i1];
   if (!start || !end || end.tick <= start.tick) return {};
   const items = new Set([...Object.keys(start.stored), ...Object.keys(end.stored)]);
   const out: Record<string, number> = {};
   for (const item of items) {
-    out[item] = (((end.stored[item] ?? 0) - (start.stored[item] ?? 0)) / (end.tick - start.tick)) * 72_000;
+    const v = (i: number) => samples[i]!.stored[item] ?? 0;
+    let a = v(i0);
+    let b = v(i1);
+    // Items in transit (a full box in a stream between two counted containers) are not counted, so a sample
+    // can only read too low. At the window's start that moves the rate by a whole batch: a 3-hour kelp factory
+    // run read 24,692/h, every sample of its window 22,960/h, as a box was on its way at the first one. For a
+    // growing stock, the start counts at least what the window's next two samples extend back to (only samples
+    // inside the window: the start-up before it grows slower), the end at least its predecessor.
+    if (b > a) {
+      if (i0 + 2 <= i1) {
+        const [p, n] = [samples[i0 + 1]!, samples[i0 + 2]!];
+        const back = v(i0 + 1) - ((v(i0 + 2) - v(i0 + 1)) * (p.tick - start.tick)) / (n.tick - p.tick);
+        a = Math.max(a, Math.min(back, v(i0 + 1)));
+      }
+      if (i1 - 1 > i0) b = Math.max(b, v(i1 - 1));
+    }
+    out[item] = ((b - a) / (end.tick - start.tick)) * 72_000;
   }
   return out;
 }

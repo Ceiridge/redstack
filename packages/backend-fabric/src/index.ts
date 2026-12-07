@@ -29,6 +29,8 @@ import {
   missingCapabilities,
   storagePositions,
   ratesFromSamples,
+  scenario,
+  steadyFrom,
   summarize,
 } from "@redstack/testing";
 import { Rcon } from "./rcon.js";
@@ -45,6 +47,15 @@ export interface FabricCarpetOptions {
   readonly botName?: string;
   /** Progress messages */
   readonly log?: (message: string) => void;
+  /**
+   * The server has no Carpet (a vanilla-like server such as Horizon): no fake player. Then there is no
+   * player at the AFK spot (no random ticks, no spawns), and a `use` action works on levers only: the lever
+   * is switched with `setblock`, and the block it hangs on is swapped out and back, so that the blocks
+   * around it are updated as by a click.
+   */
+  readonly noFakePlayer?: boolean;
+  /** Backend id in reports (default "fabric-carpet") */
+  readonly id?: string;
 }
 
 /** The server version this backend is set up for (see server-manifest.json). */
@@ -67,19 +78,10 @@ const CLEAR_MAX: Vec3 = [63, 63, 63];
 const STALE_TICKS = 40;
 
 export class FabricCarpetBackend implements TestBackend {
-  readonly id = "fabric-carpet";
-  readonly capabilities: ReadonlySet<Capability> = new Set<Capability>([
-    "composting",
-    "redstone",
-    "block-updates",
-    "items",
-    "random-ticks",
-    "mob-spawning",
-    "villagers",
-    "fake-player",
-  ]);
+  readonly id: string;
+  readonly capabilities: ReadonlySet<Capability>;
 
-  readonly #opts: Required<Omit<FabricCarpetOptions, "log">> & Pick<FabricCarpetOptions, "log">;
+  readonly #opts: Required<Omit<FabricCarpetOptions, "log" | "id">> & Pick<FabricCarpetOptions, "log">;
 
   constructor(opts: FabricCarpetOptions) {
     this.#opts = {
@@ -89,12 +91,28 @@ export class FabricCarpetBackend implements TestBackend {
       origin: opts.origin ?? [0, 100, 0],
       botName: opts.botName ?? "redstack",
       log: opts.log,
+      noFakePlayer: opts.noFakePlayer ?? false,
     };
+    this.id = opts.id ?? "fabric-carpet";
+    // Without a player nearby there are no random ticks and no spawns. "fake-player" stays: `use` is emulated
+    // for levers, and `unsupported` refuses any other use.
+    this.capabilities = new Set<Capability>(
+      this.#opts.noFakePlayer
+        ? ["composting", "redstone", "block-updates", "items", "fake-player"]
+        : ["composting", "redstone", "block-updates", "items", "random-ticks", "mob-spawning", "villagers", "fake-player"],
+    );
   }
 
   unsupported(s: Scenario): string[] {
     const env = s.assembly.env;
     const out: string[] = [];
+    if (this.#opts.noFakePlayer) {
+      for (const act of s.actions) {
+        if (act.type !== "use") continue;
+        const id = s.assembly.blocks.get(key(act.at))?.block.id;
+        if (id !== "minecraft:lever") out.push(`no fake player: "use" works on levers only, not on ${id ?? "air"} at (${act.at.join(",")})`);
+      }
+    }
     if (env.minecraft !== SERVER_MINECRAFT) out.push(`the server runs Minecraft ${SERVER_MINECRAFT}, the design targets ${env.minecraft}`);
     if (env.hopperTransferTicks !== 8 || env.hopperAmount !== 1) out.push("custom hopper speed (Spigot/Paper setting) cannot be emulated on Fabric");
     if (Object.keys(env.growthModifiers).length) out.push("growth modifiers (Spigot/Paper setting) cannot be emulated on Fabric");
@@ -134,19 +152,8 @@ export class FabricCarpetBackend implements TestBackend {
     };
   }
 
-  async #prepareServer(server: Server, s: Scenario): Promise<void> {
-    await server.ok("tick freeze");
-    const rules = {
-      ...BASE_GAMERULES,
-      random_tick_speed: s.assembly.env.randomTickSpeed,
-      spawn_mobs: s.requires.includes("mob-spawning"),
-      ...s.world.gamerules,
-    };
-    for (const [rule, value] of Object.entries(rules)) await server.ok(`gamerule ${rule} ${String(value)}`);
-  }
-
-  async #runOnce(server: Server, s: Scenario, run: number): Promise<RunResult> {
-    const t0 = Date.now();
+  /** Clears the test area and places the scenario's blocks (strict ones first, the rest bottom-up with updates). */
+  async #build(server: Server, s: Scenario) {
     const a = s.assembly;
     const w = (v: Vec3) => add(this.#opts.origin, v);
     const box = bounds(a);
@@ -187,6 +194,78 @@ export class FabricCarpetBackend implements TestBackend {
       const nbt = blockEntitySnbt(b.block);
       await server.ok(`setblock ${p.join(" ")} ${formatBlock(b.block)}${nbt}${strict(b.instanceId) ? " strict" : ""}`, /Changed the block/);
     }
+    return { w, box, lo, hi };
+  }
+
+  /**
+   * Builds the assembly with block updates, lets it run `ticks` game ticks (levers as saved: clocks off), and
+   * reads back the state of every block of the assembly, every cell it keeps clear and every cell beside water:
+   * dust connections and power, repeater and torch states, flowing water levels, as the game settles them.
+   * Air comes back as undefined. Needs Carpet (`/info block`).
+   */
+  async settle(a: ResolvedAssembly, ticks = 200): Promise<Map<string, { id: string; props: Record<string, string> } | undefined>> {
+    // No random ticks: kelp and cane would grow during the settling
+    const s = scenario(a, { durationTicks: 1, world: { gamerules: { random_tick_speed: 0 } } });
+    const rcon = await Rcon.connect(this.#opts.host, this.#opts.port, this.#opts.password);
+    const server = new Server(rcon);
+    try {
+      await this.#prepareServer(server, s);
+      const { w } = await this.#build(server, s);
+      await server.sprint(ticks);
+      const cells = new Map<string, Vec3>();
+      for (const b of a.blocks.values()) cells.set(key(b.pos), b.pos);
+      for (const c of a.clear.values()) cells.set(key(c.pos), c.pos);
+      for (const b of a.blocks.values()) {
+        if (b.block.id !== "minecraft:water" && b.block.props["waterlogged"] !== true) continue;
+        for (const d of Object.values(FACING)) cells.set(key(add(b.pos, d)), add(b.pos, d));
+      }
+      const read = async (p: Vec3) => {
+        const text = await server.command(`info block ${w(p).join(" ")}`);
+        const m = /Block info for (minecraft:[a-z0-9_]+)((?:, [a-z_]+=[A-Za-z0-9_]+)*) \(id/.exec(text);
+        if (!m) throw new Error(`settle: no block info at (${p.join(",")}): ${text.slice(0, 120)}`);
+        if (/^minecraft:(cave_|void_)?air$/.test(m[1]!)) return undefined;
+        const props: Record<string, string> = {};
+        // Carpet prints some values as enum names (type=LEFT): the block state spells them in lower case
+        for (const kv of (m[2] ?? "").split(", ").filter(Boolean)) { const [pk, pv] = kv.split("="); props[pk!] = pv!.toLowerCase(); }
+        return { id: m[1]!, props };
+      };
+      const out = new Map<string, { id: string; props: Record<string, string> } | undefined>();
+      for (const [k, p] of cells) out.set(k, await read(p));
+      // A block that broke because it was placed before what it needs (cane before the water beside it has flowed)
+      // is placed once more on the settled world. If it stays, it was the building order; if it breaks again, it is
+      // reported as gone (sugar-cane-farm: 360 cane "gone" before this second pass).
+      const broken = [...a.blocks.values()].filter((b) => out.get(key(b.pos)) === undefined && !/^minecraft:(piston_head|moving_piston)$/.test(b.block.id));
+      if (broken.length) {
+        broken.sort((x, y) => x.pos[1] - y.pos[1]);
+        for (const b of broken) await server.command(`setblock ${w(b.pos).join(" ")} ${formatBlock(b.block)}`);
+        await server.sprint(ticks);
+        for (const b of broken) out.set(key(b.pos), await read(b.pos));
+      }
+      return out;
+    } finally {
+      rcon.close();
+    }
+  }
+
+  async #prepareServer(server: Server, s: Scenario): Promise<void> {
+    await server.ok("tick freeze");
+    // Horizon runs one RCON command per server tick (49 ms each at 20 ticks/s, 0.3 ms on Fabric): placing a
+    // kelp module took minutes of idle. The game stays frozen and sprints set their own pace, so a high
+    // target rate only shortens the wait between commands (2 ms).
+    if (this.#opts.noFakePlayer) await server.ok("tick rate 1000", /1000/);
+    const rules = {
+      ...BASE_GAMERULES,
+      random_tick_speed: s.assembly.env.randomTickSpeed,
+      spawn_mobs: s.requires.includes("mob-spawning"),
+      ...s.world.gamerules,
+    };
+    for (const [rule, value] of Object.entries(rules)) await server.ok(`gamerule ${rule} ${String(value)}`);
+  }
+
+  async #runOnce(server: Server, s: Scenario, run: number): Promise<RunResult> {
+    const t0 = Date.now();
+    const a = s.assembly;
+    const { w, box, lo, hi } = await this.#build(server, s);
     // 3. Fake player on a platform, after the blocks: the design may provide its floor
     const afk = w(s.world.afkSpot ?? [Math.round((box.min[0] + box.max[0]) / 2), box.max[1] + 3, Math.round((box.min[2] + box.max[2]) / 2)]);
     // The platform is only needed when the design does not provide the floor itself
@@ -194,7 +273,7 @@ export class FabricCarpetBackend implements TestBackend {
     if (!a.blocks.has(key([floor[0], floor[1] - 1, floor[2]]))) {
       await server.ok(`setblock ${afk[0]} ${afk[1] - 1} ${afk[2]} minecraft:glass`, /./);
     }
-    await this.#ensureBot(server, afk);
+    if (!this.#opts.noFakePlayer) await this.#ensureBot(server, afk);
 
     // One tick so block updates and block entities settle
     await server.sprint(1);
@@ -223,9 +302,18 @@ export class FabricCarpetBackend implements TestBackend {
       ...new Set([...Object.keys(analyzeFlow(a).storedPerHour), ...s.actions.flatMap((x) => (x.type === "insert" ? [x.item] : []))]),
     ];
     const picked: Record<string, number> = {};
+    const collect = (s.measure.collect ?? []).map(w);
+    const collected: Record<string, number> = {};
     const samples: Sample[] = [];
     const measure = async (tick: number) => {
       const stored = await this.#countStored(server, sinks, items);
+      if (collect.length) {
+        // The game stands still between commands: count, then empty, as an operator taking the output away
+        const got = await this.#countStored(server, collect, items);
+        for (const p of collect) await server.ok(`data merge block ${p.join(" ")} {Items:[]}`, /./);
+        for (const [item, n] of Object.entries(got)) collected[item] = (collected[item] ?? 0) + n;
+        for (const [item, n] of Object.entries(collected)) stored[item] = (stored[item] ?? 0) + n;
+      }
       if (s.measure.player) {
         // Emptying the inventory at every sample keeps it from filling up
         for (const item of [...items, ITEM_ALL]) {
@@ -243,20 +331,28 @@ export class FabricCarpetBackend implements TestBackend {
     await measure(tick);
     // Feeds spawn their share every few ticks; the remainder carries over
     const owed = s.feeds.map(() => 0);
-    const feedEvery = Math.min(...s.feeds.map((f) => f.everyTicks ?? 20), s.sampleEveryTicks);
+    const feedEvery = Math.min(...s.feeds.map((f) => f.everyTicks ?? 20), s.converge ? Math.max(20, Math.floor(s.converge.windowTicks / 2)) : s.sampleEveryTicks);
     const spawn = async (ticks: number) => {
       for (const [i, f] of s.feeds.entries()) {
         owed[i]! += (f.perHour * ticks) / 72_000;
         const n = Math.floor(owed[i]!);
         owed[i]! -= n;
         const [x, y, z] = w(f.at);
+        if (f.into === "container") {
+          const left = await this.#add(server, [x, y, z], f.item, n);
+          if (left > 0) this.#opts.log?.(`${s.name}: the container at (${f.at.join(",")}) is full; ${left} × ${f.item} not fed.`);
+          continue;
+        }
         for (let left = n; left > 0; left -= 64) {
           await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:{id:"${f.item}",count:${Math.min(64, left)}},Motion:[0.0,0.0,0.0]}`);
         }
       }
     };
+    // Converging runs sample often enough to see their windows; a steady run measures from its steady start
+    const sampleEvery = s.converge ? Math.min(s.sampleEveryTicks, Math.max(20, Math.floor(s.converge.windowTicks / 2))) : s.sampleEveryTicks;
+    let steadyStart: number | undefined;
     while (tick < s.durationTicks) {
-      const sampleAt = Math.min(tick + s.sampleEveryTicks, s.durationTicks);
+      const sampleAt = Math.min(tick + sampleEvery, s.durationTicks);
       while (tick < sampleAt) {
         const step = s.feeds.length ? Math.min(feedEvery, sampleAt - tick) : sampleAt - tick;
         if (s.feeds.length) await spawn(step);
@@ -266,6 +362,12 @@ export class FabricCarpetBackend implements TestBackend {
         tick = now - t0Game;
       }
       await measure(tick);
+      const from = s.converge ? steadyFrom(samples, s.warmupTicks, s.converge) : undefined;
+      if (from !== undefined) {
+        steadyStart = from;
+        this.#opts.log?.(`${s.name}: rates steady within ${s.converge!.tolerance * 100} % from tick ${from} to ${tick}; stopping early.`);
+        break;
+      }
     }
 
     // 5. Events
@@ -298,7 +400,7 @@ export class FabricCarpetBackend implements TestBackend {
     return {
       run,
       ticks: tick,
-      measuredPerHour: ratesFromSamples(samples, s.warmupTicks),
+      measuredPerHour: ratesFromSamples(samples, steadyStart ?? s.warmupTicks),
       samples,
       events,
       wallClockMs: Date.now() - t0,
@@ -324,11 +426,44 @@ export class FabricCarpetBackend implements TestBackend {
     throw new Error(`Could not create fake player "${name}" (is Carpet installed?).`);
   }
 
+  /**
+   * A lever switched without a player: `setblock` to the other state updates the lever's neighbours, but not
+   * the neighbours of the block it hangs on, which a click does. So that block is swapped for bedrock and back.
+   */
+  async #switchLever(server: Server, a: ResolvedAssembly, at: Vec3): Promise<void> {
+    const w = (v: Vec3) => add(this.#opts.origin, v);
+    const p = w(at).join(" ");
+    const lever = a.blocks.get(key(at))?.block;
+    if (!lever || lever.id !== "minecraft:lever") throw new Error(`${this.id}: no lever at (${at.join(",")})`);
+    // The lever's current state from the world (it may have been switched before)
+    const on = (await server.command(`execute if block ${p} minecraft:lever[powered=true]`)).includes("passed");
+    const next = { ...lever, props: { ...lever.props, powered: !on } };
+    await server.ok(`setblock ${p} ${formatBlock(next)}`, /Changed the block/);
+    const face = lever.props["face"];
+    const facing = String(lever.props["facing"]);
+    const dirs: Record<string, Vec3> = { north: [0, 0, -1], south: [0, 0, 1], east: [1, 0, 0], west: [-1, 0, 0] };
+    const behind: Vec3 = face === "floor" ? [0, -1, 0] : face === "ceiling" ? [0, 1, 0] : sub([0, 0, 0], dirs[facing] ?? [0, 0, 0]);
+    const support = add(at, behind);
+    const held = a.blocks.get(key(support))?.block;
+    if (held && !blockEntitySnbt(held)) {
+      const q = w(support).join(" ");
+      await server.ok(`setblock ${q} minecraft:bedrock`, /Changed the block/);
+      await server.ok(`setblock ${q} ${formatBlock(held)}`, /Changed the block/);
+    }
+    await server.sprint(1);
+    this.#opts.log?.(`switched minecraft:lever at (${at.join(",")}) to ${on ? "off" : "on"} without a player`);
+  }
+
   /** Right-click by the fake player, like a real player would flip a lever. */
   async #use(server: Server, a: ResolvedAssembly, at: Vec3, from: Vec3, afk: Vec3): Promise<void> {
+    if (this.#opts.noFakePlayer) return this.#switchLever(server, a, at);
     const bot = this.#opts.botName;
     const [fx, fy, fz] = this.#opts.origin.map((o, i) => o + from[i]!) as [number, number, number];
-    const [tx, ty, tz] = this.#opts.origin.map((o, i) => o + at[i]! + 0.5) as [number, number, number];
+    // Aim at the part of the block that is there: a floor lever is a few pixels high, and a ray to the cell's
+    // centre hit the block above it first (name-tag-factory-2 on Fabric: the nugget clock's lever under a lane wall)
+    const face = String(a.blocks.get(key(at))?.block.props["face"] ?? "");
+    const dy = face === "floor" ? 0.15 : face === "ceiling" ? 0.85 : 0.5;
+    const [tx, ty, tz] = this.#opts.origin.map((o, i) => o + at[i]! + (i === 1 ? dy : 0.5)) as [number, number, number];
     await server.ok(`tp ${bot} ${fx + 0.5} ${fy} ${fz + 0.5}`, /Teleported/);
     await server.command(`player ${bot} look at ${tx} ${ty} ${tz}`);
     await server.command(`player ${bot} use once`);
@@ -336,6 +471,24 @@ export class FabricCarpetBackend implements TestBackend {
     await server.ok(`tp ${bot} ${afk[0] + 0.5} ${afk[1]} ${afk[2] + 0.5}`, /Teleported/);
     const block = a.blocks.get(key(at));
     if (block) this.#opts.log?.(`used ${block.block.id} at (${at.join(",")}) from (${from.join(",")})`);
+  }
+
+  /** Adds items to a container as a player would: fills up stacks of the item, then empty slots. Returns what did not fit. */
+  async #add(server: Server, pos: Vec3, item: string, count: number): Promise<number> {
+    const raw = await server.command(`data get block ${pos.join(" ")} Items`);
+    const used = new Map<number, { id: string; count: number }>();
+    for (const m of raw.matchAll(/count: (\d+), Slot: (\d+)b, id: "([^"]+)"/g)) used.set(Number(m[2]), { id: m[3]!, count: Number(m[1]) });
+    let left = count;
+    for (let slot = 0; left > 0; slot++) {
+      const u = used.get(slot);
+      if (u && (u.id !== item || u.count >= 64)) continue;
+      const n = Math.min(64 - (u?.count ?? 0), left);
+      // Past the container's last slot `item replace` fails: the rest does not fit
+      const r = await server.command(`item replace block ${pos.join(" ")} container.${slot} with ${item} ${(u?.count ?? 0) + n}`);
+      if (!/Replaced/.test(r)) break;
+      left -= n;
+    }
+    return left;
   }
 
   async #insert(server: Server, pos: Vec3, item: string, count: number, stack: number): Promise<void> {

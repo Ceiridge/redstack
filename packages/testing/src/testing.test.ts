@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { assembly } from "@redstack/core";
-import { evaluateExpectations, ratesFromSamples, reportDiagnostics, scenario, summarize } from "./index.js";
+import { DEFAULT_CONVERGE, evaluateExpectations, ratesFromSamples, reportDiagnostics, scenario, steadyFrom, summarize } from "./index.js";
 
 describe("measurement maths", () => {
   it("computes hourly rates after the warm-up", () => {
@@ -20,6 +20,16 @@ describe("measurement maths", () => {
       { tick: 7_201, stored: { a: 900 } },
     ];
     assert.ok(Math.abs(ratesFromSamples(samples, 0)["a"]! - 8_998.75) < 0.01);
+  });
+
+  it("does not start the window on a dip (items in transit are not counted)", () => {
+    const at = (tick: number, a: number) => ({ tick, stored: { a } });
+    // 100 per 1,000 ticks; at 2,000 a batch of 50 is on its way between two counted containers
+    const samples = [at(0, 0), at(1_000, 100), at(2_000, 150), at(3_000, 300), at(4_000, 400), at(5_000, 500)];
+    assert.equal(ratesFromSamples(samples, 2_000)["a"], 7_200);
+    // A falling stock keeps its real samples
+    const falling = [at(0, 500), at(1_000, 400), at(2_000, 250), at(3_000, 300), at(4_000, 100)];
+    assert.equal(ratesFromSamples(falling, 2_000)["a"], -5_400);
   });
 
   it("summarizes runs with sample standard deviation", () => {
@@ -117,6 +127,29 @@ describe("test findings in place", () => {
       ["test-ground-items", "5,0,4"],
       ["test-expectation", ""],
     ]);
+    assert.deepEqual(d.map((x) => x.severity), ["warning", "error", "error", "error"]);
+    // A passed test only observed them: buffers fill by design, items ride water streams
+    assert.deepEqual(reportDiagnostics({ ...report, passed: true, expectations: [] }).map((x) => x.severity), ["info", "info", "info"]);
     assert.deepEqual(d[0]!.instances, ["A#1"]);
+  });
+});
+
+describe("steadyFrom", () => {
+  const c = { ...DEFAULT_CONVERGE, windowTicks: 400, minTicks: 1_200 };
+  // `a` grows slowly for the first 600 ticks, then by 1 per 8 ticks; `box` by one now and then
+  const sample = (tick: number) => ({ tick, stored: { a: tick < 600 ? tick / 32 : 18.75 + (tick - 600) / 8, box: Math.floor(tick / 900) } });
+  const run = (until: number) => Array.from({ length: until / 200 + 1 }, (_, i) => sample(i * 200));
+
+  it("waits for enough steady windows", () => {
+    assert.equal(steadyFrom(run(1_400), 0, c), undefined);
+  });
+
+  it("finds the steady part after the start-up, ignoring coarse items", () => {
+    assert.equal(steadyFrom(run(1_800), 0, c), 600);
+    assert.equal(ratesFromSamples(run(1_800), 600)["a"], 9_000);
+  });
+
+  it("is not fooled by the start-up inside its windows", () => {
+    assert.equal(steadyFrom(run(1_600), 0, { ...c, minTicks: 1_200 }), undefined);
   });
 });
