@@ -19,17 +19,22 @@ export const FlatStream = component(
     name: "FlatStream",
     description: "One-wide water stream for loose items, a new source every eight cells. Input: in. Output: out.",
     status: "draft",
-    params: { length: 16, roof: true, gate: false, back: true, end: false, taps: [] as readonly number[], item: "minecraft:shulker_box", roofFrom: 1 },
+    params: { length: 16, roof: true, gate: false, back: true, end: false, taps: [] as readonly number[], item: "minecraft:shulker_box", roofFrom: 1, pitch: 8, phase: 0 },
   },
-  (c, { length, roof, gate, back, end, taps, item, roofFrom }) => {
+  (c, { length, roof, gate, back, end, taps, item, roofFrom, pitch, phase }) => {
     if (!Number.isSafeInteger(length) || length < 1) throw new Error("FlatStream: use a positive integer for length.");
-    if (taps.some((z) => !Number.isInteger(z) || z < 0 || z >= length || z % 8 === 7)) throw new Error("FlatStream: taps must be cells 0 … length-1 that are no joints (z % 8 ≠ 7).");
+    if (!Number.isInteger(pitch) || pitch < 3 || pitch > 8) throw new Error("FlatStream: pitch (cells from one source to the next) must be 3 … 8.");
+    // `pitch`, `phase`: a source every `pitch` cells from cell `phase` on; the cell before each source is the joint.
+    // Shorter than 8 lets the joints sit where nothing drops in from above (a dropped item stays on a dry joint).
+    const isJoint = (z: number) => (((z - phase) % pitch) + pitch) % pitch === pitch - 1;
+    const isSource = (z: number) => (((z - phase) % pitch) + pitch) % pitch === 0 || z === 0;
+    if (taps.some((z) => !Number.isInteger(z) || z < 0 || z >= length || isJoint(z))) throw new Error("FlatStream: taps must be cells 0 … length-1 that are no joints.");
     const solid = () => B.of(c.material(M.solid));
     const tapped = new Set(taps);
     for (let z = 0; z < length; z++) {
-      const joint = z % 8 === 7;
+      const joint = isJoint(z);
       if (joint) c.block(B.of(c.material(M.streamSign), { facing: "east" })).at([0, 0, z]);
-      else if (z % 8 === 0) c.block(B.water()).at([0, 0, z]);
+      else if (isSource(z)) c.block(B.water()).at([0, 0, z]);
       else c.keepClear([0, 0, z]);
       // A tap: a hopper in the floor picks the items up that pass over it and puts them into the cell below
       c.block(joint ? B.of("packed_ice") : tapped.has(z) ? B.hopper().outputTo("down") : solid()).at([0, -1, z]);
