@@ -30,6 +30,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkUnconnected(a),
     ...checkCrosstalk(a),
     ...checkSupport(a),
+    ...checkChestPairs(a),
     ...checkWaterTightness(a),
     ...checkBuffers(a),
     ...checkBuildByHand(a),
@@ -52,6 +53,36 @@ export function checkSupport(a: ResolvedAssembly): Diagnostic[] {
     const floor = NEEDS_FLOOR.has(name) || ((name === "lever" || name.endsWith("_button")) && b.block.props["face"] === "floor");
     if (!floor || b.pos[1] === lowest || a.blocks.has(key(add(b.pos, [0, -1, 0])))) continue;
     out.push({ severity: "error", code: "unsupported", message: `${b.instanceId}: ${name} has no block below it and pops off.`, at: b.pos, instances: [b.instanceId] });
+  }
+  return out;
+}
+
+const CLOCKWISE: Readonly<Record<string, Dir>> = { north: "east", east: "south", south: "west", west: "north" };
+const COUNTER_CLOCKWISE: Readonly<Record<string, Dir>> = { north: "west", west: "south", south: "east", east: "north" };
+
+/**
+ * Double chests whose halves do not join: a `left` half joins the chest clockwise of its facing, a `right` half the
+ * one counter-clockwise (vanilla `ChestBlock.getConnectedDirection`). The partner must be the same block, face the
+ * same way and be the other half; otherwise the game shows two single chests with half the room. Two towers of
+ * "double" chests in the pumpkin carving station filled only one half each: their left and right were swapped.
+ */
+export function checkChestPairs(a: ResolvedAssembly): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const b of a.blocks.values()) {
+    const type = b.block.props["type"];
+    const facing = String(b.block.props["facing"]);
+    if (!/(^|:)(trapped_)?chest$/.test(b.block.id) || (type !== "left" && type !== "right") || !CLOCKWISE[facing]) continue;
+    const toward = (type === "left" ? CLOCKWISE : COUNTER_CLOCKWISE)[facing]!;
+    const other = a.blocks.get(key(add(b.pos, DIR_VECTORS[toward])));
+    const fits = other && other.block.id === b.block.id && other.block.props["facing"] === facing && other.block.props["type"] === (type === "left" ? "right" : "left");
+    if (fits) continue;
+    out.push({
+      severity: "error",
+      code: "chest-pair",
+      message: `${b.instanceId}: the ${type} half of a chest facing ${facing} at (${b.pos.join(",")}) joins the chest to its ${toward}, and there is no matching ${type === "left" ? "right" : "left"} half facing ${facing}. Swap left and right, or place the partner there.`,
+      at: b.pos,
+      instances: [b.instanceId],
+    });
   }
   return out;
 }

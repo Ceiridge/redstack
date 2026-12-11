@@ -128,6 +128,20 @@ describe("components", () => {
     assert.deepEqual(d.map((x) => x.at), [[2, 1, 0]]);
   });
 
+  it("reports double chest halves that do not join", () => {
+    const chest = (facing: string, type: string) => B.of("minecraft:chest", { facing, type, waterlogged: false });
+    const Pairs = component({ name: "Pairs" }, (c) => {
+      // facing east: left joins south (+z), right joins north
+      c.block(chest("east", "right")).at([0, 0, 0]);
+      c.block(chest("east", "left")).at([0, 0, -1]);
+      // swapped: each looks for its partner on the far side
+      c.block(chest("east", "left")).at([3, 0, 0]);
+      c.block(chest("east", "right")).at([3, 0, -1]);
+    });
+    const d = runChecks(assembly("p", (c) => void c.add(Pairs).at([0, 0, 0])).resolve()).filter((x) => x.code === "chest-pair");
+    assert.deepEqual(d.map((x) => x.at).sort(), [[3, 0, -1], [3, 0, 0]]);
+  });
+
   it("finds water open to the air and hoppers as its side walls, and reports accepted spots as info", () => {
     const Lane = component({ name: "Lane" }, (c) => {
       for (let x = 0; x < 3; x++) c.block(B.stone()).at([x, -1, 0]);
