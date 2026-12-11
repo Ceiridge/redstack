@@ -94,7 +94,11 @@ export type RateDecl =
     })
   | (RateMeta & { readonly type: "passes"; readonly from: string; readonly to: string; readonly maxPerHour: number })
   | (RateMeta & { readonly type: "stores"; readonly port: string; readonly capacityItems: number })
-  | (RateMeta & { readonly type: "consumes"; readonly item: string; readonly perHour: number })
+  /**
+   * Uses up `item`. Without `port` it is bought in from outside (an input for the economy). With `port`, the items
+   * arriving there are used up (e.g. tools that wear out); they come from upstream, which counts them.
+   */
+  | (RateMeta & { readonly type: "consumes"; readonly item: string; readonly perHour: number; readonly port?: string })
   /** Turns `input` arriving at `from` into `output` at `to` (e.g. bone meal → kelp), at most maxPerHour inputs */
   | (RateMeta & {
       readonly type: "converts";
@@ -865,8 +869,8 @@ export class ComponentBuilder {
     });
   }
 
-  consumes(item: string, perHour: number, basis: RateBasis, note?: string): void {
-    this.#rates.push({ type: "consumes", item, perHour, basis, ...(note ? { note } : {}) });
+  consumes(item: string, perHour: number, basis: RateBasis, note?: string, opts: { readonly port?: string } = {}): void {
+    this.#rates.push({ type: "consumes", item, perHour, basis, ...(note ? { note } : {}), ...(opts.port ? { port: opts.port } : {}) });
   }
 
   /**
@@ -921,7 +925,7 @@ export class ComponentBuilder {
           : r.type === "crafts"
             ? [...r.inputs.map((i) => i.from), r.to]
             : r.type === "consumes"
-              ? []
+              ? (r.port ? [r.port] : [])
               : [r.port];
       for (const n of used) if (!this.#ports.has(n)) throw new Error(`${this.name}: rate refers to unknown port "${n}".`);
     }

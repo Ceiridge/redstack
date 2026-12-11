@@ -180,7 +180,9 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
     const rs = inst.template.rates;
     for (const r of rs) {
       if (r.type === "consumes") {
-        inputs[r.item] = (inputs[r.item] ?? 0) + r.perHour;
+        // Used up at a port: like a converter's input, it counts as bought when the supplier is external
+        if (!r.port) inputs[r.item] = (inputs[r.item] ?? 0) + r.perHour;
+        else converted[r.item] = (converted[r.item] ?? 0) + Math.min(inFlow(inst.id, r.port)[r.item] ?? 0, r.perHour);
         bases.add(r.basis);
       }
       if (r.type === "stores") {
@@ -206,7 +208,8 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
           (r) =>
             ((r.type === "passes" || r.type === "converts") && r.from === p.name) ||
             (r.type === "crafts" && r.inputs.some((i) => i.from === p.name)) ||
-            (r.type === "stores" && r.port === p.name),
+            (r.type === "stores" && r.port === p.name) ||
+            (r.type === "consumes" && r.port === p.name),
         );
         if (t > 0 && !handled) {
           diagnostics.push({

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { B, assembly, component } from "@redstack/core";
-import { analyzeFlow } from "./index.js";
+import { analyzeFlow, requiredInputs } from "./index.js";
 
 const Src = component({ name: "Src", params: { rate: 100 } }, (c, { rate }) => {
   const h = c.block(B.hopper().outputTo("forward"));
@@ -71,6 +71,25 @@ describe("flow model", () => {
     f = run(1000, 3000, 80);
     assert.equal(f.storedPerHour["minecraft:piston"], 80);
     assert.equal(f.bottlenecks.length, 1);
+  });
+
+  it("uses up tools at a port: no dead end, not stored, bought once from the external supplier", () => {
+    const Supply = component({ name: "Supply" }, (c) => {
+      const chest = c.block(B.chest());
+      c.output("out", chest.down, { item: "minecraft:shears", external: true, rate: { perHour: 20, basis: "estimate" } });
+    });
+    const User = component({ name: "User" }, (c) => {
+      c.input("tools", c.block(B.stone()), { item: "minecraft:shears" });
+      c.consumes("minecraft:shears", 19, "game-mechanic", "wear", { port: "tools" });
+    });
+    const a = assembly("t", (f) => {
+      const user = f.add(User).at([0, 0, 0]);
+      f.add(Supply).attach("out", user.port("tools"));
+    }).resolve();
+    const flow = analyzeFlow(a);
+    assert.equal(flow.diagnostics.filter((d) => d.code === "flow-dead-end").length, 0);
+    assert.equal(flow.storedPerHour["minecraft:shears"] ?? 0, 0);
+    assert.equal(requiredInputs(flow)["minecraft:shears"], 19);
   });
 
   it("finds the bottleneck and fill time", () => {
