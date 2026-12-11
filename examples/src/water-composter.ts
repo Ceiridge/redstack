@@ -2,9 +2,10 @@ import { B, M, type Vec3, assembly, hopperItemsPerHour } from "@redstack/core";
 import { Chest, CompostCell, SupplyChest, TorchClock, mossCompost, torchClockPeriod } from "@redstack/stdlib";
 import { scenario } from "@redstack/testing";
 
-/** A clocked feeder and a composter. Move the composter; the channel follows its input port. */
+/** A clocked feeder and a composter. Move the composter; the water channel follows its input port. */
 export function waterComposter(receiver: Vec3 = [12, -1, 6], recipe = mossCompost.block, period = 20) {
   return assembly("water-composter", (c) => {
+    // A clock fires a dropper; a chest keeps it stocked through a hopper
     const clock = c.add(TorchClock, { period }).at([-3, 2, 0]);
     const dropper = c.block(B.dropper().outputTo("down")).at([0, 2, 0]);
     c.input("pulse", dropper, { kind: "signal" });
@@ -13,11 +14,16 @@ export function waterComposter(receiver: Vec3 = [12, -1, 6], recipe = mossCompos
     c.input("stock", inlet, { item: recipe.item });
     const supply = c.add(SupplyChest, { item: recipe.item, perHour: hopperItemsPerHour(c.env) }).at(inlet.up);
     c.connect(supply.port("out"), c.port("stock"));
+
+    // Walls catch the dropper's sideways scatter; the clock closes the west side
     c.keepClear(dropper.down);
-    // The clock support closes the west side. Catch the dropper's sideways scatter on the other three.
-    for (const wall of [[0, 1, -1], [0, 1, 1], [1, 1, 0]] as const) c.block(c.material(M.solid)).at(wall);
+    for (const side of ["north", "south", "east"] as const) c.block(c.material(M.solid)).nextTo(dropper.down, side);
+
+    // One item per clock cycle: the flow model uses this rate, the in-game test checks it
     c.output("loose", dropper.neighbor("down", 2), { item: recipe.item });
-    c.passes("stock", "loose", 72_000 / torchClockPeriod(period), "game-mechanic", "One item per clock cycle when enabled.");
+    c.passes("stock", "loose", 72_000 / torchClockPeriod(period), "game-mechanic", "One item per clock cycle.");
+
+    // The router lays a water channel to wherever the composter is
     const cell = c.add(CompostCell, { recipe }).at(receiver);
     c.route(c.port("loose"), cell.port("in"), { via: "water" });
     cell.to(Chest);

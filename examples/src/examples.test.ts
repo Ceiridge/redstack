@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { bounds, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
@@ -12,6 +13,16 @@ import carvingStation from "./pumpkin-carving-station.js";
 import { containerSignal } from "@redstack/stdlib";
 
 describe("example farms", () => {
+  it("README: the example code is the water composter's source, word for word", () => {
+    // Checkouts may use CRLF line endings
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const readme = read("../../README.md");
+    const source = read("../src/water-composter.ts");
+    const code = /```ts\n([\s\S]*?)```/.exec(readme)?.[1];
+    assert.ok(code?.includes('assembly("water-composter"'), "the first ts block of the README shows the water composter");
+    assert.ok(source.includes(code!), "README code differs from examples/src/water-composter.ts");
+  });
+
   it("kelp tower: eight decks share the footprint, harvest switch, loader and output chest", () => {
     for (const levels of [1, 2, 3, 4, 8]) {
       const a = kelpTower(levels).resolve();

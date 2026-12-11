@@ -11,23 +11,47 @@
   <br><sub>An AFK player holds right-click; the redstone does the rest. Two sculk sensors take turns hearing the shears, so the station carves <b>4,500 pumpkins/h</b>, measured over 45 minutes on a Fabric server. <a href="examples/src/pumpkin-carving-station.ts">Build this station</a> · <a href="docs/experiments/pumpkin-carving.md">How it was tested</a>.</sub>
 </p>
 
+A farm is code: parts with ports and rates. The solvers lay the hoppers, the water and the wires, the flow model predicts the output, and an in-game test checks the prediction. The example below feeds one composter. Move the composter and the water channel follows it.
+
 ```ts
-const bonemeal = { item: "minecraft:bone_meal" };
-export default assembly("kelp-twin", (f) => {
-  const a = f.add(KelpBonemealCore).at([0, 0, 0]);
-  const b = f.add(KelpBonemealCore).free({ within: ground });   // the layout search decides
-  const player = f.add(PlayerPickup).free({ rotations: [0] });
-  f.connect(a.port("kelp"), player.port("in"));
-  f.connect(b.port("kelp"), player.port("in"));
-  for (const core of [a, b]) for (const side of ["West", "East"])
-    f.route(f.add(SupplyChest, bonemeal).free().port("out"), core.port(`bonemeal${side}`));  // hoppers solved
-});
+/** A clocked feeder and a composter. Move the composter; the water channel follows its input port. */
+export function waterComposter(receiver: Vec3 = [12, -1, 6], recipe = mossCompost.block, period = 20) {
+  return assembly("water-composter", (c) => {
+    // A clock fires a dropper; a chest keeps it stocked through a hopper
+    const clock = c.add(TorchClock, { period }).at([-3, 2, 0]);
+    const dropper = c.block(B.dropper().outputTo("down")).at([0, 2, 0]);
+    c.input("pulse", dropper, { kind: "signal" });
+    c.connect(clock.port("out"), c.port("pulse"));
+    const inlet = c.block(B.hopper().outputTo("down")).above(dropper);
+    c.input("stock", inlet, { item: recipe.item });
+    const supply = c.add(SupplyChest, { item: recipe.item, perHour: hopperItemsPerHour(c.env) }).at(inlet.up);
+    c.connect(supply.port("out"), c.port("stock"));
+
+    // Walls catch the dropper's sideways scatter; the clock closes the west side
+    c.keepClear(dropper.down);
+    for (const side of ["north", "south", "east"] as const) c.block(c.material(M.solid)).nextTo(dropper.down, side);
+
+    // One item per clock cycle: the flow model uses this rate, the in-game test checks it
+    c.output("loose", dropper.neighbor("down", 2), { item: recipe.item });
+    c.passes("stock", "loose", 72_000 / torchClockPeriod(period), "game-mechanic", "One item per clock cycle.");
+
+    // The router lays a water channel to wherever the composter is
+    const cell = c.add(CompostCell, { recipe }).at(receiver);
+    c.route(c.port("loose"), cell.port("in"), { via: "water" });
+    cell.to(Chest);
+    c.note("The lever on the clock holds the dropper off. Release it to feed the water channel.");
+  });
+}
 ```
 
 ```
-$ redstack test scenarios.js kelp-twin
-PASS kelp-twin (fabric-carpet, 1 run(s))
-  measured minecraft:kelp: 34,467/h
+$ redstack flow examples/dist/water-composter.js
+Yield (into storage):
+  minecraft:bone_meal: 351.9/h
+
+$ redstack test examples/dist/scenarios.js water-composter
+PASS water-composter (fabric-carpet, 3 run(s))
+  measured minecraft:bone_meal: 352/h ± 6.9
   ok   matches-flow-model: Measurement matches the model.
 ```
 
