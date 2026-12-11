@@ -152,11 +152,12 @@ Four in-game hours take about 25 seconds. Details: [packages/backend-fabric](pac
 | [`viz`](packages/viz) | viewer: 3D, isometric debug view, SVG |
 | [`testing`](packages/testing), [`backend-fabric`](packages/backend-fabric), [`backend-mctick`](packages/backend-mctick) | scenarios, reports, model comparison; Fabric + Carpet server over RCON; Nucleation's tick engine |
 | [`economy`](packages/economy), [`market-static`](packages/market-static), [`market-donut`](packages/market-donut) | processes, AFK spots, markets, plan evaluation, item valuation over conversions |
+| [`mechanics`](packages/mechanics) | block, item, vibration and timing facts generated from the running game ([how](docs/MECHANICS.md)) |
 | [`recipes`](packages/recipes) | the game's recipes and item tags read from the server jar, plus mechanics the data does not hold (composting, bartering, …) |
 | [`planning`](packages/planning) | a farm's flow model as an economic process (inputs, outputs, build cost, break-even) |
 | [`apps/cli`](apps/cli) | the `redstack` command |
 
-More: [economy](docs/ECONOMY.md) · [concepts](docs/CONCEPTS.md) · [components](docs/COMPONENTS.md) · [architecture](docs/ARCHITECTURE.md) · [roadmap](docs/PLAN.md) · [experiments](docs/experiments) · [supply-chain policy](docs/SECURITY.md)
+More: [economy](docs/ECONOMY.md) · [concepts](docs/CONCEPTS.md) · [components](docs/COMPONENTS.md) · [architecture](docs/ARCHITECTURE.md) · [game mechanics](docs/MECHANICS.md) · [roadmap](docs/PLAN.md) · [experiments](docs/experiments) · [supply-chain policy](docs/SECURITY.md)
 
 ## Contributing
 

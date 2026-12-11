@@ -15,6 +15,9 @@
       "path": "../flow"
     },
     {
+      "path": "../mechanics"
+    },
+    {
       "path": "../nucleation"
     }
   ]

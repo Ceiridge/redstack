@@ -1,0 +1,9 @@
+{
+	"required": true,
+	"package": "redstack.mechanics.mixin",
+	"compatibilityLevel": "JAVA_17",
+	"server": ["DedicatedServerMixin"],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
