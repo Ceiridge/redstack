@@ -112,8 +112,12 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     const b = foreign(p);
     return !!b && conductsRedstone(b.id);
   };
+  /** An observer under the start cell, facing down, feeds the wire from below: the first dust may lie on it */
+  const below = foreign(add(start, DOWN));
+  const feeder = below?.id === "minecraft:observer" && below.facing === "down" ? add(start, DOWN) : undefined;
   /** A block already there can carry dust or a repeater: solid and not itself redstone */
   const usableSupport = (p: Vec3) => {
+    if (feeder && eq(p, feeder)) return true;
     const b = foreign(p);
     return !!b && conductsRedstone(b.id) && !REDSTONE_RELEVANT.has(b.id) && !eq(p, target);
   };
@@ -127,6 +131,19 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     return false;
   };
   const sourceCells = new Set<string>(sourceDir ? [key(sub(start, DIR_VECTORS[sourceDir]))] : []);
+  /**
+   * A target that conducts (a dropper, a dispenser) is a powered block once the wire powers it, and then it
+   * activates its neighbours too: a second dropper beside it fires, the hopper on it locks. Then the wire must not
+   * power the target itself, only a block beside it (pumpkin-carving-station on Fabric: the spare-shears dropper
+   * beside the pumpkin dropper emptied its chest).
+   */
+  const targetBlock = foreign(target);
+  const targetConducts = !!targetBlock && conductsRedstone(targetBlock.id);
+  const targetQuiet = (from: Vec3) =>
+    !targetConducts || [...HORIZONTAL, "up" as const, "down" as const].every((d) => {
+      const n = add(target, DIR_VECTORS[d]);
+      return eq(n, from) || !reacts(n);
+    });
   const avoid = new Set((opts.avoid ?? []).map(key));
 
   const pathOf = (n: Node | undefined): Node[] => {
@@ -157,8 +174,10 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     const onTarget = eq(sup, target);
     if (!free(sup) && !supports.has(key(sup)) && !usableSupport(sup) && !onTarget) return false;
     if (cells.has(key(p)) || supports.has(key(p))) return false;
-    // The support (powered by dust or holding a repeater) touches nothing that reacts
-    if (el.kind === "dust" && !onTarget) {
+    // The support (powered by dust or holding a repeater) touches nothing that reacts. A support that does not
+    // conduct (the observer feeding the wire) passes no power on.
+    const conducts = foreign(sup) ? isSolid(sup) : true;
+    if (el.kind === "dust" && !onTarget && conducts) {
       for (const d of [...HORIZONTAL, "down" as const]) {
         const n = add(sup, DIR_VECTORS[d]);
         if (reacts(n)) return false;
@@ -266,12 +285,22 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
               towards(d) &&
               (prevPos ? prevPos[1] !== cur.el.pos[1] || eq(sub(cur.el.pos, prevPos), DIR_VECTORS[d]) : !sourceDir || sourceDir === d),
           );
-    if (aim && towards(aim) && cur.out >= 1 && valid(cur.el, prevPos, target, before)) {
+    if (aim && towards(aim) && cur.out >= 1 && targetQuiet(cur.el.pos) && valid(cur.el, prevPos, target, before)) {
       return finish(path, opts.minDelayTicks ?? 0);
     }
     // Or dust lying on the target powers it from above
-    if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && valid(cur.el, prevPos, add(cur.el.pos, DIR_VECTORS[cur.dir]), before)) {
+    if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && targetQuiet(cur.el.pos) && valid(cur.el, prevPos, add(cur.el.pos, DIR_VECTORS[cur.dir]), before)) {
       return finish(path, opts.minDelayTicks ?? 0);
+    }
+    // Or dust lying on a block beside the target: that block is powered and activates the target, which stays an
+    // unpowered block itself
+    if (cur.el.kind === "dust" && cur.out >= 1 && targetConducts) {
+      const sup = add(cur.el.pos, DOWN);
+      const beside = HORIZONTAL.some((d) => eq(add(sup, DIR_VECTORS[d]), target)) || eq(add(sup, DOWN), target);
+      const solid = free(sup) || usableSupport(sup);
+      if (beside && solid && !eq(sup, target) && valid(cur.el, prevPos, sup, before)) {
+        return finish(path, opts.minDelayTicks ?? 0);
+      }
     }
     const moves: Array<{ el: LevelElement; dir: HorizontalDir; out: number; cost: number }> = [];
     const dirs = cur.el.kind === "repeater" ? [cur.el.towards] : HORIZONTAL.filter((d) => !prevPos || !eq(add(cur.el.pos, DIR_VECTORS[d]), prevPos));

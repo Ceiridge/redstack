@@ -36,6 +36,32 @@ describe("wire router", () => {
       assert.equal(routeWire(w, [0, 0, 0], [6, 0, 0], "east", { via: "observers", avoid }).ok, false);
     }
   });
+  it("starts with dust lying on the observer that feeds it from below", () => {
+    // The observer watches a repeater under it; its back points up into the start cell
+    const w = world({ "0,-1,0": "observer[facing=down]", "0,-2,0": "repeater[facing=north]", "6,0,0": "dropper" });
+    const r = routeWire(w, [0, 0, 0], [6, 0, 0], undefined);
+    assert.ok(r.ok, !r.ok ? r.message : "");
+    assert.deepEqual(r.elements[0]!.pos, [0, 0, 0]);
+    assert.ok(!r.supports.some((p) => key(p) === "0,-1,0"), "the observer is the support; nothing is placed there");
+  });
+
+  it("fires a dropper through a block beside it, so the dropper next to it stays quiet", () => {
+    // Two droppers side by side, each with a hopper on top; the wire must fire the west one only
+    const blocks = { "6,0,0": "dropper[facing=down]", "6,1,0": "hopper[facing=down]", "6,0,1": "dropper[facing=down]", "6,1,1": "hopper[facing=down]" };
+    const w = world(blocks);
+    const r = routeWire(w, [0, 0, -3], [6, 0, 0], undefined);
+    assert.ok(r.ok, !r.ok ? r.message : "");
+    const placed = [
+      ...Object.entries(blocks).map(([k, v]) => ({ pos: k.split(",").map(Number) as unknown as Vec3, block: { id: `minecraft:${v.split("[")[0]}`, props: { facing: "down" } } })),
+      ...r.supports.map((pos) => ({ pos, block: { id: "minecraft:stone", props: {} } })),
+      ...r.elements.map((e) => ({ pos: e.pos, block: e.kind === "repeater" ? { id: "minecraft:repeater", props: { facing: e.towards } } : { id: "minecraft:redstone_wire", props: {} } })),
+    ];
+    const powered = poweredCells(placed);
+    assert.ok(!powered.has("6,0,1"), "the second dropper is not powered");
+    assert.ok(!powered.has("6,1,0") && !powered.has("6,1,1"), "no hopper is locked");
+    assert.ok(([[5, 0, 0], [6, 0, -1], [7, 0, 0]] as Vec3[]).some((p) => powered.has(key(p)) && r.supports.some((s) => key(s) === key(p))), "a support beside the dropper carries the power");
+  });
+
   it("runs dust and puts a repeater in before the signal dies", () => {
     const r = routeWire(world({ "20,0,0": "dropper" }), [0, 0, 0], [20, 0, 0], "east");
     assert.ok(r.ok, !r.ok ? r.message : "");
