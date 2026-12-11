@@ -8,6 +8,8 @@ import { kelpTwin } from "./kelp-twin.js";
 import { kelpTower, towerDelivery } from "./kelp-tower.js";
 import { kelpPacking, kelpPackingFullBox } from "./kelp-packing.js";
 import { compactMossFarm } from "./compact-moss.js";
+import carvingStation from "./pumpkin-carving-station.js";
+import { containerSignal } from "@redstack/stdlib";
 
 describe("example farms", () => {
   it("kelp tower: eight decks share the footprint, harvest switch, loader and output chest", () => {
@@ -85,5 +87,15 @@ describe("example farms", () => {
     assert.equal(hoppers.length, 4, "each supply chest sits right above a hopper next to its dispenser");
     // Both cores deliver to the one player: twice the single farm
     assert.ok(Math.abs(analyzeFlow(r).storedPerHour["minecraft:kelp"]! - 2 * 18_000 * 0.93) < 1e-6);
+  });
+  it("pumpkin carving station: passes the checks, and each barrel's comparator gives 6 (shearing)", () => {
+    const r = carvingStation.resolve();
+    assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
+    const barrels = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:barrel");
+    assert.equal(barrels.length, 2);
+    for (const b of barrels) {
+      const items = (b.block.items ?? []).reduce((n, x) => n + x.count, 0);
+      assert.equal(containerSignal([[items, 64]], 27), 6);
+    }
   });
 });

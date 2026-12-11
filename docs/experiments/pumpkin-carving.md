@@ -4,7 +4,7 @@
 
 **Why:** On DonutSMP a pumpkin costs 81.01 × 1.02 = 82.63 by own order, and more than 80 M were delivered into pumpkin orders. Carving one gives a carved pumpkin, which the shop buys for 144 in any amount, and 4 seeds at 24 each. That is 240 per pumpkin.
 
-**Setup:** Fabric 26.3 test server with a Carpet fake player that runs `use interval 4`, which repeats like a held right-click. Built with RCON commands; no module yet.
+**Setup:** Fabric 26.3 test server with a Carpet fake player that runs `use interval 4`, which repeats like a held right-click. Version 1 was built with RCON commands. Version 2 is the module `examples/src/pumpkin-carving-station.ts`, placed block by block from the resolved module.
 
 ## Facts checked in the 26.3 game code
 
@@ -12,7 +12,7 @@
 - Shearing is vibration frequency 6 and placing a block is 13 (`VibrationSystem`). A calibrated sculk sensor with input 6 hears the carving only.
 - The calibrated sensor's input is the side opposite its `facing`. A comparator's `facing` is the side its input comes from.
 
-## Layout (player at the origin, looking east)
+## Version 1 layout (player at the origin, looking east)
 
 | Part | Position | Job |
 |---|---|---|
@@ -50,9 +50,53 @@ Five minutes of steady running, measured every 60 s:
 - **In:** 47 stacks of pumpkins and 13 shears.
 - **Out:** 47 stacks of carved pumpkins and 188 stacks of seeds.
 
+## Version 2: two sensors take turns (module `pumpkin-carving-station`)
+
+**Why version 1 is slow:** A calibrated sculk sensor is active for 10 game ticks and then deaf for 10 more. With one sensor the next carving must wait for it, so a pumpkin takes 24 game ticks. Two clicks per pumpkin at one click every 4 game ticks would allow 8 game ticks.
+
+**Hard limit:** Each hopper moves 9,000 items/h. The seeds land in one cell, and two hoppers can empty it (the one below the carpet pushes, the one below that pulls). That allows 18,000 seeds/h, which is 4,500 pumpkins/h. So 16 game ticks per pumpkin is the useful target.
+
+**Design:**
+- **Piston:** The piston sits above P and P stands on a hopper, so the carved pumpkin drops straight into it.
+- **Two sensors:** A and B are calibrated sensors 1.4 blocks from P, both next to the piston and next to one waxed copper bulb.
+- **Taking turns:** The bulb toggles on each detection.
+  - A comparator reads the bulb and puts 15 behind B when it is lit. Frequency 15 never occurs here, so B is deaf.
+  - A torch puts 15 behind A when the bulb is unlit.
+  - So exactly one sensor listens, whatever state the bulb starts in.
+  - The first build had two bulbs in opposite states. A player who builds by hand gets both unlit, and then both sensors listen.
+- **Spacing:** The sensor that hears a carving holds the piston in P for its 10 active ticks. So two carvings are at least 12 game ticks apart, and each sensor gets every second one.
+- **Pumpkin feed:** An observer watches the repeater in A's line, which switches once per carving.
+- **Frequency source:** A barrel with 10 stacks gives comparator signal 6. A composter can do the same, but it fills by chance.
+
+**Results:**
+
+| Test | Result |
+|---|---|
+| RCON build, click every 4 game ticks, 5 × 2,400 game ticks | 755 carvings, 4,501/h, seeds 4 × carvings |
+| Clicks every 1, 2, 3, 5 and 7 game ticks (1,200 each) | 12.4, 14.5, 16.5, 19.1, 21.1 game ticks per pumpkin, never stuck |
+| Single bulb, started lit and unlit | 16.0 game ticks per pumpkin both times |
+| Module, 54,000 game ticks (45 minutes) | 3,376 carved (4,500/h), 13,504 seeds, 14 shear swaps, pumpkin chest empty at the end |
+
+Clicks every game tick stand for network jitter that bunches clicks. Even then nothing deadlocks, so version 2 needs no watchdog.
+
+**Value (prices of 2026-12-11):**
+- **Per pumpkin:** 156.5.
+- **Per hour:** 4,500 × 156.5 ≈ **704,000 $/h**.
+- **Upper bound for one player:** Even a perfect station is held to 8 game ticks by the clicks and to 4,500/h by the seed hoppers.
+
+**Wrong turns in version 2:**
+- **Repeater on a comparator:** A repeater placed on a comparator popped off, and the station stopped after two carvings. `redstack check` catches this for modules (`unsupported`). The first build was RCON commands.
+- **Double chests that did not join:** The towers' left and right halves were swapped. Each "double chest" was two single chests, and only one half filled. The new static check `chest-pair` reports this. No other module had it.
+- **Spare shears falling off the plate:** A dropper gives its item a sideways kick of up to 0.1 blocks per tick.
+  - Now and then the spare landed beside the plate, so the plate never fired the next one. After four swaps the player had no shears.
+  - Fix: the plate sits in a pit walled on three sides, and a cobweb under the dropper takes all speed from the item. The spare sinks straight onto the plate in about 17 s.
+  - An observer on the plate fires the dropper on every change, so one or two spares lie there.
+  - Forced breaks every 5 s can starve it: the player takes the sinking spare from the web before it reaches the plate. Real breaks are at least 2,856 game ticks apart.
+- **Ten extra pumpkins:** In 45 minutes the offhand ended with 10 more pumpkins than it started with. It refills itself to 64; a surplus lies at the player's feet and is picked up later. The cause is not known.
+
 ## Open
 
-- **Real client:** It must hold right-click with the window focused, and its clicks arrive with network jitter. If a carving reaches the server before the sensor is ready again (23 ticks after the last one), the sensor misses it and the station stops with a carved pumpkin at P. A watchdog would help: if P has not changed for about 60 ticks, fire the piston.
+- **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
 - **Server rules:** Whether DonutSMP allows AFK right-clicking.
-- **Storage:** Storage for 235 stacks per hour and selling them.
-- **Schematic:** A module in `examples/` and a schematic.
+- **Storage:** 350 stacks per hour leave the station. The towers hold about 50 minutes of seeds and 90 minutes of carved pumpkins. Selling that much is untested on DonutSMP.
+- **Pickup reach:** The player picks up items within 1 block of their body. The web drops the spare in the middle of the plate, at most 1.375 blocks from the player's cell edge. A player anywhere in their cell reaches up to 1.6, so this is computed, not tested with a real player.
