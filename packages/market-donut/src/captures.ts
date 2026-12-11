@@ -199,6 +199,8 @@ export interface OrderFlow {
   /** Hours between the first and last capture */
   readonly hours: number;
   readonly captures: number;
+  /** Two captures in a row were searches for the item, so new and vanished orders count. Otherwise only growth is seen: far too low */
+  readonly complete: boolean;
 }
 
 /** Captures of one item's orders more than this apart are separate snapshots */
@@ -261,10 +263,12 @@ export function orderFlows(prices: readonly CapturedPrice[], worth: (item: strin
     if (snaps.length < 2) continue;
     let low = 0;
     let gone = 0;
+    let anyComplete = false;
     for (let n = 1; n < snaps.length; n++) {
       const a = snaps[n - 1]!;
       const b = snaps[n]!;
       const complete = searched(a, item) && searched(b, item);
+      anyComplete ||= complete;
       for (const key of new Set([...a.orders.keys(), ...b.orders.keys()])) {
         const price = Number(key.split("|")[0]);
         const size = Number(key.split("|")[1]);
@@ -278,7 +282,7 @@ export function orderFlows(prices: readonly CapturedPrice[], worth: (item: strin
       }
     }
     const hours = (snaps[snaps.length - 1]!.time - snaps[0]!.time) / 3_600_000;
-    out.set(item, { low: low / hours, high: (low + gone) / hours, hours, captures: snaps.length });
+    out.set(item, { low: low / hours, high: (low + gone) / hours, hours, captures: snaps.length, complete: anyComplete });
   }
   return out;
 }
@@ -322,11 +326,12 @@ export function mergeCaptured(rows: readonly MarketRow[], prices: readonly Captu
   }
   // Measured flows (worths are set): where they are known, the depth is a quarter hour of flow, because orders
   // ahead of an own order that fill within minutes do not set what it pays
-  const flows = new Map([...orderFlows(prices, (i) => by.get(i)?.worth)].filter(([, f]) => f.hours >= MIN_FLOW_HOURS));
+  const flows = new Map([...orderFlows(prices, (i) => by.get(i)?.worth)].filter(([, f]) => f.hours >= MIN_FLOW_HOURS && f.complete));
   for (const [item, list] of orders) {
     const depth = Math.max(ORDER_DEPTH, (flows.get(item)?.low ?? 0) / 4);
-    // A page opened twice shows the same orders again: one per page slot, price and amount
-    const unique = [...new Map(list.map((o) => [`${o.at} ${o.price} ${o.open}`, o])).values()];
+    // A page opened twice shows the same orders again, and in the general list an order can move to the next page
+    // while the player turns pages: one per price, size and delivered amount (or per page slot without those)
+    const unique = [...new Map(list.map((o) => [o.size !== undefined ? `${o.price} ${o.size} ${o.delivered}` : `${o.at} ${o.price} ${o.open}`, o])).values()];
     const taking = unique.filter((o) => o.open === undefined || o.open > 0);
     if (!taking.length) continue;
     const worth = by.get(item)?.worth;

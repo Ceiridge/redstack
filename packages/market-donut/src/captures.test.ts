@@ -118,6 +118,9 @@ test("order flow: in the general order list a missing order may be on a page not
   const f = orderFlows(cane([mixed("2026-12-07T12:00:00Z", [order(0, "380", "1k/10k")]), mixed("2026-12-07T15:00:00Z", [order(0, "380", "4k/10k"), order(1, "390", "6k/9k")])])).get("minecraft:sugar_cane")!;
   assert.equal(f.low, 1000);
   assert.equal(f.high, 1000);
+  assert.equal(f.complete, false);
+  // Too low to stand for the flow: not written to the sheet
+  assert.equal(mergeCaptured([], cane([mixed("2026-12-07T12:00:00Z", [order(0, "380", "1k/10k")]), mixed("2026-12-07T15:00:00Z", [order(0, "380", "4k/10k")])])).rows[0]!.orderPerDay, undefined);
 });
 
 test("into the sheet: the measured flow per day, and a depth of a quarter hour of it", () => {
@@ -133,4 +136,12 @@ test("into the sheet: the measured flow per day, and a depth of a quarter hour o
   // Captures closer than two hours give no flow
   const close = cane([caneSearch("2026-12-07T12:00:00Z", [order(1, "378", "0/100k")]), caneSearch("2026-12-07T12:30:00Z", [order(1, "378", "40k/100k")])]);
   assert.equal(mergeCaptured([], close).rows[0]!.orderPerDay, undefined);
+});
+
+test("into the sheet: an order that moved to the next page while the pages were turned counts once", () => {
+  const prices = cane([
+    { time: "2026-12-11T16:22:44Z", title: "Orders (Page 7)", slots: 54, items: [order(44, "408", "5k/3.3m")] },
+    { time: "2026-12-11T16:22:45Z", title: "Orders (Page 8)", slots: 54, items: [order(0, "408", "5k/3.3m"), order(1, "407", "0/2k")] },
+  ]);
+  assert.equal(mergeCaptured([], prices).rows[0]!.orderOpen, 3_295_000 + 2_000);
 });
