@@ -1,0 +1,15 @@
+{
+	"schemaVersion": 1,
+	"id": "redstack_mechanics_dump",
+	"version": "0.1.0",
+	"name": "redstack mechanics dump",
+	"description": "Dev tool, not for a real server: on start it writes block, game event, item and timing facts from the game code to the file named by -Dredstack.mechanics.out, then stops the server.",
+	"license": "MIT",
+	"environment": "server",
+	"mixins": ["redstack-mechanics-dump.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "26.3",
+		"java": ">=25"
+	}
+}

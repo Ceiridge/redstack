@@ -124,6 +124,8 @@ importers:
         specifier: workspace:*
         version: link:../economy
 
+  packages/mechanics: {}
+
   packages/nucleation:
     dependencies:
       '@redstack/core':
@@ -159,6 +161,9 @@ importers:
       '@redstack/flow':
         specifier: workspace:*
         version: link:../flow
+      '@redstack/mechanics':
+        specifier: workspace:*
+        version: link:../mechanics
       '@redstack/nucleation':
         specifier: workspace:*
         version: link:../nucleation

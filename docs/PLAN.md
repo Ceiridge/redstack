@@ -172,6 +172,8 @@ Work, in this order:
 ### Phase 6 – Discovery
 - [ ] Parameter search over variants (flow model pre-filters, the test server scores)
 - [ ] Mechanism catalogue: ways the game produces items, with references to the (unobfuscated since 26.1) source code
+  - [x] Mechanics tables generated from the running game: per-block push reaction, conduction, vibration occlusion, physics; item stack sizes and durability; vibration frequencies; timing constants with their source in the game code (`@redstack/mechanics`, [MECHANICS.md](MECHANICS.md))
+  - [ ] Use them in the checks and components that still hard-code these facts
 - [ ] Experiment mode: small isolated tests of single mechanics (see `docs/experiments/`)
 - [ ] Exploit/dupe flagging, excluded by default
 

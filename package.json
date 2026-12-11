@@ -19,6 +19,7 @@
     "server": "node packages/backend-fabric/scripts/server.mjs",
     "figures": "tsc -b && node examples/dist/figures.js",
     "assets": "node packages/nucleation/scripts/assets.mjs",
+    "mechanics:dump": "tsc -b packages/mechanics && node scripts/mechanics-dump.mjs",
     "mctick:build": "cargo build --release --locked --manifest-path packages/backend-mctick/native/Cargo.toml"
   },
   "devDependencies": {

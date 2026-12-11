@@ -15,6 +15,7 @@
   "dependencies": {
     "@redstack/core": "workspace:*",
     "@redstack/flow": "workspace:*",
+    "@redstack/mechanics": "workspace:*",
     "@redstack/nucleation": "workspace:*"
   },
   "license": "MIT"

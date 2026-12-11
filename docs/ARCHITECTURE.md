@@ -9,7 +9,7 @@ apps/cli ─┬─> nucleation ──> core           (+ nucleation, third-party
           ├─> backend-fabric ──> testing, core, flow
           └─> planning ──> core, flow, economy
 
-stdlib ──> core                        (tests also use flow, nucleation)
+stdlib ──> core, mechanics             (tests also use flow, nucleation)
 examples ──> core, stdlib, testing, viz, nucleation
 
 testing ──> core, flow
@@ -20,6 +20,8 @@ market-static ──> economy
 market-donut ──> economy, market-static   (other SMPs: their own market-* module)
 planning ──> core, flow, economy          (assembly → process)
 recipes ──> economy                       (game jar → conversions; game mechanics)
+mechanics                                 (standalone: block, item, game event and timing tables
+                                           generated from the running game, one module per version)
 
 logic (planned) ──> core              (redstone logic, CPUs)
 ```
@@ -30,7 +32,7 @@ logic (planned) ──> core              (redstone logic, CPUs)
 2. **Third-party libraries only in adapters.** Nucleation appears only in `nucleation` (schematic I/O, block registry, meshes). If it goes away, only that adapter is replaced; the core sees it only through `SchematicWriter`, `SchematicReader` and `BlockRegistry`.
 3. **Server specifics only in market/backend modules.** Donut is one module among many.
 4. **Extension through interfaces:** `SchematicWriter`/`SchematicReader` (export), `BlockRegistry` (block facts), `TestBackend` (tests), `PriceSource`/`MarketProfile` (markets), `Optimizer` (economy).
-5. **Every number has an origin** (`game-mechanic`, `measured`, `estimate`), every component a maturity (`draft` → `unverified` → `game-tested` → `server-verified`).
+5. **Every number has an origin** (`game-mechanic`, `measured`, `estimate`), every component a maturity (`draft` → `unverified` → `game-tested` → `server-verified`). Game-mechanic facts (push reactions, conductors, vibration frequencies, timing) come from `@redstack/mechanics`, which is generated from the game code (`docs/MECHANICS.md`), not typed in.
 6. **Findings are machine-readable** (`Diagnostic` with code, location and parties; test events with locations), so an AI can repair precisely.
 
 ## Concepts

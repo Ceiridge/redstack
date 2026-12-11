@@ -42,5 +42,9 @@ Many libraries in this space are small and maintained by individuals. Therefore:
 - `gradle/verification-metadata.xml` pins the SHA-256 of every artifact the build uses (169, recorded on first build: trust on first use). A changed artifact fails the build.
 - Build: `cd mods/market-capture && ./gradlew build` with a JDK 25 (`JAVA_HOME`).
 
+## Mechanics dump mod (`mods/mechanics-dump`)
+- No Gradle, no Loom, no Fabric API and no downloads. `scripts/mechanics-dump.mjs` compiles the mod with the JDK's `javac` against the jars in the test server's `libraries/` and its game jar. The checksums of these jars are pinned in `server-manifest.json`, except Fabric Loader, Mixin and ASM, which the Fabric launcher fetches over HTTPS (see "Test server" above).
+- The mod runs only on a throwaway server in `out/mechanics-dump/run`. That server listens on 127.0.0.1 on a free port, with RCON, query and status off, and stops after the dump. It is a dev tool, not for a real server.
+
 ## Secrets
 - API keys and RCON passwords only in `.env` (in `.gitignore`). Template: `.env.example`.

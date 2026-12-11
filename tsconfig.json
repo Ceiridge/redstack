@@ -8,6 +8,9 @@
       "path": "./packages/nucleation"
     },
     {
+      "path": "./packages/mechanics"
+    },
+    {
       "path": "./packages/flow"
     },
     {
