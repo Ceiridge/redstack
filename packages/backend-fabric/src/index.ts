@@ -18,6 +18,7 @@
 import { type ResolvedAssembly, type Vec3, add, blockEntitySnbt, bounds, formatBlock, key, sub } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import {
+  type Action,
   type Capability,
   type RunResult,
   type Sample,
@@ -126,6 +127,7 @@ export class FabricCarpetBackend implements TestBackend {
     const out: string[] = [];
     if (this.#opts.noFakePlayer) {
       for (const act of s.actions) {
+        if (act.type === "hold-use") out.push('no fake player: "hold-use" needs one');
         if (act.type !== "use") continue;
         const id = s.assembly.blocks.get(key(act.at))?.block.id;
         if (id !== "minecraft:lever") out.push(`no fake player: "use" works on levers only, not on ${id ?? "air"} at (${act.at.join(",")})`);
@@ -414,6 +416,7 @@ export class FabricCarpetBackend implements TestBackend {
       else if (act.type === "wait") await server.sprint(act.ticks);
       else if (act.type === "set") await server.ok(`setblock ${w(act.at).join(" ")} ${act.block}`, /Changed the block/);
       else if (act.type === "use") await this.#use(server, a, act.at, act.from ?? standingCell(a, act.at), afk);
+      else if (act.type === "hold-use") await this.#holdUse(server, act, afk);
       else if (act.type === "drop") {
         const [x, y, z] = w(act.at);
         for (let left = act.count; left > 0; left -= 64) {
@@ -497,6 +500,9 @@ export class FabricCarpetBackend implements TestBackend {
       }
     }
 
+    // A held right-click would go on into the next run
+    if (s.actions.some((x) => x.type === "hold-use")) await server.command(`player ${bot} stop`);
+
     // 5. Events
     const events: TestEvent[] = [];
     const area = `x=${lo[0]},y=${lo[1]},z=${lo[2]},dx=${hi[0] - lo[0]},dy=${hi[1] - lo[1]},dz=${hi[2] - lo[2]}`;
@@ -579,6 +585,24 @@ export class FabricCarpetBackend implements TestBackend {
     }
     await server.sprint(1);
     this.#opts.log?.(`switched minecraft:lever at (${at.join(",")}) to ${on ? "off" : "on"} without a player`);
+  }
+
+  /** The fake player holds right-click from the AFK spot with the given hands, until the run ends. */
+  async #holdUse(server: Server, act: Extract<Action, { type: "hold-use" }>, afk: Vec3): Promise<void> {
+    const bot = this.#opts.botName;
+    const [tx, ty, tz] = this.#opts.origin.map((o, i) => o + act.lookAt[i]!) as [number, number, number];
+    await server.ok(`tp ${bot} ${afk[0] + 0.5} ${afk[1]} ${afk[2] + 0.5}`, /Teleported/);
+    // Survival: items and tool durability are used up as for a real player
+    await server.command(`gamemode survival ${bot}`);
+    const fill = act.fill ?? "minecraft:cobblestone";
+    await server.command(`item replace entity ${bot} hotbar.0 with ${act.mainHand}`);
+    for (let i = 1; i < 9; i++) await server.command(`item replace entity ${bot} hotbar.${i} with ${fill} 64`);
+    for (let i = 0; i < 27; i++) await server.command(`item replace entity ${bot} inventory.${i} with ${fill} 64`);
+    await server.command(act.offHand ? `item replace entity ${bot} weapon.offhand with ${act.offHand.item} ${act.offHand.count}` : `item replace entity ${bot} weapon.offhand with minecraft:air`);
+    await server.command(`player ${bot} hotbar 1`);
+    await server.command(`player ${bot} look at ${tx} ${ty} ${tz}`);
+    await server.command(`player ${bot} use interval ${act.intervalTicks ?? 4}`);
+    this.#opts.log?.(`holding right-click at (${act.lookAt.join(",")}) every ${act.intervalTicks ?? 4} game ticks`);
   }
 
   /** Right-click by the fake player, like a real player would flip a lever. */

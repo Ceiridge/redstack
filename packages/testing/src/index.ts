@@ -63,7 +63,22 @@ export type Action =
    */
   | { readonly type: "use"; readonly at: Vec3; readonly from?: Vec3 }
   /** Spawns loose items (entities) in the middle of a cell, in stacks of 64, at rest – a burst for collectors and streams */
-  | { readonly type: "drop"; readonly at: Vec3; readonly item: string; readonly count: number };
+  | { readonly type: "drop"; readonly at: Vec3; readonly item: string; readonly count: number }
+  /**
+   * The AFK player holds right-click from the AFK spot until the run ends, like an AFK player in survival:
+   * `mainHand` in the selected hotbar slot, `offHand` in the offhand, every other slot a full stack of `fill`
+   * (so the player picks up only what fits the hands). The player looks at `lookAt`, a point in assembly
+   * coordinates (e.g. [3, 0.5, 0.5] for the middle of the west face of cell (3, 0, 0)). One click every
+   * `intervalTicks` (default 4, a held button).
+   */
+  | {
+      readonly type: "hold-use";
+      readonly lookAt: Vec3;
+      readonly mainHand: string;
+      readonly offHand?: { readonly item: string; readonly count: number };
+      readonly fill?: string;
+      readonly intervalTicks?: number;
+    };
 
 /**
  * How the design is placed. "with-updates" places block by block with normal
