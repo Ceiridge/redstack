@@ -159,3 +159,6 @@ export const pushReaction = latest.pushReaction;
 export const isConductor = latest.isConductor;
 export const occludesVibrations = latest.occludesVibrations;
 export const dampensVibrations = latest.dampensVibrations;
+export const blockIds = latest.blockIds;
+export const itemIds = latest.itemIds;
+export const gameEventIds = latest.gameEventIds;

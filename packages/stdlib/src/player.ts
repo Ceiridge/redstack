@@ -10,6 +10,7 @@
  */
 
 import { B, M, component, material } from "@redstack/core";
+import { itemFacts } from "@redstack/mechanics";
 
 /** Game ticks between the clicks of a held right-click (vanilla client) */
 export const HELD_CLICK_TICKS = 4;
@@ -41,13 +42,13 @@ export const AfkClicker = component(
       product: "minecraft:carved_pumpkin",
       drop: "minecraft:pumpkin_seeds",
       dropsPerUse: 4,
-      /** Uses before the tool breaks (shears: durability 238) */
-      toolUses: 238,
       /** Game ticks per placed-and-used block, measured with the trigger that clears P */
       ticksPerUse: 16,
     },
   },
-  (c, { placed, tool, product, drop, dropsPerUse, toolUses, ticksPerUse }) => {
+  (c, { placed, tool, product, drop, dropsPerUse, ticksPerUse }) => {
+    // Uses before the tool breaks: its durability (shears 238)
+    const toolUses = itemFacts(tool).maxDamage;
     const reach = 3;
     const solid = c.material(M.solid);
     c.block(solid).at([0, -1, 0]);

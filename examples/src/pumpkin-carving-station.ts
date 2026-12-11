@@ -41,6 +41,7 @@
  */
 
 import { type Assembly, assembly } from "@redstack/core";
+import { itemFacts } from "@redstack/mechanics";
 import { AfkClicker, ChestTower, PulseFeeder, SculkPair, SettleChute } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
@@ -48,14 +49,12 @@ import { type Scenario, scenario } from "@redstack/testing";
 export const TICKS_PER_PUMPKIN = 16;
 export const PUMPKINS_PER_HOUR = 72_000 / TICKS_PER_PUMPKIN;
 /** Uses before shears break (durability 238) */
-const SHEARS_USES = 238;
-/** Vibration frequency of shearing (`VibrationSystem`); placing a block is 13 */
-const SHEAR = 6;
+const SHEARS_USES = itemFacts("shears").maxDamage;
 
 export const carvingStation = assembly("pumpkin-carving-station", (f) => {
-  const player = f.add(AfkClicker, { ticksPerUse: TICKS_PER_PUMPKIN, toolUses: SHEARS_USES }).at([0, 0, 0]);
+  const player = f.add(AfkClicker, { ticksPerUse: TICKS_PER_PUMPKIN }).at([0, 0, 0]);
   // The sensors hear the carving and fire the piston above P; each detection also drops the next pumpkin
-  const ears = f.add(SculkPair, { frequency: SHEAR }).attach("out", player.port("trigger"));
+  const ears = f.add(SculkPair, { hears: "shear" }).attach("out", player.port("trigger"));
   const pumpkins = f.add(PulseFeeder, { item: "minecraft:pumpkin" }).attach("out", player.port("offhand"));
   f.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
   f.add(SettleChute, { item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / SHEARS_USES }).attach("out", player.port("mainhand"));

@@ -62,6 +62,9 @@ importers:
       '@redstack/flow':
         specifier: workspace:*
         version: link:../packages/flow
+      '@redstack/mechanics':
+        specifier: workspace:*
+        version: link:../packages/mechanics
       '@redstack/nucleation':
         specifier: workspace:*
         version: link:../packages/nucleation

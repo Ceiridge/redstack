@@ -10,11 +10,12 @@
  */
 
 import { B, M, type Vec3, component } from "@redstack/core";
+import { gameEventIds, timing, vibrationFrequency } from "@redstack/mechanics";
 import { containerSignal } from "./shulker.js";
 
-/** Game ticks a calibrated sensor stays active, then deaf (measured, docs/experiments/pumpkin-carving.md) */
-export const CALIBRATED_SENSOR_ACTIVE_TICKS = 10;
-export const CALIBRATED_SENSOR_COOLDOWN_TICKS = 10;
+/** Game ticks a calibrated sensor stays active, then deaf (game code; measured in docs/experiments/pumpkin-carving.md) */
+export const CALIBRATED_SENSOR_ACTIVE_TICKS = timing.calibratedSculkSensor.activeTicks;
+export const CALIBRATED_SENSOR_COOLDOWN_TICKS = timing.calibratedSculkSensor.cooldownTicks;
 
 /**
  * Whole stacks (of a 64-stack item) in a container of `slots` slots whose comparator signal is `signal`, chosen
@@ -36,8 +37,9 @@ export function stacksForSignal(signal: number, slots: number): number {
 }
 
 /**
- * A calibrated sculk sensor that hears one frequency. The sensor is at the origin, facing south: its back is the
- * block X north of it. A barrel with whole stacks and a comparator put the frequency into X from the `source` side.
+ * A calibrated sculk sensor that hears one game event (`hears`, e.g. "shear") and every other event with the same
+ * vibration frequency (for shear: entity_interact). The sensor is at the origin, facing south: its back is the block
+ * X north of it. A barrel with whole stacks and a comparator put the frequency into X from the `source` side.
  *
  * Ports:
  * - `out` (signal): the block south of the sensor, which it powers when it hears the sound. It also powers east,
@@ -50,12 +52,11 @@ export const SculkListener = component(
     name: "SculkListener",
     description: "Calibrated sculk sensor tuned by a barrel to one vibration frequency. Out: south. Deafen: the block behind it.",
     status: "game-tested",
-    params: { frequency: 6, source: "west" as "west" | "east" },
+    params: { hears: "shear", source: "west" as "west" | "east" },
   },
-  (c, { frequency, source }) => {
-    if (!Number.isInteger(frequency) || frequency < 1 || frequency > 13) {
-      throw new Error("SculkListener: frequency 1–13 (14 and 15 are kept for deafening).");
-    }
+  (c, { hears, source }) => {
+    const frequency = vibrationFrequency(hears);
+    if (frequency > 13) throw new Error(`SculkListener: ${hears} has frequency ${frequency}; 14 and 15 are kept for deafening.`);
     const side = source === "west" ? -1 : 1;
     c.block(B.of("minecraft:calibrated_sculk_sensor", { facing: "south", power: 0, sculk_sensor_phase: "inactive", waterlogged: false })).at([0, 0, 0]);
     // X must conduct: the comparator powers it strongly, and the sensor reads that power
@@ -64,7 +65,8 @@ export const SculkListener = component(
     c.block(c.material(M.solid)).below(comparator);
     const stacks = stacksForSignal(frequency, 27);
     const barrel = c.block(B.of("minecraft:barrel", { facing: "up", open: false }).containing(["minecraft:cobblestone", stacks * 64])).at([2 * side, 0, -1]);
-    c.note(`Barrel: exactly ${stacks} full stacks of any item (comparator ${frequency}: the sensor hears only frequency ${frequency}).`, barrel);
+    const alike = gameEventIds().filter((e) => vibrationFrequency(e) === frequency).map((e) => e.replace("minecraft:", ""));
+    c.note(`Barrel: exactly ${stacks} full stacks of any item (comparator ${frequency}: the sensor hears only ${alike.join(", ")}).`, barrel);
     c.output("out", [0, 0, 1], { kind: "signal", optional: true, description: `${CALIBRATED_SENSOR_ACTIVE_TICKS}-tick pulse when the sensor hears frequency ${frequency}` });
     c.input("deafen", back, { kind: "signal", optional: true, description: "strong power 14–15 into the sensor's back: deaf to the machine" });
   },
@@ -83,15 +85,15 @@ export const SculkListener = component(
 export const SculkPair = component(
   {
     name: "SculkPair",
-    description: "Two calibrated sculk sensors taking turns: hears one frequency every 12 game ticks. Out: the cell between them.",
+    description: "Two calibrated sculk sensors taking turns: hears one sound every 12 game ticks. Out: the cell between them.",
     status: "game-tested",
-    params: { frequency: 6 },
+    params: { hears: "shear" },
   },
-  (c, { frequency }) => {
+  (c, { hears }) => {
     const solid = c.material(M.solid);
     const dust = (p: Vec3) => c.block(solid).below(c.block(B.of("minecraft:redstone_wire")).at(p));
-    c.add(SculkListener, { frequency, source: "west" }).at([0, 0, -1]);
-    c.add(SculkListener, { frequency, source: "east" }).at([1, 0, 0]).rotated(1);
+    c.add(SculkListener, { hears, source: "west" }).at([0, 0, -1]);
+    c.add(SculkListener, { hears, source: "east" }).at([1, 0, 0]).rotated(1);
     const bulb = c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([1, 0, -1]);
 
     // B is deaf while Q is lit: a comparator reads Q and a repeater puts 15 into B's back

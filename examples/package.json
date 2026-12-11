@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@redstack/core": "workspace:*",
+    "@redstack/mechanics": "workspace:*",
     "@redstack/stdlib": "workspace:*",
     "@redstack/testing": "workspace:*",
     "@redstack/flow": "workspace:*",
