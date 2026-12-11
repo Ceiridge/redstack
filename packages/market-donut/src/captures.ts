@@ -121,6 +121,9 @@ export interface CapturedPrice {
   readonly price: number;
   /** Orders: how many items the order still takes */
   readonly open?: number;
+  /** Orders: how many items it took so far, and its size ("895k/2.4m Delivered"): tell one order from another between captures */
+  readonly delivered?: number;
+  readonly size?: number;
   readonly time: string;
   /** Page title and slot: the same order seen on a page opened twice is one order */
   readonly at: string;
@@ -137,7 +140,7 @@ export interface CaptureReading {
   readonly skipped: ReadonlyMap<PageKind, number>;
 }
 
-function priceOf(kind: Exclude<PageKind, "other">, i: CapturedItem): { price: number; open?: number } | undefined {
+function priceOf(kind: Exclude<PageKind, "other">, i: CapturedItem): { price: number; open?: number; delivered?: number; size?: number } | undefined {
   const lines = i.tooltip.slice(1);
   if (kind === "orders") {
     const each = lines.map((l) => EACH_LINE.exec(l)).find(Boolean);
@@ -145,8 +148,9 @@ function priceOf(kind: Exclude<PageKind, "other">, i: CapturedItem): { price: nu
     if (!each) return undefined;
     const price = parseAmount(each[1]!, "order price")!;
     if (!done) return { price };
-    const open = parseAmount(done[2]!, "order size")! - parseAmount(done[1]!, "delivered")!;
-    return { price, open: Math.max(0, open) };
+    const size = parseAmount(done[2]!, "order size")!;
+    const delivered = parseAmount(done[1]!, "delivered")!;
+    return { price, open: Math.max(0, size - delivered), delivered, size };
   }
   const m = lines.map((l) => PRICE_LINE.exec(l)).find(Boolean);
   if (!m) return undefined;
@@ -180,19 +184,115 @@ export function readCaptures(pages: readonly CapturedPage[]): CaptureReading {
         continue;
       }
       const fromName = STAND_IN.test(i.tooltip[0] ?? "");
-      prices.push({ item, kind, price: found.price, ...(found.open !== undefined ? { open: found.open } : {}), time: p.time, at: `${p.title}#${i.slot}`, ...(fromName ? { fromName } : {}) });
+      prices.push({ item, kind, price: found.price, ...(found.open !== undefined ? { open: found.open } : {}), ...(found.delivered !== undefined ? { delivered: found.delivered, size: found.size! } : {}), time: p.time, at: `${p.title}#${i.slot}`, ...(fromName ? { fromName } : {}) });
     }
   }
   return { prices, unread, pages: kinds, skipped };
 }
 
+/** Items delivered into an item's buy orders per hour, measured between captures */
+export interface OrderFlow {
+  /** Delivered to orders seen in both captures, plus all an order new since the first capture took */
+  readonly low: number;
+  /** Plus what orders that vanished still took: filled (counts) or cancelled (does not); the capture cannot tell */
+  readonly high: number;
+  /** Hours between the first and last capture */
+  readonly hours: number;
+  readonly captures: number;
+}
+
+/** Captures of one item's orders more than this apart are separate snapshots */
+const SNAPSHOT_GAP_MS = 10 * 60_000;
+/** A flow over a shorter span is mostly rounding ("1.5m Delivered" hides 100k): not written to the sheet */
+export const MIN_FLOW_HOURS = 2;
+
+/**
+ * How fast sellers fill an item's buy orders, from two or more captures of its
+ * order list. An order is known by price and size ("$ 377 each", "…/1m");
+ * orders that look the same are paired by what they took, smallest first:
+ * - seen both times: what "Delivered" grew by;
+ * - new: all it took, but only when both captures were a search for this item
+ *   (most orders on their pages are for it) and the order is priced where the
+ *   first capture's pages reached. In the general order list an order missing
+ *   from one capture may just be on a page that was not opened;
+ * - gone: likewise, and what it still took counts only in `high`, because a
+ *   cancelled order looks the same as a filled one.
+ * Orders at or below the worth are left out: /sell pays the worth, so they
+ * fill only by accident.
+ */
+export function orderFlows(prices: readonly CapturedPrice[], worth: (item: string) => number | undefined = () => undefined): Map<string, OrderFlow> {
+  type Snapshot = { time: number; orders: Map<string, Map<string, number>>; lowest: number; pages: Set<string> };
+  const page = (p: CapturedPrice) => `${p.time} ${p.at.split("#")[0]}`;
+  // Order entries per page and item: was a page a search for the item?
+  const onPage = new Map<string, Map<string, number>>();
+  const byItem = new Map<string, CapturedPrice[]>();
+  for (const p of prices) {
+    if (p.kind !== "orders") continue;
+    const m = onPage.get(page(p)) ?? new Map<string, number>();
+    m.set(p.item, (m.get(p.item) ?? 0) + 1);
+    onPage.set(page(p), m);
+    if (p.delivered !== undefined) byItem.set(p.item, [...(byItem.get(p.item) ?? []), p]);
+  }
+  const searched = (s: Snapshot, item: string) => {
+    let mine = 0;
+    let all = 0;
+    for (const pg of s.pages) for (const [i, n] of onPage.get(pg) ?? []) (all += n), i === item && (mine += n);
+    return mine * 2 >= all;
+  };
+  const out = new Map<string, OrderFlow>();
+  for (const [item, list] of byItem) {
+    const w = worth(item) ?? Number.NEGATIVE_INFINITY;
+    list.sort((x, y) => Date.parse(x.time) - Date.parse(y.time));
+    const snaps: Snapshot[] = [];
+    let last = Number.NEGATIVE_INFINITY;
+    for (const p of list) {
+      const t = Date.parse(p.time);
+      if (t - last > SNAPSHOT_GAP_MS) snaps.push({ time: t, orders: new Map(), lowest: Number.POSITIVE_INFINITY, pages: new Set() });
+      last = t;
+      const s = snaps[snaps.length - 1]!;
+      s.lowest = Math.min(s.lowest, p.price);
+      s.pages.add(page(p));
+      if (p.price <= w) continue;
+      // The same slot of the same page seen again is the same order
+      const same = s.orders.get(`${p.price}|${p.size}`) ?? new Map<string, number>();
+      same.set(p.at, Math.max(same.get(p.at) ?? 0, p.delivered!));
+      s.orders.set(`${p.price}|${p.size}`, same);
+    }
+    if (snaps.length < 2) continue;
+    let low = 0;
+    let gone = 0;
+    for (let n = 1; n < snaps.length; n++) {
+      const a = snaps[n - 1]!;
+      const b = snaps[n]!;
+      const complete = searched(a, item) && searched(b, item);
+      for (const key of new Set([...a.orders.keys(), ...b.orders.keys()])) {
+        const price = Number(key.split("|")[0]);
+        const size = Number(key.split("|")[1]);
+        const before = [...(a.orders.get(key)?.values() ?? [])].sort((x, y) => x - y);
+        const after = [...(b.orders.get(key)?.values() ?? [])].sort((x, y) => x - y);
+        const paired = Math.min(before.length, after.length);
+        for (let i = 0; i < paired; i++) low += Math.max(0, after[i]! - before[i]!);
+        if (!complete) continue;
+        if (price >= a.lowest) for (const d of after.slice(paired)) low += d;
+        if (price >= b.lowest) for (const d of before.slice(paired)) gone += size - d;
+      }
+    }
+    const hours = (snaps[snaps.length - 1]!.time - snaps[0]!.time) / 3_600_000;
+    out.set(item, { low: low / hours, high: (low + gone) / hours, hours, captures: snaps.length });
+  }
+  return out;
+}
+
 /**
  * Captured prices into sheet rows, from the newest capture day of each kind:
  * - worth as listed,
- * - orders: the price at which the orders take ORDER_DEPTH items (or the
+ * - orders: the price at which the orders take ORDER_DEPTH items, or a quarter
+ *   hour of the measured flow when that is more (or the
  *   lowest when they take fewer), and how many items the orders above the
  *   worth take together (a lower bound when not every order page was opened),
- * - auction: the cheapest listing per item.
+ * - auction: the cheapest listing per item,
+ * - order_per_day: the measured flow into the orders (`orderFlows`, its lower
+ *   bound) when the captures show the order list at least MIN_FLOW_HOURS apart.
  * Other columns are kept.
  */
 export function mergeCaptured(rows: readonly MarketRow[], prices: readonly CapturedPrice[]): { rows: MarketRow[]; changed: string[] } {
@@ -220,7 +320,11 @@ export function mergeCaptured(rows: readonly MarketRow[], prices: readonly Captu
     if (p.kind === "orders") orders.set(p.item, [...(orders.get(p.item) ?? []), p]);
     if (p.kind === "auction" && (!auction.has(p.item) || p.price < auction.get(p.item)!.price)) auction.set(p.item, p);
   }
+  // Measured flows (worths are set): where they are known, the depth is a quarter hour of flow, because orders
+  // ahead of an own order that fill within minutes do not set what it pays
+  const flows = new Map([...orderFlows(prices, (i) => by.get(i)?.worth)].filter(([, f]) => f.hours >= MIN_FLOW_HOURS));
   for (const [item, list] of orders) {
+    const depth = Math.max(ORDER_DEPTH, (flows.get(item)?.low ?? 0) / 4);
     // A page opened twice shows the same orders again: one per page slot, price and amount
     const unique = [...new Map(list.map((o) => [`${o.at} ${o.price} ${o.open}`, o])).values()];
     const taking = unique.filter((o) => o.open === undefined || o.open > 0);
@@ -234,7 +338,7 @@ export function mergeCaptured(rows: readonly MarketRow[], prices: readonly Captu
     let depthPrice = taking[taking.length - 1]!.price;
     for (const o of taking) {
       cumulative += o.open ?? 0;
-      if (cumulative >= ORDER_DEPTH) {
+      if (cumulative >= depth) {
         depthPrice = o.price;
         break;
       }
@@ -243,5 +347,14 @@ export function mergeCaptured(rows: readonly MarketRow[], prices: readonly Captu
     set(item, "orderOpen", taking.filter((o) => worth === undefined || o.price > worth).reduce((t, o) => t + (o.open ?? 0), 0), d);
   }
   for (const [item, p] of auction) set(item, "ahPrice", Math.round(p.price * 100) / 100, p.time.slice(0, 10));
+  for (const [item, f] of flows) {
+    const r = by.get(item);
+    if (!r) continue;
+    const perDay = Math.round(f.low * 24);
+    if (r.orderPerDay !== perDay) changed.push(`${item.replace(/^minecraft:/, "")}: orderPerDay ${r.orderPerDay ?? "–"} → ${perDay}`);
+    r.orderPerDay = perDay;
+    const k = (n: number) => (n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(Math.round(n)));
+    r.note = `${(r.note ?? "").replace(/; flow .*$/, "")}; flow ${k(f.low)}–${k(f.high)}/h over ${Math.round(f.hours)} h`.replace(/^; /, "");
+  }
   return { rows: [...by.values()], changed };
 }

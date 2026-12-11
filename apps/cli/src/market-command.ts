@@ -4,7 +4,7 @@
  *
  *   redstack market sheet  [-o out/donut-market.csv]     price sheet to fill in (keeps what is already there)
  *   redstack market values --market out/donut-market.csv  farm products: sell directly or process first?
- *   redstack market crafts --market …                     buy, convert once, sell: the best margins
+ *   redstack market crafts --market …                     buy, convert once, sell: profit per hour where the flow is measured, then margin
  *   redstack market item <id> --market …                  one item: cost, value, chain, best uses
  *   redstack market import <capture.jsonl…> [--market …]  prices from the market-capture client mod into the sheet
  *
@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   type Conversion,
+  type ConversionMargin,
   type ItemMarket,
   type Route,
   type SellMode,
@@ -161,14 +162,26 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
   }
 
   if (sub === "crafts") {
-    const ms = conversionMargins(used, FUELS, market, mode).filter((m) => m.margin > 0).slice(0, o.limit);
+    // Measured flow first, by profit per hour; then the rest by margin per run
+    const perHour = (m: ConversionMargin) => (m.runsPerHour === undefined ? undefined : m.margin * m.runsPerHour);
+    const ms = conversionMargins(used, FUELS, market, mode)
+      .filter((m) => m.margin > 0)
+      .sort((a, b) => {
+        const pa = perHour(a);
+        const pb = perHour(b);
+        if (pa !== undefined && pb !== undefined) return pb - pa;
+        if (pa !== undefined || pb !== undefined) return pa !== undefined ? -1 : 1;
+        return b.margin - a.margin;
+      })
+      .slice(0, o.limit);
     if (o.json) {
-      console.log(JSON.stringify(ms.map((m) => ({ id: m.conversion.id, kind: m.conversion.kind, automatic: m.conversion.automatic, inputCost: m.inputCost, revenue: m.revenue, margin: m.margin, inputs: m.inputs })), null, 2));
+      console.log(JSON.stringify(ms.map((m) => ({ id: m.conversion.id, kind: m.conversion.kind, automatic: m.conversion.automatic, inputCost: m.inputCost, revenue: m.revenue, margin: m.margin, inputs: m.inputs, runsPerHour: m.runsPerHour, profitPerHour: perHour(m) })), null, 2));
       return;
     }
     console.log(header);
-    console.log("Buy every input with an own order at the top order price, convert once, sell the result.\n");
-    const out: string[][] = [["conversion", "inputs", "cost", "sells for", "margin", "return", "station"]];
+    console.log("Buy every input with an own order at the top order price (plus the maker's 2 % tax), convert once, sell the result.");
+    console.log("runs/h: what the measured order flow carries (the scarcest input or limited output), shared with every other trader; – = not measured: capture the item's orders twice, hours apart.\n");
+    const out: string[][] = [["conversion", "inputs", "cost", "sells for", "margin", "return", "runs/h", "profit/h", "station"]];
     for (const m of ms) {
       out.push([
         short(m.conversion.id),
@@ -177,6 +190,8 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
         money(m.revenue),
         money(m.margin),
         Number.isFinite(m.returnOnCost) ? `${(m.returnOnCost * 100).toFixed(0)} %` : "∞",
+        m.runsPerHour === undefined ? "–" : Number.isFinite(m.runsPerHour) ? money(m.runsPerHour) : "∞",
+        perHour(m) === undefined ? "–" : money(perHour(m)),
         `${m.conversion.kind}${m.conversion.automatic ? "" : " (needs a player)"}`,
       ]);
     }

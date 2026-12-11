@@ -178,6 +178,8 @@ export function marketFromRows(rows: readonly MarketRow[]): Map<string, ItemMark
     out.set(r.item, {
       ...(sell.length ? { sell } : {}),
       ...(buy !== undefined ? { buy, buyChannel: "own buy order" } : {}),
+      // What sellers deliver into the orders: what an own order at the top could take at most
+      ...(buy !== undefined && r.orderPerDay ? { buyPerHour: r.orderPerDay / 24 } : {}),
     });
   }
   return out;

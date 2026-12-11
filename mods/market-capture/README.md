@@ -19,7 +19,8 @@ The jar is `build/libs/redstack-market-capture-0.2.0.jar`. Copy it into the inst
 
 0. Switch it on: Mod Menu → redstack market capture → Configure → "Capture: ON". It is off by default and stays as you leave it (config/redstack-market-capture.properties). Switch it off again when you are done.
 1. Open `/worth`, `/orders` or `/ah` and turn the pages.
-2. Run `redstack market import <path to .minecraft>/redstack/captures/<date>.jsonl`.
+2. For the order flow (how many items sellers deliver per hour), search the same item's orders again 2 hours or more later and turn all its pages again.
+3. Run `redstack market import <path to .minecraft>/redstack/captures/<date>.jsonl`.
 
 The import lists:
 - the pages by title;

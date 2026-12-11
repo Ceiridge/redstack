@@ -33,6 +33,12 @@ Farms that turn space and time into items (moss, kelp, mobs) are not conversions
 | Auction house (`/ah`) | Single listings; someone has to buy. For selling a few items, not for buying in bulk. | Limited sell tier `auction` (0.98 × `ah_price`, per item) |
 
 - **Order depth:** `order_price` is the price at which the orders take at least 1,000 items, not the single highest order. Orders that take fewer than 1,000 items above the worth neither sell nor set a buy price. A single order for one stone pressure plate at 2,000 had made stone cost 2,000 and put a farm’s build cost at 13.8 M instead of 1.7 M.
+- **Order flow:** How many items sellers deliver into an item's orders per hour. `redstack market import` measures it when two captures of the item's orders lie at least 2 hours apart, and writes the lower bound into `order_per_day`. The note shows both bounds, for example "flow 65k–152k/h over 94 h":
+  - Lower bound: what orders seen in both captures took in between, plus all that new orders took.
+  - Upper bound: also what vanished orders still took. A filled order and a cancelled one look the same.
+  - New and vanished orders count only when both captures were a search for the item. In the general list, a missing order may be on a page that was not opened.
+  - With a measured flow, `order_price` is where the orders take a quarter hour of that flow. Small orders ahead of an own order fill within minutes, so a buyer of volume pays the price of the large orders behind them (sugar cane on 2026-12-11: 378, not the 409 of 700 items).
+  - `redstack market crafts` ranks trades by profit per hour, which is margin × the runs the flow carries. Every other buyer shares that flow, so it is an upper bound.
 - **Seller floor:** An order only fills if it pays at least what a seller gets elsewhere. Elsewhere means selling the item directly (orders included) or after steps with one input each: crafting a block back into its pieces, smelting, cutting ingots into nuggets. A raw copper block therefore costs at least 9 × the raw copper price, even when its top order is lower. Without this rule, buying blocks and taking them apart looked like a bargain: copper nuggets at 26 instead of 112.
 - **Buy price:** A buy order below the worth never fills, because `/sell` pays the worth. Without a captured order there is no buy price. Whether anyone sells the item in bulk is not known, and the worth list alone made items look cheap that nobody sells (waxed copper blocks for 15).
 

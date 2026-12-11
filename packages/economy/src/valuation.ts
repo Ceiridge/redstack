@@ -31,6 +31,8 @@ export interface ItemMarket {
   /** Cheapest price to buy one */
   readonly buy?: number;
   readonly buyChannel?: string;
+  /** How many items per hour sellers deliver at that price (measured); undefined = not known */
+  readonly buyPerHour?: number;
 }
 
 export interface ConversionInput {
@@ -333,6 +335,13 @@ export interface ConversionMargin {
   /** margin / inputCost */
   readonly returnOnCost: number;
   readonly inputs: readonly { readonly item: string; readonly count: number; readonly price: number }[];
+  /**
+   * Runs per hour the market carries: the scarcest of the inputs' measured
+   * supply and the limited outputs' demand, each divided by its count per run.
+   * Infinity: nothing limits it; undefined: an input's supply or an output's
+   * demand is not measured. Other buyers and sellers compete for that flow.
+   */
+  readonly runsPerHour?: number;
 }
 
 /**
@@ -382,8 +391,19 @@ export function conversionMargins(
       }
     }
     if (!sellable) continue;
+    let runsPerHour: number | undefined = Number.POSITIVE_INFINITY;
+    for (const i of inputs) {
+      const supply = market.get(i.item)?.buyPerHour;
+      runsPerHour = supply === undefined || runsPerHour === undefined ? undefined : Math.min(runsPerHour, supply / i.count);
+    }
+    for (const [item, n] of Object.entries(c.outputs)) {
+      const t = sellTier(market.get(item), mode);
+      if (t?.perHour === undefined || n <= 0) continue;
+      // A limited channel without a measured amount (perHour 0) says nothing about the flow
+      runsPerHour = t.perHour === 0 || runsPerHour === undefined ? undefined : Math.min(runsPerHour, t.perHour / n);
+    }
     const inputCost = inputs.reduce((t, i) => t + i.price * i.count, 0) + (c.smelts ? fuelPerSmelt! * c.smelts : 0);
-    out.push({ conversion: c, inputCost, revenue, margin: revenue - inputCost, returnOnCost: inputCost > 0 ? (revenue - inputCost) / inputCost : Number.POSITIVE_INFINITY, inputs });
+    out.push({ conversion: c, inputCost, revenue, margin: revenue - inputCost, returnOnCost: inputCost > 0 ? (revenue - inputCost) / inputCost : Number.POSITIVE_INFINITY, inputs, ...(runsPerHour !== undefined ? { runsPerHour } : {}) });
   }
   return out.sort((a, b) => b.margin - a.margin);
 }

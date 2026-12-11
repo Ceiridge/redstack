@@ -86,6 +86,20 @@ test("margins: buy everything, convert once, sell", () => {
   assert.equal(ms.length, 1);
   assert.equal(ms[0]!.conversion.id, "name_tag");
   assert.equal(ms[0]!.margin, 600 - 370 - 100);
+  // The shop takes any amount, but how much paper and nuggets sellers deliver is not measured
+  assert.equal(ms[0]!.runsPerHour, undefined);
+});
+
+test("margins: runs per hour from the scarcest measured input supply or limited output demand", () => {
+  const craft: Conversion = { id: "paper", kind: "crafting", inputs: [{ options: ["sugar_cane"], count: 3 }], outputs: { paper: 3 }, automatic: true };
+  const m = (paperPerHour: number) => new Map<string, ItemMarket>([
+    ["sugar_cane", { buy: 385, buyPerHour: 60_000 }],
+    ["paper", { sell: [{ price: 409, channel: "orders", perHour: paperPerHour }] }],
+  ]);
+  assert.equal(conversionMargins([craft], [], m(90_000), "top")[0]!.runsPerHour, 20_000);
+  assert.equal(conversionMargins([craft], [], m(30_000), "top")[0]!.runsPerHour, 10_000);
+  // A limited channel with no measured amount says nothing
+  assert.equal(conversionMargins([craft], [], m(0), "top")[0]!.runsPerHour, undefined);
 });
 
 test("an input gets only what it adds: honeycomb on a copper block that is worth as much without it", () => {

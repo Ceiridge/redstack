@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { amountsIn, capturedItemId, mergeCaptured, pageKind, parseCaptures, readCaptures } from "./captures.js";
+import { amountsIn, capturedItemId, mergeCaptured, orderFlows, pageKind, parseCaptures, readCaptures } from "./captures.js";
 
 // Tooltips as captured on DonutSMP, 2026-12-07 (shortened)
 const nav = { slot: 53, id: "minecraft:arrow", count: 1, tooltip: ["Next page", "Click to view next page"] };
@@ -93,4 +93,44 @@ test("into the sheet: best order still taking items, open amount above the worth
 test("prices read from a stand-in's name are marked", () => {
   const r = readCaptures(pages);
   assert.deepEqual(r.prices.filter((p) => p.fromName).map((p) => p.item), ["minecraft:straw_bed"]);
+});
+
+// One search for sugar cane, captured twice four hours apart (orders as DonutSMP shows them)
+const order = (slot: number, price: string, done: string) => ({ slot, id: "minecraft:sugar_cane", count: 1, tooltip: ["Sugar Cane", "", `$ ${price} each`, `${done} Delivered`] });
+const caneSearch = (time: string, items: ReturnType<typeof order>[]) => ({ time, title: "Orders (Page 1)", slots: 54, items });
+const cane = (pages: object[]) => readCaptures(parseCaptures(pages.map((p) => JSON.stringify(p)).join("\n"))).prices;
+
+test("order flow: growth of orders seen twice, new orders in full, vanished orders only in the upper bound", () => {
+  const prices = cane([
+    caneSearch("2026-12-07T12:00:00Z", [order(0, "380", "1k/10k"), order(1, "378", "0/5k"), order(2, "378", "2k/5k"), order(3, "370", "4k/6k"), order(4, "50", "0/1m")]),
+    caneSearch("2026-12-07T16:00:00Z", [order(0, "390", "3k/20k"), order(1, "380", "9k/10k"), order(2, "378", "1k/5k"), order(3, "378", "2.5k/5k"), order(4, "50", "900k/1m")]),
+  ]);
+  const f = orderFlows(prices, () => 60).get("minecraft:sugar_cane")!;
+  // 380: +8k; the two look-alike 378 orders paired smallest first: +1k, +0.5k; new 390: 3k. The order at 50 is below the worth.
+  assert.equal(f.low, 12_500 / 4);
+  // The 370 order is gone with 2k still open: filled or cancelled
+  assert.equal(f.high, 14_500 / 4);
+  assert.equal(f.hours, 4);
+});
+
+test("order flow: in the general order list a missing order may be on a page not opened, so only growth counts", () => {
+  const mixed = (time: string, items: ReturnType<typeof order>[]) => ({ time, title: "Orders (Page 3)", slots: 54, items: [...items, ...["a", "b", "c"].map((x, n) => ({ slot: 40 + n, id: `minecraft:stone_${x}`, count: 1, tooltip: ["Stone", "", "$ 5 each", "0/1k Delivered"] }))] });
+  const f = orderFlows(cane([mixed("2026-12-07T12:00:00Z", [order(0, "380", "1k/10k")]), mixed("2026-12-07T15:00:00Z", [order(0, "380", "4k/10k"), order(1, "390", "6k/9k")])])).get("minecraft:sugar_cane")!;
+  assert.equal(f.low, 1000);
+  assert.equal(f.high, 1000);
+});
+
+test("into the sheet: the measured flow per day, and a depth of a quarter hour of it", () => {
+  const prices = cane([
+    caneSearch("2026-12-07T12:00:00Z", [order(0, "409", "0/1k"), order(1, "378", "0/100k")]),
+    caneSearch("2026-12-07T14:00:00Z", [order(0, "409", "0/1k"), order(1, "378", "40k/100k")]),
+  ]);
+  const r = mergeCaptured([{ item: "minecraft:sugar_cane", worth: 60 }], prices).rows[0]!;
+  assert.equal(r.orderPerDay, 20_000 * 24);
+  // 1k at 409 fills in three minutes of a 20k/h flow: a buyer of volume pays 378
+  assert.equal(r.orderPrice, 378);
+  assert.match(r.note!, /flow 20k–20k\/h over 2 h/);
+  // Captures closer than two hours give no flow
+  const close = cane([caneSearch("2026-12-07T12:00:00Z", [order(1, "378", "0/100k")]), caneSearch("2026-12-07T12:30:00Z", [order(1, "378", "40k/100k")])]);
+  assert.equal(mergeCaptured([], close).rows[0]!.orderPerDay, undefined);
 });
