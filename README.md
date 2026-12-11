@@ -7,8 +7,8 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-5b8731)
 
 <p align="center">
-  <img src="docs/images/factory-3d.png" alt="Three terraced crafter rows on oxidized copper. Colored shulker boxes mark the four piston ingredients in front, planks in the middle and cobblestone at the back." width="720">
-  <br><sub>Pistons, chests and furnaces. Each row shares one clock and waits for all its ingredients. Two piston crafters delivered <b>3,986 pistons/h</b> in the component test. <a href="examples/src/factory.ts">Build this layout</a>.</sub>
+  <img src="docs/images/pumpkin-carving-3d.png" alt="A compact pumpkin carving station. A carved pumpkin sits behind a glass pane under a piston. Two calibrated sculk sensors and a copper bulb sit next to the piston, a barrel on the right, the pumpkin chest above the player's spot on the left and chest towers below." width="720">
+  <br><sub>An AFK player holds right-click; the redstone does the rest. Two sculk sensors take turns hearing the shears, so the station carves <b>4,500 pumpkins/h</b>, measured over 45 minutes on a Fabric server. <a href="examples/src/pumpkin-carving-station.ts">Build this station</a> · <a href="docs/experiments/pumpkin-carving.md">How it was tested</a>.</sub>
 </p>
 
 ```ts
@@ -41,6 +41,11 @@ PASS kelp-twin (fabric-carpet, 1 run(s))
 | **A library of measured parts** | Shulker loaders (18,000 items/h), a crafter for *any* recipe that can never craft the wrong thing, item filters, smelters, clocks with clean on/off switches, kelp and cactus modules. Every one passed an in-game test. [All components](docs/COMPONENTS.md) |
 | **Other people's farms, measured** | Import any `.litematic`/`.schem` (contents and crafter slots included), run it, find its limit. |
 | **Economy** | A farm as a process: in, out, build cost, break-even; an optimizer picks the most profitable farms per AFK spot. |
+
+<p align="center">
+  <img src="docs/images/factory-3d.png" alt="Three terraced crafter rows on oxidized copper. Colored shulker boxes mark the four piston ingredients in front, planks in the middle and cobblestone at the back." width="560">
+  <br><sub>Pistons, chests and furnaces. Each row shares one clock and waits for all its ingredients. Two piston crafters delivered <b>3,986 pistons/h</b> in the component test. <a href="examples/src/factory.ts">Build this layout</a>.</sub>
+</p>
 
 ## What it has found so far
 

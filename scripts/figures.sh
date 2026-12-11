@@ -15,4 +15,7 @@ chrome=$(command -v google-chrome || command -v chromium || command -v chromium-
 "$chrome" --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader --hide-scrollbars \
   --window-size=1050,760 --virtual-time-budget=15000 \
   --screenshot="$PWD/docs/images/factory-3d.png" "file://$PWD/out/factory-3d.html?camera=-24,29#figure"
-echo docs/images/factory-3d.png docs/images/cactus-farm-3d.png docs/images/kelp-farm-3d.png docs/images/kelp-twin-3d.png
+"$chrome" --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader --hide-scrollbars \
+  --window-size=1050,760 --virtual-time-budget=15000 \
+  --screenshot="$PWD/docs/images/pumpkin-carving-3d.png" "file://$PWD/out/pumpkin-carving-3d.html?camera=-22,32#figure"
+echo docs/images/pumpkin-carving-3d.png docs/images/factory-3d.png docs/images/cactus-farm-3d.png docs/images/kelp-farm-3d.png docs/images/kelp-twin-3d.png
