@@ -29,14 +29,14 @@ Farms that turn space and time into items (moss, kelp, mobs) are not conversions
 | Channel | How it sells | In the model |
 |---|---|---|
 | Server shop (`/sell`, sell axe) | A fixed worth per item, any amount. `/sell` first fills buy orders above the worth. | Unlimited sell tier `shop` |
-| Orders (`/orders`) | Other players' buy orders, limited by their size. Buying: an own order at the top order's price. | Limited sell tier `orders`, only if above the worth. **Buy price** = max(top order, worth). |
-| Auction house (`/ah`) | Single listings; someone has to buy. For selling a few items, not for buying in bulk. | Limited sell tier `auction` (`ah_price`, per item) |
+| Orders (`/orders`) | Other players' buy orders, limited by their size. Buying: an own order at the top order's price. | Limited sell tier `orders`, only if above the worth. **Buy price** = 1.02 × max(top order, worth). |
+| Auction house (`/ah`) | Single listings; someone has to buy. For selling a few items, not for buying in bulk. | Limited sell tier `auction` (0.98 × `ah_price`, per item) |
 
 - **Order depth:** `order_price` is the price at which the orders take at least 1,000 items, not the single highest order. Orders that take fewer than 1,000 items above the worth neither sell nor set a buy price. A single order for one stone pressure plate at 2,000 had made stone cost 2,000 and put a farm’s build cost at 13.8 M instead of 1.7 M.
 - **Seller floor:** An order only fills if it pays at least what a seller gets elsewhere. Elsewhere means selling the item directly (orders included) or after steps with one input each: crafting a block back into its pieces, smelting, cutting ingots into nuggets. A raw copper block therefore costs at least 9 × the raw copper price, even when its top order is lower. Without this rule, buying blocks and taking them apart looked like a bargain: copper nuggets at 26 instead of 112.
 - **Buy price:** A buy order below the worth never fills, because `/sell` pays the worth. Without a captured order there is no buy price. Whether anyone sells the item in bulk is not known, and the worth list alone made items look cheap that nobody sells (waxed copper blocks for 15).
 
-- **Tax:** The 2 % tax is already in the price shown. Nothing is deducted again.
+- **Tax:** 2 %, burnt, and only the maker pays it (user, 2026-12-11). Whoever places a buy order pays the price plus 2 %. Whoever lists on the AH receives the price less 2 %. Whoever delivers to an order, sells to the shop or buys a listing pays or receives the price shown. So a farm that delivers to orders pays no tax, and buying inputs by an own order costs 1.02 × the order price.
 - **Slots:** 18 order slots and 18 auction slots per player limit how much goes through `/orders` and `/ah`. The server shop has no limit, so a farm's bulk sells there.
 - **Price data:** There is no public list of worths and no API any more. The tracker sites show only `/orders` and `/ah` prices. The server shows worths (`/worth`), orders and auction listings as container screens. The client mod [`mods/market-capture`](../mods/market-capture/README.md) writes those pages down, and `redstack market import` reads them into the sheet.
 

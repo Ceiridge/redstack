@@ -23,7 +23,7 @@ test("the sheet: header names, short ids, comments, semicolons", () => {
   assert.deepEqual(parseMarketSheet(formatMarketSheet(rows)), rows);
 });
 
-test("selling: worth for any amount, orders and auction for a few; buying: an own order at max(top order, worth)", () => {
+test("selling: worth for any amount, orders and auction for a few; buying: an own order at max(top order, worth); the maker pays 2 %", () => {
   const m = marketFromRows([
     { item: "minecraft:cactus", worth: 2.5, orderPrice: 5, orderPerDay: 24000, ahPrice: 7 },
     { item: "minecraft:stone", worth: 1, orderPrice: 0.5, orderPerDay: 1e6 },
@@ -33,12 +33,12 @@ test("selling: worth for any amount, orders and auction for a few; buying: an ow
   assert.deepEqual(m.get("minecraft:cactus")!.sell, [
     { price: 2.5, channel: "shop" },
     { price: 5, channel: "orders", perHour: 1000 },
-    { price: 7, channel: "auction", perHour: 0 },
+    { price: 7 * 0.98, channel: "auction", perHour: 0 },
   ]);
-  assert.equal(m.get("minecraft:cactus")!.buy, 5);
+  assert.equal(m.get("minecraft:cactus")!.buy, 5 * 1.02);
   // /sell fills orders only above the worth: a lower order neither sells nor buys
   assert.deepEqual(m.get("minecraft:stone")!.sell, [{ price: 1, channel: "shop" }]);
-  assert.equal(m.get("minecraft:stone")!.buy, 1);
+  assert.equal(m.get("minecraft:stone")!.buy, 1 * 1.02);
   // No order captured: nobody is known to sell it in bulk
   assert.equal(m.get("minecraft:dirt")!.buy, undefined);
   // The auction is not a place to buy in bulk

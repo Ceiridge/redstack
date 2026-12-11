@@ -9,8 +9,10 @@
  *   orders' size.
  * - Auction house (/ah): single listings of a stack or a filled shulker box.
  *   Someone has to buy them.
- * 18 order slots and 18 auction slots per player. A 2 % tax is burnt, but the
- * price shown is what the buyer pays and the seller receives: nothing to deduct.
+ * 18 order slots and 18 auction slots per player. A 2 % tax is burnt, and only
+ * the maker pays it (user, 2026-12-11): whoever places a buy order pays the
+ * price plus 2 %, whoever lists on the AH receives the price less 2 %. Whoever
+ * delivers to an order or buys a listing pays or receives the price shown.
  *
  * Price data: there is no public list of worths, and the official API is no
  * longer offered (user, 2026-12-07). The server shows worths (/worth), orders
@@ -24,14 +26,17 @@ import type { ItemMarket, MarketProfile, SellTier } from "@redstack/economy";
 import { StaticPriceSource } from "@redstack/market-static";
 import { ORDER_DEPTH } from "./captures.js";
 
+/** Tax the maker of an order or AH listing pays on its value; whoever fills it pays nothing (user, 2026-12-11) */
+export const MAKER_TAX = 0.02;
+
 export const donutProfile: MarketProfile = {
   id: "donutsmp",
   name: "DonutSMP",
   currency: "$",
   channels: [
     { id: "shop", name: "Server shop (/sell): fixed worth, any amount", feeRate: 0 },
-    { id: "orders", name: "Buy orders (/orders): limited by the orders' size", feeRate: 0, notes: "2 % tax is in the shown price" },
-    { id: "auction", name: "Auction house (/ah): someone has to buy", feeRate: 0, notes: "2 % tax is in the shown price; 18 listings per player" },
+    { id: "orders", name: "Buy orders (/orders): limited by the orders' size", feeRate: 0, notes: "the order's maker pays 2 % on top; the deliverer receives the price shown" },
+    { id: "auction", name: "Auction house (/ah): someone has to buy", feeRate: MAKER_TAX, notes: "the listing's maker (seller) pays 2 %; 18 listings per player" },
   ],
   notes: [
     "No API (no longer offered, 2026-12-07): prices come from captured /worth, /orders and /ah screens",
@@ -148,9 +153,11 @@ export function formatMarketSheet(rows: readonly (MarketRow & { name?: string; w
 /**
  * Sheet rows → markets for the valuation (user, 2026-12-07):
  * - Selling: the worth (server shop, any amount); other players' top order if
- *   it pays more (limited to its daily amount); the cheapest auction listing
- *   (a few items: 18 listings per player).
- * - Buying: an own buy order at the top order's price: others' orders show
+ *   it pays more (limited to its daily amount; no tax for the deliverer); the
+ *   cheapest auction listing less the maker's 2 % (a few items: 18 listings
+ *   per player).
+ * - Buying: an own buy order at the top order's price, plus the maker's 2 %
+ *   tax: others' orders show
  *   that sellers fill orders at that price. Never below the worth: /sell pays
  *   the worth, so nobody fills a lower order. Without a captured order there is
  *   no buy price: whether anyone sells the item in bulk is not known (an order
@@ -166,8 +173,8 @@ export function marketFromRows(rows: readonly MarketRow[]): Map<string, ItemMark
     if (deep && r.orderPrice !== undefined && (r.worth === undefined || r.orderPrice > r.worth)) {
       sell.push({ price: r.orderPrice, channel: "orders", perHour: (r.orderPerDay ?? 0) / 24 });
     }
-    if (r.ahPrice !== undefined) sell.push({ price: r.ahPrice, channel: "auction", perHour: 0 });
-    const buy = deep && r.orderPrice !== undefined ? Math.max(r.orderPrice, r.worth ?? 0) : undefined;
+    if (r.ahPrice !== undefined) sell.push({ price: r.ahPrice * (1 - MAKER_TAX), channel: "auction", perHour: 0 });
+    const buy = deep && r.orderPrice !== undefined ? Math.max(r.orderPrice, r.worth ?? 0) * (1 + MAKER_TAX) : undefined;
     out.set(r.item, {
       ...(sell.length ? { sell } : {}),
       ...(buy !== undefined ? { buy, buyChannel: "own buy order" } : {}),
