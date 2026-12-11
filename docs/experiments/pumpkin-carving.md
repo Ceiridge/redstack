@@ -98,5 +98,6 @@ Clicks every game tick stand for network jitter that bunches clicks. Even then n
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
 - **Server rules:** Whether DonutSMP allows AFK right-clicking.
+- **Sneaking:** The player must not sneak. A sneaking player who holds an item skips the block's own use, and carving is the pumpkin's use. Tested on 2026-12-12: 0 carvings in 1,200 game ticks while sneaking, 73 after standing up. Without sneaking, other players see the name tag through walls within 64 blocks. Building at the bottom of the world keeps it out of their range.
 - **Storage:** 350 stacks per hour leave the station. The towers hold about 50 minutes of seeds and 90 minutes of carved pumpkins. Selling that much is untested on DonutSMP.
 - **Pickup reach:** The player picks up items within 1 block of their body. The web drops the spare in the middle of the plate, at most 1.375 blocks from the player's cell edge. A player anywhere in their cell reaches up to 1.6, so this is computed, not tested with a real player.
