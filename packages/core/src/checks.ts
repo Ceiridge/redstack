@@ -5,7 +5,7 @@
 import type { ResolvedAssembly } from "./assembly.js";
 import { REDSTONE_RELEVANT } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { DIR_VECTORS, type Dir, type Vec3, add, key, rotateVec, sub } from "./geometry.js";
+import { DIR_VECTORS, type Dir, type Rotation, type Vec3, add, key, rotateVec, sub } from "./geometry.js";
 import { type BlockRegistry, accepts } from "./registry.js";
 import { dustPoints, isContainer } from "./routing.js";
 
@@ -31,6 +31,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkCrosstalk(a),
     ...checkSupport(a),
     ...checkChestPairs(a),
+    ...checkVibrations(a, options.registry),
     ...checkWaterTightness(a),
     ...checkBuffers(a),
     ...checkBuildByHand(a),
@@ -580,6 +581,53 @@ export function checkBuildByHand(a: ResolvedAssembly): Diagnostic[] {
       at: b.pos,
       instances: [b.instanceId],
     });
+  }
+  return out;
+}
+
+/**
+ * Every calibrated sculk sensor should hear exactly one source of its frequency. None: it never fires. More than
+ * one: it fires for a neighbour too, e.g. two carving stations closer than 16 blocks, and then a station takes turns
+ * at the wrong time. A sound reaches a sensor within its radius (between cell centres) unless a block on the straight
+ * line between them occludes vibrations (wool; needs the registry for the tag).
+ */
+export function checkVibrations(a: ResolvedAssembly, registry?: BlockRegistry): Diagnostic[] {
+  const abs = (i: { origin: Vec3; rotation: Rotation }, at: Vec3) => add(i.origin, rotateVec(at, i.rotation));
+  const sounds = [...a.instances.values()].flatMap((i) => (i.template.sounds ?? []).map((s) => ({ ...s, at: abs(i, s.at), instanceId: i.id })));
+  const occluding = (p: Vec3) => {
+    const id = a.blocks.get(key(p))?.block.id;
+    return !!id && !!registry?.info(id)?.tags.includes("minecraft:occludes_vibration_signals");
+  };
+  /** Cells the line between two cell centres passes through, the ends excluded, sampled every 1/16 block */
+  const blocked = (from: Vec3, to: Vec3) => {
+    const steps = Math.ceil(16 * Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]));
+    for (let n = 1; n < steps; n++) {
+      const cell = [0, 1, 2].map((k) => Math.floor(from[k]! + 0.5 + ((to[k]! - from[k]!) * n) / steps)) as unknown as Vec3;
+      if (key(cell) !== key(from) && key(cell) !== key(to) && occluding(cell)) return true;
+    }
+    return false;
+  };
+  const out: Diagnostic[] = [];
+  for (const i of a.instances.values()) {
+    for (const l of i.template.listeners ?? []) {
+      const at = abs(i, l.at);
+      const heard = sounds.filter(
+        (s) => s.frequency === l.frequency && Math.hypot(s.at[0] - at[0], s.at[1] - at[1], s.at[2] - at[2]) <= l.radius && !blocked(s.at, at),
+      );
+      // One place may make several events of the same frequency; count places
+      const places = new Map<string, string>();
+      for (const s of heard) places.set(key(s.at), `${places.has(key(s.at)) ? `${places.get(key(s.at))}/` : ""}${s.event} at (${s.at.join(",")}) from ${s.instanceId}`);
+      const where = [...places.values()];
+      if (where.length === 1) continue;
+      out.push({
+        severity: "warning",
+        code: "sculk-crosstalk",
+        at,
+        message: where.length === 0
+          ? `${i.id}: no declared sound of frequency ${l.frequency} reaches it within ${l.radius} blocks; the sensor never fires.`
+          : `${i.id} hears frequency ${l.frequency} from ${where.length} places: ${where.join("; ")}. Keep the sources more than ${l.radius} blocks apart, or put wool on the line between them.`,
+      });
+    }
   }
   return out;
 }

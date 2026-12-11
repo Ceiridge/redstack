@@ -123,6 +123,20 @@ export type RateDecl =
       readonly maxCraftsPerHour: number;
     });
 
+/** A game event a component makes at a cell, with the vibration frequency sculk sensors hear it as. */
+export interface SoundDecl {
+  readonly event: string;
+  readonly frequency: number;
+  readonly at: Vec3;
+}
+
+/** A sculk sensor at a cell that reacts to one frequency within `radius` blocks. */
+export interface ListenerDecl {
+  readonly frequency: number;
+  readonly radius: number;
+  readonly at: Vec3;
+}
+
 /** Maturity of a component. Only "game-tested" and above count as working. */
 export type ComponentStatus =
   | "draft" // sketched only
@@ -175,6 +189,10 @@ export interface ComponentTemplate {
   readonly materials: readonly MaterialUse[];
   readonly notes: readonly string[];
   readonly locatedNotes?: ReadonlyArray<{ readonly text: string; readonly at: Vec3 }>;
+  /** Game events the component makes, with their vibration frequency, e.g. shearing where a player carves */
+  readonly sounds?: readonly SoundDecl[];
+  /** Calibrated sculk sensors: where they listen, for which frequency, how far */
+  readonly listeners?: readonly ListenerDecl[];
   /** What the build delivers and what an operator puts in, per hour (see `delivers`, `needs`) */
   readonly datasheet?: readonly DatasheetEntry[];
   /** Static-check findings judged acceptable here, with the reason (see `accept`) */
@@ -271,6 +289,8 @@ export function mirrorTemplate(t: ComponentTemplate): ComponentTemplate {
     children: t.children.map((c) => ({ ...c, origin: mx(c.origin), rotation: normalizeRotation(-c.rotation), template: mirrorTemplate(c.template) })),
     notes: [...t.notes, "mirrored (east ↔ west)"],
     ...(t.locatedNotes ? { locatedNotes: t.locatedNotes.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
+    ...(t.sounds ? { sounds: t.sounds.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
+    ...(t.listeners ? { listeners: t.listeners.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.accepted ? { accepted: t.accepted.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     diagnostics: t.diagnostics.map((d) => (d.at ? { ...d, at: mx(d.at) } : d)),
   };
@@ -609,6 +629,8 @@ export class ComponentBuilder {
   readonly #rates: RateDecl[] = [];
   readonly #notes: string[] = [];
   readonly #locatedNotes: Array<{ text: string; at: Vec3 }> = [];
+  readonly #sounds: SoundDecl[] = [];
+  readonly #listeners: ListenerDecl[] = [];
   readonly #accepted: Array<{ code: string; at: Vec3; reason: string }> = [];
   readonly #datasheet: DatasheetEntry[] = [];
   readonly #materials: MaterialUse[] = [];
@@ -888,6 +910,19 @@ export class ComponentBuilder {
   }
 
   /** An optional block or local cell locates the instruction in the compiled viewer. */
+  /**
+   * Declares a game event this component makes at a cell (e.g. "shear", frequency 6, where a player carves), so the
+   * checks can tell which sculk sensors hear it. Take the frequency from @redstack/mechanics.
+   */
+  sound(event: string, frequency: number, at: CellArg): void {
+    this.#sounds.push({ event, frequency, at: toCells(at)[0]! });
+  }
+
+  /** Declares a calibrated sculk sensor that reacts to `frequency` within `radius` blocks of the cell. */
+  listens(at: CellArg, opts: { readonly frequency: number; readonly radius: number }): void {
+    this.#listeners.push({ ...opts, at: toCells(at)[0]! });
+  }
+
   note(text: string, at?: CellArg): void {
     if (at) this.#locatedNotes.push({ text, at: toCells(at)[0]! });
     else this.#notes.push(text);
@@ -995,6 +1030,8 @@ export class ComponentBuilder {
       materials: [...this.#materials],
       notes: [...this.#notes],
       locatedNotes: [...this.#locatedNotes],
+      ...(this.#sounds.length ? { sounds: [...this.#sounds] } : {}),
+      ...(this.#listeners.length ? { listeners: [...this.#listeners] } : {}),
       accepted: [...this.#accepted],
       datasheet: [...this.#datasheet],
       diagnostics,

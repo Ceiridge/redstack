@@ -10,7 +10,7 @@
  */
 
 import { B, M, component, material } from "@redstack/core";
-import { itemFacts } from "@redstack/mechanics";
+import { itemFacts, vibrationFrequency } from "@redstack/mechanics";
 
 /** Game ticks between the clicks of a held right-click (vanilla client) */
 export const HELD_CLICK_TICKS = 4;
@@ -41,12 +41,14 @@ export const AfkClicker = component(
       tool: "minecraft:shears",
       product: "minecraft:carved_pumpkin",
       drop: "minecraft:pumpkin_seeds",
+      /** Game event of using the tool on the placed block (shears on a pumpkin: shear) */
+      useSound: "shear",
       dropsPerUse: 4,
       /** Game ticks per placed-and-used block, measured with the trigger that clears P */
       ticksPerUse: 16,
     },
   },
-  (c, { placed, tool, product, drop, dropsPerUse, ticksPerUse }) => {
+  (c, { placed, tool, product, drop, useSound, dropsPerUse, ticksPerUse }) => {
     // Uses before the tool breaks: its durability (shears 238)
     const toolUses = itemFacts(tool).maxDamage;
     const reach = 3;
@@ -67,6 +69,10 @@ export const AfkClicker = component(
     const under = c.block(B.hopper().outputTo("west")).below(guard);
     const west = c.block(B.hopper().outputTo("down")).nextTo(under, "west");
     const below = c.block(B.hopper().outputTo("down")).below(under);
+
+    // What sculk sensors nearby hear: placing the block and using the tool on it
+    c.sound("block_place", vibrationFrequency("block_place"), [reach, 0, 0]);
+    c.sound(useSound, vibrationFrequency(useSound), [reach, 0, 0]);
 
     c.input("trigger", piston, { kind: "signal", description: "power clears P" });
     c.input("offhand", [0, 1, 0], { item: placed, description: `${placed} dropped onto the player goes into the offhand` });

@@ -7,6 +7,7 @@ import {
   M,
   VANILLA_26_3,
   assembly,
+  checkVibrations,
   component,
   formatBlock,
   hopperItemsPerHour,
@@ -126,6 +127,25 @@ describe("components", () => {
     });
     const d = runChecks(assembly("f", (c) => void c.add(Floating).at([0, 0, 0])).resolve()).filter((x) => x.code === "unsupported");
     assert.deepEqual(d.map((x) => x.at), [[2, 1, 0]]);
+  });
+
+  it("reports sculk sensors that hear a second source, unless wool blocks the line", () => {
+    const Station = component({ name: "Station" }, (c) => {
+      c.block(B.stone()).at([0, -1, 0]);
+      c.sound("shear", 6, [0, 0, 0]);
+      c.listens(c.block(B.of("minecraft:calibrated_sculk_sensor")).at([0, 1, 1]), { frequency: 6, radius: 16 });
+    });
+    const wool = { id: "test", info: (id: string) => (id === "minecraft:white_wool" ? { tags: ["minecraft:occludes_vibration_signals"] } : { tags: [] }), withTag: () => [] } as unknown as BlockRegistry;
+    const pair = (dz: number, wall: boolean) =>
+      assembly("pair", (f) => {
+        f.add(Station).at([0, 0, 0]);
+        f.add(Station).at([0, 0, dz]);
+        if (wall) for (let y = -1; y <= 3; y++) for (let x = -2; x <= 2; x++) f.block(B.of("minecraft:white_wool")).at([x, y, Math.floor(dz / 2) + 1]);
+      }).resolve();
+    const crosstalk = (dz: number, wall: boolean) => checkVibrations(pair(dz, wall), wool).filter((d) => d.code === "sculk-crosstalk");
+    assert.equal(crosstalk(6, false).length, 2, "each sensor hears both stations");
+    assert.equal(crosstalk(6, true).length, 0, "a wool wall between them blocks the other station");
+    assert.equal(crosstalk(20, false).length, 0, "more than 16 blocks apart");
   });
 
   it("reports double chest halves that do not join", () => {

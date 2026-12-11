@@ -58,7 +58,8 @@ export const SculkListener = component(
     const frequency = vibrationFrequency(hears);
     if (frequency > 13) throw new Error(`SculkListener: ${hears} has frequency ${frequency}; 14 and 15 are kept for deafening.`);
     const side = source === "west" ? -1 : 1;
-    c.block(B.of("minecraft:calibrated_sculk_sensor", { facing: "south", power: 0, sculk_sensor_phase: "inactive", waterlogged: false })).at([0, 0, 0]);
+    const sensor = c.block(B.of("minecraft:calibrated_sculk_sensor", { facing: "south", power: 0, sculk_sensor_phase: "inactive", waterlogged: false })).at([0, 0, 0]);
+    c.listens(sensor, { frequency, radius: timing.calibratedSculkSensor.listenerRadius });
     // X must conduct: the comparator powers it strongly, and the sensor reads that power
     const back = c.block(c.material(M.solid)).at([0, 0, -1]);
     const comparator = c.block(B.comparator().signalTowards(source === "west" ? "east" : "west")).at([side, 0, -1]);
