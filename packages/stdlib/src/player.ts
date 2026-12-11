@@ -1,0 +1,83 @@
+/**
+ * The AFK player as a machine part: a player who holds right-click places a block from the offhand and uses the
+ * main-hand item on it, again and again (docs/experiments/pumpkin-carving.md).
+ *
+ * Rules the component encodes (checked in the 26.3 game code or measured):
+ * - A held right-click repeats every 4 game ticks, so place + use takes at least 8 game ticks.
+ * - A sneaking player who holds an item skips the block's own use: the player must not sneak.
+ * - The player picks up items within 1 block of their body. Every other inventory slot must hold a full stack, or
+ *   the player picks up drops meant for the hoppers.
+ */
+
+import { B, M, component, material } from "@redstack/core";
+
+/** Game ticks between the clicks of a held right-click (vanilla client) */
+export const HELD_CLICK_TICKS = 4;
+
+/** A thin block on the click path that the offhand cannot replace, so it never places a block there */
+export const clickGuard = material("clickGuard", "#minecraft:wool_carpets", "minecraft:white_carpet", "any carpet");
+
+/**
+ * The player stands at the origin and looks east at the target cell P, `reach` blocks away. Each click places a
+ * block at P against the backstop east of it, or uses the main-hand item on it. A piston above P (`trigger`)
+ * clears P once the result is there; pistons destroy blocks such as carved pumpkins, and the hopper under P takes the
+ * drop. Drops that fly back towards the player land on the guard in front of P; two hoppers below it take them away.
+ *
+ * Ports:
+ * - `trigger` (signal in): the piston above P.
+ * - `product` (items out): below the hopper under P.
+ * - `dropsWest`, `dropsDown` (items out): the two hopper paths under the guard, each up to one hopper's rate.
+ * - `offhand` (items in): the player's head cell. Items dropped there go into the offhand stack.
+ * - `mainhand` (items in): a cell beside the player's feet for spare tools, picked up when the tool breaks.
+ */
+export const AfkClicker = component(
+  {
+    name: "AfkClicker",
+    description: "AFK player holding right-click: places from the offhand, uses the main hand, a piston clears the result.",
+    status: "game-tested",
+    params: {
+      placed: "minecraft:pumpkin",
+      tool: "minecraft:shears",
+      product: "minecraft:carved_pumpkin",
+      drop: "minecraft:pumpkin_seeds",
+      dropsPerUse: 4,
+      /** Uses before the tool breaks (shears: durability 238) */
+      toolUses: 238,
+      /** Game ticks per placed-and-used block, measured with the trigger that clears P */
+      ticksPerUse: 16,
+    },
+  },
+  (c, { placed, tool, product, drop, dropsPerUse, toolUses, ticksPerUse }) => {
+    const reach = 3;
+    const solid = c.material(M.solid);
+    c.block(solid).at([0, -1, 0]);
+    // The player's cells and the click ray from the eyes to P's front face
+    c.keepClear([0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [reach, 0, 0]);
+    const guard = c.block(c.material(clickGuard)).at([reach - 1, 0, 0]);
+
+    // P: walls north and south, the backstop the offhand places against, the piston above, the hopper below
+    c.block(solid).at([reach + 1, 0, 0]);
+    c.block(solid).at([reach, 0, -1]);
+    c.block(c.material(M.glass)).at([reach, 0, 1]);
+    const piston = c.block(B.piston().pushing("down")).at([reach, 1, 0]);
+    const collector = c.block(B.hopper().outputTo("down")).at([reach, -1, 0]);
+
+    // Drops: the hopper under the guard pushes west; one below it pulls. Each moves 9,000 items/h.
+    const under = c.block(B.hopper().outputTo("west")).below(guard);
+    const west = c.block(B.hopper().outputTo("down")).nextTo(under, "west");
+    const below = c.block(B.hopper().outputTo("down")).below(under);
+
+    c.input("trigger", piston, { kind: "signal", description: "power clears P" });
+    c.input("offhand", [0, 1, 0], { item: placed, description: `${placed} dropped onto the player goes into the offhand` });
+    c.input("mainhand", [0, 0, 1], { item: tool, description: `spare ${tool} beside the player's feet` });
+    c.output("product", collector.down, { item: product });
+    c.output("dropsWest", west.down, { item: drop });
+    c.output("dropsDown", below.down, { item: drop });
+
+    const perHour = 72_000 / ticksPerUse;
+    c.converts("offhand", "product", { input: placed, output: product, maxPerHour: perHour }, "measured", `one per ${ticksPerUse} game ticks with right-click held`);
+    c.consumes(tool, perHour / toolUses, "game-mechanic", `one wears out per ${toolUses} uses`, { port: "mainhand" });
+    for (const port of ["dropsWest", "dropsDown"]) c.produces(port, drop, (dropsPerUse * perHour) / 2, "game-mechanic", `${dropsPerUse} per use, split between two hoppers`);
+    c.note("Stand here, look at the middle of P's front face and hold right-click. Do not sneak: a sneaking player does not use the main hand on the block.", [0, 0, 0]);
+  },
+);

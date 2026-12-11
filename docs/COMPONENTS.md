@@ -41,6 +41,12 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `HopperClock` | game-tested | One item between two hoppers. Release the lever to start. Fabric: 14 ticks per round trip, 5,130 pulses/h sampled. |
 | `PulseExtender` | game-tested | Feed `in` from the west. At repeater setting 4 a 2-tick input gives an 8-tick output (`arrival-pair` on both backends). |
 | `PulseCounter` | game-tested | test fixture: a dropper drops one item into a chest per rising edge |
+| `AfkClicker` | game-tested | The AFK player as a machine part: places from the offhand, uses the main-hand item, a piston above the target clears the result, three hopper paths take product and drops. Must not sneak. In the `pumpkin-carving-station` scenario (`hold-use`, a click every 4 game ticks): **4,478 carved pumpkins/h, 18,000 seeds/h**, model matches. [Experiment](experiments/pumpkin-carving.md) |
+| `SculkListener` | game-tested | Calibrated sculk sensor tuned by a barrel with whole stacks (`stacksForSignal`) to one frequency; 14–15 into its back deafens it. |
+| `SculkPair` | game-tested | Two listeners take turns through a waxed copper bulb, so the pair hears one sound every 12 game ticks instead of 24; cannot deadlock (clicks every 1–7 game ticks). `pulse`: one observer pulse per detection. |
+| `SettleChute` | game-tested | Dropper, cobweb and pressure plate keep one or two items on the plate; the web stops the dropper's sideways kick. 14 tool swaps in 45 minutes. |
+| `PulseFeeder` | game-tested | Dropper under a hopper and a double chest: one item per pulse into the cell below. |
+| `ChestTower` | game-tested | Double chests stacked with hoppers between them, filling from the top; a window keeps the top chest openable. |
 | `route` / `collect` / `distribute` | game-tested | three chests merged past a wall and a decoy chest: 9,000/h = model, nothing drained from the decoy |
 | `wire` | game-tested | a TorchClock wired over a wall to a pulse counter two blocks up, past a hopper line: every pulse arrives (3,600/h), the hopper line keeps 9,000/h; the PatternCrafter's clock line, now routed, 8 elements instead of 14, same rates |
 

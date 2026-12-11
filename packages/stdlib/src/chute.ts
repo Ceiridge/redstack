@@ -1,0 +1,67 @@
+/**
+ * Dropper feeds that put single items where a player picks them up.
+ *
+ * A dropper throws its item with a sideways kick of up to 0.1 blocks per game tick, so an item dropped onto a small
+ * spot sometimes lands beside it. A cobweb under the dropper takes all its speed: the item sinks straight down, about
+ * 17 seconds per block (docs/experiments/pumpkin-carving.md).
+ */
+
+import { B, M, type Vec3, component } from "@redstack/core";
+
+/**
+ * Keeps one or two items lying on a pressure plate at the origin, e.g. spare tools beside an AFK player. When the
+ * player takes one, the plate changes, an observer fires the dropper above, and the next item sinks through a cobweb
+ * onto the plate. Walls close the plate's west and south sides; the player stands on the north side.
+ *
+ * Ports: `out` (items): the plate. Fill the chest on top with the items.
+ */
+export const SettleChute = component(
+  {
+    name: "SettleChute",
+    description: "Dropper, cobweb and pressure plate: keeps one or two items lying on the plate. Out: the plate.",
+    status: "game-tested",
+    params: { item: "minecraft:shears", perHour: 19 },
+  },
+  (c, { item, perHour }) => {
+    const solid = c.material(M.solid);
+    const dust = (p: Vec3) => c.block(solid).below(c.block(B.of("minecraft:redstone_wire")).at(p));
+    const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
+    c.block(solid).below(plate);
+    c.block(solid).nextTo(plate, "west");
+    c.block(solid).nextTo(plate, "south");
+    // The observer fires on every change of the plate, pressed and released
+    c.block(B.observer().watching("west")).nextTo(plate, "east");
+    dust([2, 1, 0]);
+    dust([1, 2, 0]);
+    const web = c.block(B.of("minecraft:cobweb")).above(plate);
+    const dropper = c.block(B.dropper().outputTo("down")).above(web);
+    const hopper = c.block(B.hopper().outputTo("down")).above(dropper);
+    const chest = c.block(B.chest().with({ facing: "south", type: "single" })).above(hopper);
+    c.note(`Fill this chest with ${item}. One or two lie on the plate below.`, chest);
+    c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
+  },
+);
+
+/**
+ * One item per pulse, dropped onto the cell below the dropper at the origin. A hopper and a double chest above keep
+ * the dropper stocked.
+ *
+ * Ports: `fire` (signal): the dropper. `out` (items): the cell below it.
+ */
+export const PulseFeeder = component(
+  {
+    name: "PulseFeeder",
+    description: "Dropper fed from a double chest: drops one item per pulse into the cell below.",
+    status: "game-tested",
+    params: { item: "minecraft:pumpkin" },
+  },
+  (c, { item }) => {
+    const dropper = c.block(B.dropper().outputTo("down")).at([0, 0, 0]);
+    const hopper = c.block(B.hopper().outputTo("down")).above(dropper);
+    const left = c.block(B.chest().with({ facing: "south", type: "left" })).above(hopper);
+    c.block(B.chest().with({ facing: "south", type: "right" })).nextTo(left, "west");
+    c.note(`Fill this double chest with ${item}.`, left);
+    c.input("fire", dropper, { kind: "signal", description: "one item per rising edge" });
+    c.output("out", dropper.down, { item, external: true, rate: { perHour: 72_000 / 8, basis: "game-mechanic", note: "at most one hopper's rate" } });
+  },
+);

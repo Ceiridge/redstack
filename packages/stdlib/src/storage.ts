@@ -1,0 +1,35 @@
+/**
+ * Storage that fills from the top: double chests stacked with hoppers between them.
+ */
+
+import { B, M, component } from "@redstack/core";
+
+/**
+ * Double chests facing east, stacked `levels` high with two hoppers between each pair, so the top chest passes what
+ * it cannot hold down to the next. The top chest's right half is the input at the origin, its left half is north of
+ * it. A window above the left half keeps that chest openable and shows the top.
+ *
+ * Ports: `in` (items): the top chest. Holds 54 stacks per level.
+ */
+export const ChestTower = component(
+  {
+    name: "ChestTower",
+    description: "Double chests stacked with hoppers between them; fills from the top. In: the top chest.",
+    status: "game-tested",
+    params: { levels: 2, stackSize: 64 },
+  },
+  (c, { levels, stackSize }) => {
+    if (!Number.isInteger(levels) || levels < 1) throw new Error("ChestTower: levels must be a whole number ≥ 1.");
+    for (let level = 0; level < levels; level++) {
+      const y = -2 * level;
+      c.block(B.chest().with({ facing: "east", type: "right" })).at([0, y, 0]);
+      c.block(B.chest().with({ facing: "east", type: "left" })).at([0, y, -1]);
+      if (level === levels - 1) continue;
+      c.block(B.hopper().outputTo("down")).at([0, y - 1, 0]);
+      c.block(B.hopper().outputTo("down")).at([0, y - 1, -1]);
+    }
+    c.block(c.material(M.glass)).at([0, 1, -1]);
+    c.input("in", [[0, 0, 0], [0, 0, -1]]);
+    c.stores("in", 54 * levels * stackSize, "game-mechanic", `${levels} double chests`);
+  },
+);

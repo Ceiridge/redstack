@@ -94,6 +94,20 @@ Clicks every game tick stand for network jitter that bunches clicks. Even then n
   - Forced breaks every 5 s can starve it: the player takes the sinking spare from the web before it reaches the plate. Real breaks are at least 2,856 game ticks apart.
 - **Ten extra pumpkins:** In 45 minutes the offhand ended with 10 more pumpkins than it started with. It refills itself to 64; a surplus lies at the player's feet and is picked up later. The cause is not known.
 
+## Version 3: the same station from components (2026-12-12)
+
+The module was 110 lines of single blocks with coordinates. It is now six stdlib components joined through their ports: `AfkClicker`, `SculkPair` (two `SculkListener`s), `PulseFeeder`, `SettleChute` and three `ChestTower`s. The wire router lays the line from the pair's pulse to the pumpkin dropper. The scenario `pumpkin-carving-station` runs it with the new `hold-use` action.
+
+| Test | Result |
+|---|---|
+| Scenario, 2 × 6,000 game ticks | **4,478 carved/h, 18,000 seeds/h**, model matches, 2 spare shears on the plate at the end |
+
+**Wrong turns:**
+- **Placed without block updates (`strict`):** the barrel comparators never read their barrels, so the sensors heard nothing and the station stopped after one pumpkin. The station is placed block by block with updates, as a player builds it.
+- **The router pointed the last dust into the pumpkin dropper.** A dropper conducts, so it became a powered block and fired the shears dropper beside it with every pumpkin: all 27 shears fell into the web in one run. The router now fires a conducting target through a block beside it when the target has neighbours that would react, and it chose the same line as the hand-built version 2.
+
+**Barrels:** whole stacks with the most margin for signal 6 are 11 (618–740 items give 6). The 10 stacks of version 2 work too.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).

@@ -37,6 +37,7 @@ import { streamTest, waterRouteScenario } from "./item-stream.js";
 import { distributorScenario } from "./deep-water-distributor.js";
 import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
 import { waterComposterScenario } from "./water-composter.js";
+import { carvingStationScenario } from "./pumpkin-carving-station.js";
 import { compactMossScenario, compactMossReserveScenario, compactMossRestartScenario, compactMossStoppedScenario } from "./compact-moss.js";
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
 
@@ -593,6 +594,7 @@ export const scenarios: Record<string, () => Scenario> = {
   "batch-hopper": batchHopperScenario,
   "kelp-farm-mirrored": () => kelpFarmScenario(true),
   "kelp-twin": kelpTwinScenario,
+  "pumpkin-carving-station": () => carvingStationScenario(),
   "cactus-row-fence": () => cactusSurvival("row", "fence"),
   "cactus-row-glass": () => cactusSurvival("row", "glass"),
   "cactus-ring-fence": () => cactusSurvival("ring", "fence"),

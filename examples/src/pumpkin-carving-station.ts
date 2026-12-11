@@ -40,142 +40,73 @@
  * - Each path fills a tower of two double chests (bottom first): 108 stacks, 46 minutes of seeds.
  */
 
-import { B, type Vec3, assembly } from "@redstack/core";
+import { type Assembly, assembly } from "@redstack/core";
+import { AfkClicker, ChestTower, PulseFeeder, SculkPair, SettleChute } from "@redstack/stdlib";
+import { type Scenario, scenario } from "@redstack/testing";
 
 /** Game ticks per pumpkin with right-click held (a click every 4 game ticks), measured */
 export const TICKS_PER_PUMPKIN = 16;
 export const PUMPKINS_PER_HOUR = 72_000 / TICKS_PER_PUMPKIN;
 /** Uses before shears break (durability 238) */
 const SHEARS_USES = 238;
-/** Items of a 64-stack kind in a barrel for comparator signal 6: 10 stacks (signal 6 from 618 to 740) */
-const SIX_ITEMS = 640;
+/** Vibration frequency of shearing (`VibrationSystem`); placing a block is 13 */
+const SHEAR = 6;
 
-export default assembly("pumpkin-carving-station", (f) => {
-  const stone = (p: Vec3) => f.block(B.stone()).at(p);
-  const glass = (p: Vec3) => f.block(B.glass()).at(p);
-  const dust = (p: Vec3) => {
-    f.block(B.of("minecraft:redstone_wire")).at(p);
-    stone([p[0], p[1] - 1, p[2]]);
-  };
-  const sensor = (facing: string) => B.of("minecraft:calibrated_sculk_sensor", { facing, power: 0, sculk_sensor_phase: "inactive", waterlogged: false });
-  // 10 stacks in a barrel's 27 slots give comparator signal 6 (a composter at level 6 does too, but fills by chance)
-  const six = B.of("minecraft:barrel", { facing: "up", open: false }).containing(["minecraft:cobblestone", SIX_ITEMS]);
-  const chest = (facing: string, type: "single" | "left" | "right") => B.of("minecraft:chest", { facing, type, waterlogged: false });
-
-  // The player's cell and the click ray
-  stone([0, -1, 0]);
-  f.keepClear([[0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [3, 0, 0]]);
-  f.block(B.of("minecraft:white_carpet")).at([2, 0, 0]);
-
-  // P: on the hopper Hc, backstop east, walls north and south, the piston above
-  f.block(B.hopper().outputTo("down")).at([3, -1, 0]);
-  stone([4, 0, 0]);
-  stone([4, -1, 0]);
-  stone([3, 0, -1]);
-  glass([3, 0, 1]);
-  f.block(B.piston().pushing("down")).at([3, 1, 0]);
-
-  // Seeds: H1 under the carpet pushes west, H2 below it pulls; a hopper west of H1 also catches seeds that roll there
-  f.block(B.hopper().outputTo("west")).at([2, -1, 0]);
-  f.block(B.hopper().outputTo("down")).at([1, -1, 0]);
-  f.block(B.hopper().outputTo("down")).at([2, -2, 0]);
-
-  // Sensors and the bulb between them (Q lit: B deaf; Q unlit: A deaf)
-  f.block(sensor("south")).at([3, 1, -1]); // A, listens from the north
-  f.block(sensor("west")).at([4, 1, 0]); // B, listens from the east
-  f.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([4, 1, -1]);
-  stone([4, 0, -1]);
-
-  // B's back X_B (5,1,0): 6 from the barrel south of it, 15 from R_B while Q is lit
-  stone([5, 1, 0]);
-  stone([5, 0, 0]);
-  f.block(B.comparator().signalTowards("north")).at([5, 1, 1]);
-  stone([5, 0, 1]);
-  f.block(six).at([5, 1, 2]);
-  stone([5, 0, 2]);
-  f.block(B.comparator().signalTowards("east")).at([5, 1, -1]); // reads Q
-  stone([5, 0, -1]);
-  dust([6, 1, -1]);
-  dust([7, 1, -1]);
-  dust([7, 1, 0]);
-  f.block(B.repeater(1).signalTowards("west")).at([6, 1, 0]);
-  stone([6, 0, 0]);
-
-  // A's back X_A (3,1,-2): 6 from the barrel west of it, 15 from R_A while Q is unlit
-  stone([3, 1, -2]);
-  stone([3, 0, -2]);
-  f.block(B.comparator().signalTowards("east")).at([2, 1, -2]);
-  stone([2, 0, -2]);
-  f.block(six).at([1, 1, -2]);
-  stone([1, 0, -2]);
-  f.block(B.comparator().signalTowards("north")).at([4, 1, -2]); // reads Q into K
-  stone([4, 0, -2]);
-  stone([4, 1, -3]); // K
-  stone([4, 0, -3]);
-  f.block(B.of("minecraft:redstone_wall_torch", { facing: "north", lit: true })).at([4, 1, -4]);
-  stone([4, 0, -4]);
-  dust([3, 1, -4]);
-  f.block(B.repeater(1).signalTowards("south")).at([3, 1, -3]); // R_A
-  stone([3, 0, -3]);
-
-  // Pumpkin feed: the observer on R_A, dust to the block beside the dropper above the player
-  f.block(B.observer().watching("down")).at([3, 2, -3]);
-  f.block(B.of("minecraft:redstone_wire")).at([3, 3, -3]);
-  for (const p of [[2, 3, -3], [1, 3, -3], [1, 3, -2], [1, 3, -1], [0, 3, -1]] as Vec3[]) dust(p);
-  f.block(B.dropper().outputTo("down")).at([0, 2, 0]);
-  f.block(B.hopper().outputTo("down")).at([0, 3, 0]);
-  f.block(chest("south", "left")).at([0, 4, 0]);
-  f.block(chest("south", "right")).at([-1, 4, 0]);
-
-  // Spare shears: a plate in a pit walled on three sides, the player's cell on the fourth. The dropper above drops
-  // into a cobweb, which takes all speed from the item: it sinks onto the middle of the plate. Without the web the
-  // spare's sideways kick sometimes carried it off the plate, and the plate never fired the next one.
-  // The observer east of the plate fires the dropper on every change of the plate (pressed and released), so
-  // one or two spares lie on it; each break takes one.
-  f.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 1]);
-  stone([0, -1, 1]);
-  stone([-1, 0, 1]);
-  stone([0, 0, 2]);
-  f.block(B.observer().watching("west")).at([1, 0, 1]);
-  stone([1, -1, 1]);
-  f.block(B.of("minecraft:cobweb")).at([0, 1, 1]);
-  dust([2, 1, 1]); // on the block the observer powers
-  dust([1, 2, 1]); // one up, pointing west into the dropper
-  f.block(B.dropper().outputTo("down")).at([0, 2, 1]);
-  f.block(B.hopper().outputTo("down")).at([0, 3, 1]);
-  f.block(chest("south", "single")).at([0, 4, 1]);
-
-  // Storage: a tower of two double chests (along z) under each hopper path, glass above the chests' north halves
-  const tower = (x: number, top: number) => {
-    for (const y of [top, top - 2]) {
-      f.block(chest("east", "right")).at([x, y, 0]);
-      f.block(chest("east", "left")).at([x, y, -1]);
-    }
-    f.block(B.hopper().outputTo("down")).at([x, top - 1, 0]);
-    f.block(B.hopper().outputTo("down")).at([x, top - 1, -1]);
-  };
-  tower(1, -2);
-  tower(2, -3);
-  tower(3, -2);
-  glass([1, -1, -1]);
-  glass([2, -2, -1]);
-  glass([3, -1, -1]);
-  stone([2, -1, -1]);
+export const carvingStation = assembly("pumpkin-carving-station", (f) => {
+  const player = f.add(AfkClicker, { ticksPerUse: TICKS_PER_PUMPKIN, toolUses: SHEARS_USES }).at([0, 0, 0]);
+  // The sensors hear the carving and fire the piston above P; each detection also drops the next pumpkin
+  const ears = f.add(SculkPair, { frequency: SHEAR }).attach("out", player.port("trigger"));
+  const pumpkins = f.add(PulseFeeder, { item: "minecraft:pumpkin" }).attach("out", player.port("offhand"));
+  f.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
+  f.add(SettleChute, { item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / SHEARS_USES }).attach("out", player.port("mainhand"));
+  for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower).attach("in", player.port(output));
 
   const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
-  f.note("Step 1 – Dig: a room of 10 × 10 × 8 blocks (X × Y × Z). The storage towers go 5 blocks below the floor you stand on; keep a corridor along their north side (z = -2) to reach them.");
-  f.note("Step 2 – Build with Litematica. Put exactly 10 full stacks of any item into each of the two marked barrels (their comparators must give 6, the frequency of shearing). The copper bulb may be lit or not.");
+  f.note("Step 1 – Dig: a room of 10 × 10 × 8 blocks (X × Y × Z). The storage towers go 5 blocks below the floor you stand on; keep a corridor along their north side to reach them.");
+  f.note("Step 2 – Build with Litematica. Fill the two marked barrels exactly as their notes say (the comparators must give 6, the frequency of shearing). The copper bulb may be lit or not.");
   f.note("Step 3 – Inventory: shears in hotbar slot 1 (selected), pumpkins in the offhand, every other slot a FULL stack of anything. A free or partial slot picks up the spare shears or the pumpkins meant for the offhand.");
-  f.note("Step 4 – Throw one pair of shears onto the pressure plate while you hold shears. Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click (the game window must keep focus).");
+  f.note("Step 4 – Throw one pair of shears onto the pressure plate while you hold shears. Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click (the game window must keep focus). Do not sneak.");
   f.note(`Step 5 – Every 45 minutes: refill pumpkins (${Math.round(PUMPKINS_PER_HOUR / 64)} stacks an hour) and shears (${Math.ceil(shearsPerHour)} an hour), empty or sell the chest towers. Full towers stop the seeds first; pumpkins keep being carved.`);
-  f.note("Stand here, look east at the front face of P and hold right-click.", [0, 0, 0]);
-  f.note("Pumpkins go into this double chest (54 stacks, 46 minutes).", [0, 4, 0]);
-  f.note("Shears go into this chest (27 = 85 minutes). One or two spare pairs lie on the plate below.", [0, 4, 1]);
-  f.note("Barrel: exactly 10 full stacks of any item, never more or less (comparator 6 = shearing).", [5, 1, 2]);
-  f.note("Barrel: exactly 10 full stacks of any item, never more or less (comparator 6 = shearing).", [1, 1, -2]);
-  f.note("Carved pumpkins: this tower (108 stacks, 92 minutes). The two towers west of it take the seeds (46 minutes each).", [3, -2, 0]);
   f.delivers("minecraft:carved_pumpkin", PUMPKINS_PER_HOUR, "measured", "docs/experiments/pumpkin-carving.md: 755 in 12,076 game ticks with a click every 4 ticks");
   f.delivers("minecraft:pumpkin_seeds", 4 * PUMPKINS_PER_HOUR, "game-mechanic", "4 per carving, all collected in the test");
   f.needs("minecraft:pumpkin", PUMPKINS_PER_HOUR, "game-mechanic", "one per carving");
   f.needs("minecraft:shears", shearsPerHour, "game-mechanic", "238 carvings per pair");
 });
+
+/**
+ * A Carpet fake player holds right-click (every 4 game ticks) with shears in the main hand and pumpkins in the
+ * offhand; every other slot holds a full stack. Measures carved pumpkins and seeds in the chest towers.
+ */
+export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000): Scenario {
+  const r = station.resolve();
+  const origin = (type: string) => [...r.instances.values()].find((i) => i.template.typeName === type)!.origin;
+  const feeder = origin("PulseFeeder");
+  const chute = origin("SettleChute");
+  const chests = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:chest").map((b) => b.pos);
+  const above = (p: readonly number[], dy: number) => [p[0]!, p[1]! + dy, p[2]!] as const;
+  return scenario(r, {
+    requires: ["items", "block-updates", "redstone", "fake-player"],
+    world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
+    durationTicks,
+    warmupTicks: 400,
+    sampleEveryTicks: 1_000,
+    repeats: 2,
+    // Block by block with updates, as a player builds it: the comparators must read the barrels
+    placement: "with-updates",
+    actions: [
+      // Both halves of the pumpkin chest above the feeder, and the shears chest above the chute
+      ...chests.filter((p) => p[1] === feeder[1] + 2).map((at) => ({ type: "insert" as const, at, item: "minecraft:pumpkin", count: 27 * 64 })),
+      { type: "insert", at: above(chute, 4), item: "minecraft:shears", count: 27, stack: 1 },
+      { type: "hold-use", lookAt: [3, 0.5, 0.5], mainHand: "minecraft:shears", offHand: { item: "minecraft:pumpkin", count: 32 } },
+      // One spare on the plate, thrown while the player holds shears
+      { type: "drop", at: chute, item: "minecraft:shears", count: 1 },
+    ],
+    measure: { containers: chests.filter((p) => p[1] < 0), items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds"] },
+    expectations: [
+      { type: "rate-at-least", item: "minecraft:carved_pumpkin", perHour: 0.95 * PUMPKINS_PER_HOUR },
+      { type: "matches-flow-model", tolerance: 0.05 },
+    ],
+  });
+}
+
+export default carvingStation;
