@@ -15,3 +15,4 @@ export * from "./sculk.js";
 export * from "./player.js";
 export * from "./chute.js";
 export * from "./storage.js";
+export * from "./smoker-pair.js";
