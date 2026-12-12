@@ -42,6 +42,10 @@ export interface Mechanics {
   isConductor(blockId: string, props?: StateProps): boolean;
   occludesVibrations(blockId: string): boolean;
   dampensVibrations(blockId: string): boolean;
+  /** Slime and honey: a moving sticky block takes its movable neighbours along */
+  isSticky(blockId: string): boolean;
+  /** Whether a moving `a` takes `b` along or the other way round (PistonStructureResolver#canStickToEachOther) */
+  canStickTo(a: string, b: string): boolean;
   blockIds(): string[];
   itemIds(): string[];
   gameEventIds(): string[];
@@ -128,6 +132,11 @@ export function mechanicsOf(data: MechanicsData): Mechanics {
     isConductor: (blockId, props) => block(blockId, props).conductor,
     occludesVibrations: (blockId) => block(blockId).occludesVibrations,
     dampensVibrations: (blockId) => block(blockId).dampensVibrations,
+    isSticky: (blockId) => block(blockId).sticky,
+    canStickTo(a, b) {
+      const [x, y] = [block(a), block(b)];
+      return (x.sticky || y.sticky) && !(x.notStickingTo ?? []).includes(y.id) && !(y.notStickingTo ?? []).includes(x.id);
+    },
     blockIds: () => Object.keys(data.blocks),
     itemIds: () => Object.keys(data.items),
     gameEventIds: () => Object.keys(data.gameEvents),
@@ -159,6 +168,8 @@ export const pushReaction = latest.pushReaction;
 export const isConductor = latest.isConductor;
 export const occludesVibrations = latest.occludesVibrations;
 export const dampensVibrations = latest.dampensVibrations;
+export const isSticky = latest.isSticky;
+export const canStickTo = latest.canStickTo;
 export const blockIds = latest.blockIds;
 export const itemIds = latest.itemIds;
 export const gameEventIds = latest.gameEventIds;

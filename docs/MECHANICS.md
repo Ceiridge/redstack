@@ -7,13 +7,14 @@ Since 26.1 Minecraft ships without obfuscation. Class and method names below are
 ## Use
 
 ```ts
-import { blockFacts, isConductor, itemFacts, MECHANICS_VERSION, mechanicsFor, occludesVibrations, pushReaction, timing, vibrationFrequency } from "@redstack/mechanics";
+import { blockFacts, canStickTo, isConductor, isSticky, itemFacts, MECHANICS_VERSION, mechanicsFor, occludesVibrations, pushReaction, timing, vibrationFrequency } from "@redstack/mechanics";
 
 vibrationFrequency("shear");                     // 6 ("minecraft:shear" works too)
 pushReaction("carved_pumpkin");                  // "destroy"
 pushReaction("piston[extended=true]");           // "block"
 isConductor("oak_slab", { type: "double" });     // true
 occludesVibrations("white_wool");                // true
+canStickTo("slime_block", "honey_block");        // false (isSticky("slime_block") is true)
 itemFacts("shears").maxDamage;                   // 238
 timing.calibratedSculkSensor.activeTicks;        // 10
 mechanicsFor("26.3").timing.hopper;              // another version's tables, when there are several
@@ -44,6 +45,7 @@ There is one record per block. The state facts below hold for the default state.
 | `explosionResistance`, `friction`, `speedFactor`, `jumpFactor` | `Block#get…` | per block |
 | `occludesVibrations` | block tag `minecraft:occludes_vibration_signals` | a vibration cannot pass through it |
 | `dampensVibrations` | block tag `minecraft:dampens_vibrations` | wool and carpets |
+| `sticky`, `notStickingTo` | `PistonStructureResolver#isSticky`, `#canStickToEachOther` | a moving slime or honey block takes its movable neighbours along; `notStickingTo` lists the blocks it does not hold (slime and honey do not hold each other) |
 | `defaultState` | | the default state's property values |
 
 Notes:
@@ -77,6 +79,7 @@ The constants are in game ticks (20 per second). The generated file names the so
 | `dispenser.triggerDelayTicks` | 4 | `DispenserBlock#neighborChanged` (droppers too) |
 | `observer.delayTicks`, `pulseTicks` | 2, 2 | `ObserverBlock#startSignal`, `#tick` |
 | `piston.extendTicks` | 2 | `PistonMovingBlockEntity#tick` (progress + 0.5 per tick) |
+| `piston.pushLimit` | 12 | `PistonStructureResolver.MAX_PUSH_DEPTH`: blocks a piston moves at most (a count, not ticks) |
 | `comparator.delayTicks` | 2 | `ComparatorBlock#getDelay` |
 | `repeater.delayTicksBySetting` | 2, 4, 6, 8 | `RepeaterBlock#getDelay` |
 | `redstoneTorch.…` | 2; burnout after 8 toggles in 60, relights after 160 | `RedstoneTorchBlock` constants |

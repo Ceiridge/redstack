@@ -5,9 +5,11 @@ import {
   MECHANICS_VERSION,
   MECHANICS_VERSIONS,
   blockFacts,
+  canStickTo,
   dampensVibrations,
   gameEventFacts,
   isConductor,
+  isSticky,
   itemFacts,
   mechanicsFor,
   occludesVibrations,
@@ -95,6 +97,20 @@ test("timing constants", () => {
   assert.equal(timing.buttons.pressedTicks["minecraft:stone_button"], 20);
 });
 
+test("piston push limit and sticky blocks", () => {
+  assert.equal(timing.piston.pushLimit, 12);
+  assert.equal(isSticky("slime_block"), true);
+  assert.equal(isSticky("honey_block"), true);
+  assert.equal(isSticky("stone"), false);
+  // A sticky block holds every block next to it, except the other kind of sticky block
+  assert.equal(canStickTo("slime_block", "stone"), true);
+  assert.equal(canStickTo("stone", "honey_block"), true);
+  assert.equal(canStickTo("slime_block", "slime_block"), true);
+  assert.equal(canStickTo("slime_block", "honey_block"), false);
+  assert.equal(canStickTo("honey_block", "slime_block"), false);
+  assert.equal(canStickTo("stone", "dirt"), false);
+});
+
 test("unknown ids, properties and versions fail loudly", () => {
   assert.throws(() => vibrationFrequency("shearing"), /Unknown game event minecraft:shearing/);
   assert.throws(() => pushReaction("stoen"), /Unknown block minecraft:stoen/);
@@ -143,6 +159,8 @@ function slab(): DumpBlock {
     jumpFactor: 1,
     occludesVibrations: false,
     dampensVibrations: false,
+    sticky: false,
+    notStickingTo: [],
     properties: [
       { name: "type", values: ["top", "bottom", "double"] },
       { name: "waterlogged", values: ["true", "false"] },

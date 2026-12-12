@@ -64,6 +64,13 @@ export interface BlockData extends StateFacts {
   readonly occludesVibrations: boolean;
   /** In block tag minecraft:dampens_vibrations: wool and carpets */
   readonly dampensVibrations: boolean;
+  /**
+   * PistonStructureResolver#isSticky: a moving slime or honey block takes its movable neighbours with it
+   * (on the sides across the push; blocks that break or do not move stay)
+   */
+  readonly sticky: boolean;
+  /** Only on sticky blocks: the blocks it does not hold although it is sticky (slime and honey do not hold each other) */
+  readonly notStickingTo?: readonly string[];
   /** The default state's property values (all properties of the block) */
   readonly defaultState: Readonly<Record<string, string>>;
   /** State facts that differ between states; absent when every state has the record's values */
@@ -109,7 +116,7 @@ export interface SculkSensorTiming {
   readonly listenerRadius: number;
 }
 
-/** Timing constants in game ticks (20 per second), each read from the game code. */
+/** Timing constants in game ticks (20 per second), each read from the game code; plus the piston's push limit. */
 export interface Timing {
   readonly sculkSensor: SculkSensorTiming;
   readonly calibratedSculkSensor: SculkSensorTiming;
@@ -131,6 +138,8 @@ export interface Timing {
   readonly piston: {
     /** Game ticks a piston takes to extend or retract */
     readonly extendTicks: number;
+    /** Blocks a piston moves at most (a count, not ticks); one more and it does not move */
+    readonly pushLimit: number;
   };
   readonly comparator: { readonly delayTicks: number };
   readonly repeater: {

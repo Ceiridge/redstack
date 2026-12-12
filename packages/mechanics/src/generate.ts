@@ -19,6 +19,10 @@ export interface DumpBlock {
   readonly jumpFactor: number;
   readonly occludesVibrations: boolean;
   readonly dampensVibrations: boolean;
+  /** PistonStructureResolver#isSticky */
+  readonly sticky: boolean;
+  /** For a sticky block: the blocks it does not hold (PistonStructureResolver#canStickToEachOther) */
+  readonly notStickingTo: readonly string[];
   readonly properties: readonly { readonly name: string; readonly values: readonly string[] }[];
   /** Index into states */
   readonly defaultState: number;
@@ -118,6 +122,8 @@ export function generateModule(dump: MechanicsDump): string {
     record.jumpFactor = b.jumpFactor;
     record.occludesVibrations = b.occludesVibrations;
     record.dampensVibrations = b.dampensVibrations;
+    record.sticky = b.sticky;
+    if (b.notStickingTo.length) record.notStickingTo = [...b.notStickingTo].sort();
     record.defaultState = Object.fromEntries(b.properties.map((p, i) => [p.name, def.values[i]]));
     const byState = reduceStates(b);
     if (byState.length) record.byState = byState;

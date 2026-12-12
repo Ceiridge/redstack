@@ -42,6 +42,7 @@ import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.SculkSensorBlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
+import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -117,12 +118,32 @@ public final class MechanicsDump {
 
 	// Blocks ---------------------------------------------------------------
 
-	private static void blocks(JsonWriter w, Level level) throws IOException {
+	private static void blocks(JsonWriter w, Level level) throws ReflectiveOperationException, IOException {
+		Method sticky = PistonStructureResolver.class.getDeclaredMethod("isSticky", BlockState.class);
+		sticky.setAccessible(true);
+		Method stick = PistonStructureResolver.class.getDeclaredMethod("canStickToEachOther", BlockState.class, BlockState.class);
+		stick.setAccessible(true);
+		List<Block> all = sortedBlocks();
 		w.beginArray();
-		for (Block block : sortedBlocks()) {
+		for (Block block : all) {
 			BlockState def = block.defaultBlockState();
 			w.beginObject();
 			w.name("id").value(BuiltInRegistries.BLOCK.getKey(block).toString());
+			boolean isSticky = (boolean) sticky.invoke(null, def);
+			w.name("sticky").value(isSticky);
+			// The blocks a sticky block does not hold although it is sticky (slime and honey hold everything else);
+			// PistonStructureResolver#canStickToEachOther, asked both ways round, must agree
+			w.name("notStickingTo").beginArray();
+			for (Block other : all) {
+				BlockState o = other.defaultBlockState();
+				boolean ab = (boolean) stick.invoke(null, def, o);
+				boolean ba = (boolean) stick.invoke(null, o, def);
+				if (ab != ba) throw new IllegalStateException("canStickToEachOther is not symmetric for " + block + " and " + other + ".");
+				boolean expected = isSticky || (boolean) sticky.invoke(null, o);
+				if (ab && !expected) throw new IllegalStateException(block + " sticks to " + other + " though neither is sticky: extend the mechanics tables.");
+				if (isSticky && !ab) w.value(BuiltInRegistries.BLOCK.getKey(other).toString());
+			}
+			w.endArray();
 			w.name("explosionResistance").value((Number) block.getExplosionResistance());
 			w.name("friction").value((Number) block.getFriction());
 			w.name("speedFactor").value((Number) block.getSpeedFactor());
@@ -264,6 +285,7 @@ public final class MechanicsDump {
 		entry(w, "observer.pulseTicks", literal(ObserverBlock.class, "tick", "scheduleTick"),
 				"ObserverBlock#tick: scheduleTick delay from powered on to off");
 
+		entry(w, "piston.pushLimit", PistonStructureResolver.MAX_PUSH_DEPTH, "PistonStructureResolver.MAX_PUSH_DEPTH: blocks a piston moves at most (a count, not ticks)");
 		float step = floatAdded(PistonMovingBlockEntity.class, "tick");
 		entry(w, "piston.extendTicks", agreeing(
 				Math.round(1 / step), "PistonMovingBlockEntity#tick (progress += " + step + ")",
