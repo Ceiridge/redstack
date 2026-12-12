@@ -129,6 +129,19 @@ describe("wire router", () => {
     assert.ok(r.clear.length > 0);
   });
 
+  it("ends a climb straight at the target: dust that arrives by a stair is a line, not a cross", () => {
+    // The target block is 3 above the start, with a block on top: the wire climbs and must leave its last stair
+    // heading into the target (a Dff's clock input was left unpowered this way)
+    const r = routeWire(world({ "0,3,0": "stone", "0,4,0": "stone" }), [0, 0, 0], [0, 3, 0], "east");
+    assert.ok(r.ok, !r.ok ? r.message : "");
+    const last = r.elements[r.elements.length - 1]!;
+    const before = r.elements[r.elements.length - 2]!;
+    const step = [last.pos[0] - before.pos[0], last.pos[2] - before.pos[2]];
+    const towards = [0 - last.pos[0], 0 - last.pos[2]];
+    assert.equal(last.pos[1], 3);
+    assert.deepEqual(step, towards, `last ${last.kind} at ${last.pos.join(",")} after ${before.pos.join(",")}`);
+  });
+
   it("adds delay with repeaters when asked", () => {
     const r = routeWire(world({ "10,0,0": "dropper" }), [0, 0, 0], [10, 0, 0], "east", { minDelayTicks: 20 });
     assert.ok(r.ok, !r.ok ? r.message : "");

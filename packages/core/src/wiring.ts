@@ -318,15 +318,13 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     const prevPos = cur.parent?.el.pos;
     // Goal: this element points into the target
     const towards = (d: HorizontalDir) => eq(add(cur.el.pos, DIR_VECTORS[d]), target);
-    // Dust points into the target if it runs straight at it (or arrives by a stair, then it is a cross)
+    // Dust points into the target if it runs straight at it. Dust that arrives by a stair has that one connection,
+    // so it is a line along the stair's direction too, not a cross: it points into the target only straight ahead
+    const ahead = (d: HorizontalDir) => !!prevPos && cur.el.pos[0] - prevPos[0] === DIR_VECTORS[d][0] && cur.el.pos[2] - prevPos[2] === DIR_VECTORS[d][2];
     const aim =
       cur.el.kind === "repeater"
         ? cur.el.towards
-        : HORIZONTAL.find(
-            (d) =>
-              towards(d) &&
-              (prevPos ? prevPos[1] !== cur.el.pos[1] || eq(sub(cur.el.pos, prevPos), DIR_VECTORS[d]) : !sourceDir || sourceDir === d),
-          );
+        : HORIZONTAL.find((d) => towards(d) && (prevPos ? ahead(d) : !sourceDir || sourceDir === d));
     if (aim && towards(aim) && cur.out >= 1 && targetQuiet(cur.el.pos, cur.el.kind) && valid(cur.el, prevPos, target, before) && consistent(path)) {
       return finish(path, opts.minDelayTicks ?? 0);
     }
