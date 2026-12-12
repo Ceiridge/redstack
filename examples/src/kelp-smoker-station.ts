@@ -374,7 +374,7 @@ export function boxLiftScenario(o: StationOptions, boxes = 6): Scenario {
     durationTicks: 3_000,
     warmupTicks: 0,
     sampleEveryTicks: 500,
-    actions: [{ type: "drop", at: fall, item: BOX, count: boxes }],
+    actions: Array.from({ length: boxes }, () => ({ type: "drop" as const, at: fall, item: BOX, count: 1 })),
     measure: { containers: [chest], items: [BOX] },
     expectations: [{ type: "stock-range", item: BOX, min: boxes, max: boxes, at: "end" }],
   });
@@ -394,3 +394,54 @@ for (const [packing, smokers] of [["stack", 20], ["stack", 40], ["stack", 80], [
   scenarios[`kelp-station-return-${tag}`] = () => returnScenario(o);
   if (packing === "stack") scenarios[`kelp-station-box-lift-${tag}`] = () => boxLiftScenario(o);
 }
+
+/**
+ * Production (Fabric): real smokers and crafters, the barrels prefilled with kelp (4.8 h), 64 coal blocks in every
+ * fuel branch (7 h), empty boxes in the loader's chest. Counts dried kelp blocks everywhere after the crafters: the
+ * column and route hoppers, the box being filled, the box lift and the operator's chest (blocks inside boxes count).
+ */
+export function productionScenario(o: StationOptions, hours = 2): Scenario {
+  const r = kelpSmokerStation(o).resolve();
+  const blocks = [...r.blocks.values()];
+  const id = smokerBlock(r);
+  const barrels = blocks.filter((b) => b.block.id === "minecraft:barrel").map((b) => b.pos);
+  const branches = blocks.filter((b) => b.block.id === "minecraft:hopper" && b.instanceId.startsWith(`${id}/`) && (b.block.props["facing"] === "east" || b.block.props["facing"] === "west") && blocks.some((s) => s.block.id === "minecraft:smoker" && s.pos[1] === b.pos[1] && s.pos[2] === b.pos[2] && Math.abs(s.pos[0] - b.pos[0]) === 1)).map((b) => b.pos);
+  const boxChest = blocks.find((b) => b.block.id === "minecraft:chest" && /^SupplyChest#/.test(b.instanceId) && r.instances.get(b.instanceId)!.template.params["item"] === BOX)!.pos;
+  const out = blocks.filter((b) => /^minecraft:(hopper|chest|shulker_box)$/.test(b.block.id) && !b.instanceId.startsWith(`${id}/SmokerStackLayer`) && !b.instanceId.startsWith(`${id}/`) || (b.block.id === "minecraft:hopper" && b.instanceId === id)).map((b) => b.pos);
+  return scenario(r, {
+    name: `kelp-station-production-${o.packing ?? "stack"}-${stationFigures(o).smokers}`,
+    requires: ["items", "block-updates", "redstone"],
+    durationTicks: hours * 72_000,
+    warmupTicks: 36_000,
+    sampleEveryTicks: 6_000,
+    actions: [
+      ...barrels.map((at) => ({ type: "insert" as const, at, item: KELP, count: 27 * 64 })),
+      ...branches.map((at) => ({ type: "insert" as const, at, item: COAL, count: 64 })),
+      { type: "insert" as const, at: boxChest, item: BOX, count: 27, stack: 1 },
+    ],
+    measure: { containers: out, items: [BLOCK] },
+    expectations: [{ type: "rate-at-least", item: BLOCK, perHour: 0.95 * (stationFigures(o).smokers * KELP_PER_SMOKER_HOUR) / 9 }],
+  });
+}
+
+/** Empty boxes dropped into the operator's box hole fall into the chest over the loader (stack packing). */
+export function boxShaftScenario(o: StationOptions, boxes = 10): Scenario {
+  const r = kelpSmokerStation(o).resolve();
+  const blocks = [...r.blocks.values()];
+  const shaftTop = [...r.clear.values()].map((c) => c.pos).filter((p) => blocks.some((b) => b.block.id === "minecraft:hopper" && b.pos[0] === p[0] && b.pos[2] === p[2] && b.pos[1] < p[1] && /^kelp-smoker-station/.test(b.instanceId))).reduce((a, p) => (p[1] > a[1] ? p : a));
+  const boxChest = blocks.find((b) => b.block.id === "minecraft:chest" && /^SupplyChest#/.test(b.instanceId) && r.instances.get(b.instanceId)!.template.params["item"] === BOX)!.pos;
+  const loader = blocks.filter((b) => b.instanceId.startsWith("FastShulkerLoader") && /^minecraft:(hopper|dispenser)$/.test(b.block.id)).map((b) => b.pos);
+  return scenario(r, {
+    name: `kelp-station-box-shaft-${stationFigures(o).smokers}`,
+    requires: ["items", "block-updates"],
+    durationTicks: 2_000,
+    warmupTicks: 0,
+    sampleEveryTicks: 500,
+    // One entity per box: shulker boxes do not stack
+    actions: Array.from({ length: boxes }, () => ({ type: "drop" as const, at: shaftTop, item: BOX, count: 1 })),
+    measure: { containers: [boxChest, ...loader, ...blocks.filter((b) => b.block.id === "minecraft:hopper" && b.pos[0] === shaftTop[0] && b.pos[2] === shaftTop[2] && /^kelp-smoker-station/.test(b.instanceId)).map((b) => b.pos)], items: [BOX] },
+    expectations: [{ type: "stock-range", item: BOX, min: boxes, max: boxes, at: "end" }],
+  });
+}
+scenarios["kelp-station-production-stack-20"] = () => productionScenario({ packing: "stack", smokers: 20 });
+scenarios["kelp-station-box-shaft-stack-20"] = () => boxShaftScenario({ packing: "stack", smokers: 20 });

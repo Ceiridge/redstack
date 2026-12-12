@@ -214,3 +214,23 @@ spawns the whole delivery at once (open question 1).
 4. The lift speed on Fabric (how long a carousel lap takes at N = 80) and how many stacks per second the pocket's
    trapdoor joint passes in a burst of 300 stacks.
 5. A real player's drop into the hole (Q while looking down): do the stacks land in the run?
+
+## Fabric results (2026-12-12, `stack` packing, 20 smokers, 2 barrels per smoker)
+
+| Scenario | Result |
+|---|---|
+| `kelp-station-production-stack-20`: barrels prefilled, 64 coal blocks per fuel branch, 27 empty boxes, 2 game hours | **1,600.1 dried kelp blocks/h** in the second hour (model 1,600); 0.20 ms server time per tick |
+| `kelp-station-intake-stack-20`: 334 stacks dropped at once into the hole | **236 stacks (71 %) in the columns** after 6,100 game ticks; 98 stacks despawned |
+| `kelp-station-intake-stack-20-last` | the last column got 11 stacks: the carousel reaches the end of the lane |
+| Probe: 80 stacks into the hole or straight into the pocket, 1,500 game ticks | the same both ways: 20 stacks taken at tick 101, then 20 more every ~600 game ticks (one carousel lap) |
+| `kelp-station-box-lift-20`: 6 empty boxes at the loader's drop cell | all 6 in the operator's chest |
+| `kelp-station-box-shaft-20`: 10 empty boxes dropped into the box hole | all 10 in the chest over the loader and the loader |
+
+**What limits a round:** a burst passes a tap in a few game ticks, so each tap takes **one stack per carousel lap**,
+not five. A lap of the 20-smoker station takes about 600 game ticks, so one 5-minute round takes about 10–12 stacks
+per smoker (236 of 334 here), not the 16.7 a hopper could. Drop at most about **10 stacks per smoker per round**
+(200 for N = 20); a 5-hour refill (56 stacks per smoker) is then about 5–6 rounds. A shorter lap (a lower lift, a
+shorter return stream) or a burst released over time would raise it.
+
+The lane and the pocket's trapdoor joint carry kelp past full hoppers on Fabric (the last column filled), unlike
+mc-tick.
