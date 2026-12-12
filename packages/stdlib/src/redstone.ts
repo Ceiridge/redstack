@@ -13,7 +13,7 @@ export const ComparatorClock = component(
   { name: "ComparatorClock", status: "game-tested", params: { delay: 2 as 1 | 2 | 3 | 4 } },
   (c, { delay }) => {
     if (![1, 2, 3, 4].includes(delay)) throw new Error("ComparatorClock: use a repeater delay from 1 to 4.");
-    const solid = c.material(M.solid);
+    const solid = M.support;
     const input = c.block(solid).at([-1, 0, 0]);
     c.block(B.of("minecraft:lever", { face: "floor", powered: false })).above(input);
     const comparator = c.block(B.comparator("subtract").signalTowards("east")).at([0, 0, 0]);
@@ -31,7 +31,7 @@ export const ComparatorClock = component(
 
 /** One item alternates between opposed hoppers. Fabric 26.3: 14 game ticks per cycle (5,130 pulses/h sampled). */
 export const HopperClock = component({ name: "HopperClock", status: "game-tested" }, (c) => {
-  const solid = c.material(M.solid);
+  const solid = M.support;
   c.block(B.hopper().outputTo("east")).at([0, 0, 0]);
   c.block(B.hopper().outputTo("west").containing(["minecraft:cobblestone", 1])).at([1, 0, 0]);
   const hold = c.block(solid).at([2, 0, 0]);
@@ -49,7 +49,7 @@ export const PulseExtender = component(
   (c, { delay }) => {
     if (![1, 2, 3, 4].includes(delay)) throw new Error("PulseExtender: use a repeater delay from 1 to 4.");
     const diode = c.block(B.repeater(delay).signalTowards("east")).at([0, 0, 0]);
-    c.block(c.material(M.solid)).below(diode);
+    c.block(M.support).below(diode);
     c.input("in", diode, { kind: "signal", description: "Power the repeater from the west." });
     c.output("out", diode.neighbor("east"), { kind: "signal", description: `Delay ${2 * delay} game ticks; minimum high time ${2 * delay} game ticks.` });
   },
@@ -91,7 +91,7 @@ export const TorchClock = component(
     params: { period: 20, on: false },
   },
   (c, { period, on }) => {
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.support);
     const delay = torchClockLoopDelay(period);
     const m = Math.max(1, Math.ceil(delay / 8));
     const delays = Array.from({ length: 2 * m }, (_, i) => Math.floor(delay / (2 * m)) + (i < delay % (2 * m) ? 1 : 0)) as Array<1 | 2 | 3 | 4>;

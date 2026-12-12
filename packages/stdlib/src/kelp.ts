@@ -2,7 +2,7 @@ import { B, M, type ComponentBuilder, type Vec3, component } from "@redstack/cor
 
 /** Plant, piston and optional fertilizer dispenser. The rear repeater takes the common harvest pulse. */
 const KelpStem = component({ name: "PackingKelpStem", params: { dose: false } }, (c, { dose }) => {
-  const solid = c.material(M.solid);
+  const solid = M.support;
   const base = c.block(dose ? B.of("dispenser").outputTo("up") : solid);
   const plant = c.block(B.of("kelp", { age: 0 })).above(base);
   const cut = c.block(B.water()).above(plant);
@@ -27,9 +27,9 @@ export function plantPackingBed(c: ComponentBuilder, stems: number, fertilized: 
   if (!outlets.includes(0) || outlets.some((x) => !inBed(x)) || new Set(outlets).size !== outlets.length) {
     throw new Error("plantPackingBed: use distinct outlet positions inside the bed, including the west end at x=0.");
   }
-  const solid = c.material(M.solid);
+  const solid = M.wall;
   const bus = c.line(B.of("redstone_wire"), [0, 2, -3], "east", width);
-  c.line(solid, [0, 1, -3], "east", width);
+  c.line(M.support, [0, 1, -3], "east", width);
   c.input("drive", bus[0]!, { kind: "signal" });
   c.output("taps", bus.filter((_, x) => x % 2 === 1), { kind: "signal" });
   const dispensers: Vec3[] = [];
@@ -82,8 +82,8 @@ export const KelpBonemealCore = component(
     params: { running: false },
   },
   (c, { running }) => {
-    const solid = B.of(c.material(M.solid));
-    const glass = B.of(c.material(M.glass));
+    const solid = c.materialBlock(M.support);
+    const glass = c.materialBlock(M.window);
     const at = (spec: Parameters<typeof c.block>[0], ...cells: Vec3[]) => cells.map((p) => c.block(spec).at(p));
 
     // Kelp on its soil, with the four dispensers around its base

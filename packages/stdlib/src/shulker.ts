@@ -47,7 +47,7 @@ export const ShulkerLoader = component(
     params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone" },
   },
   (c, { box, reference }) => {
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.support);
     const slab = () => B.of("minecraft:smooth_stone_slab", { type: "top", waterlogged: false });
     // The box being filled, the dispenser that places it, the hopper that feeds the dispenser
     const S = c.block(B.of(box, { facing: "up" })).at([0, 0, 0]);
@@ -139,7 +139,7 @@ export const ShulkerUnloader = component(
     params: {},
   },
   (c) => {
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.support);
     const wire = () => B.of("minecraft:redstone_wire", {});
     c.keepClear([0, 0, 0], [0, 0, -1]);
     const dispenser = c.block(B.of("minecraft:dispenser", { facing: "down", triggered: false })).at([0, 1, 0]);
@@ -207,7 +207,7 @@ export const FastShulkerLoader = component(
     params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", drop: false },
   },
   (c, { box, reference, drop }) => {
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.support);
     const wire = () => B.of("minecraft:redstone_wire", {});
     c.block(B.of(box, { facing: "up" })).at([0, 0, 0]);
     c.keepClear([0, -1, 0]);

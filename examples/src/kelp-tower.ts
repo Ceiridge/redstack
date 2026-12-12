@@ -19,8 +19,8 @@ const mealLanes = [1, 5, 9];
 const Deck = component({ name: "KelpProcessDeck", status: "game-tested" }, (c) => {
   const outlets = plantPackingBed(c, 5, mealLanes, [0, 4, 8]);
   // Three independent collection lanes deposit kelp over the first, fifth and ninth smokers.
-  c.fill(c.material(M.glass), [0, 4, -1], [10, 4, 2]);
-  c.line(c.material(M.glass), [0, 2, 2], "east", 11);
+  c.fill(M.window, [0, 4, -1], [10, 4, 2]);
+  c.line(M.window, [0, 2, 2], "east", 11);
   c.output("harvest", outlets, { item: raw });
   c.converts("meal", "harvest", { input: meal, output: raw, maxPerHour: 3 * mealPerStem }, "estimate", "One dose per stem per clock cycle.");
   const smokers = c.add(SmelterArray, { count: 12, kind: "smoker", input: raw, output: dried, fuel }).at([0, -2, 1]);
@@ -64,7 +64,7 @@ const StockColumn = component({ name: "KelpStockColumn", status: "game-tested", 
 export function kelpTower(levels = 8) {
   if (!Number.isInteger(levels) || levels < 1 || levels > 8) throw new Error("kelpTower: use 1–8 decks per loader.");
   return assembly(`kelp-tower-${levels}`, (c) => {
-    const solid = c.material(M.solid);
+    const solid = M.support;
     const clock = c.add(TorchClock, { period }).at([-5, 2, -3]);
     c.input("clockIn", [-2, 2, -3], { kind: "signal" });
     c.connect(clock.port("out"), c.port("clockIn"));

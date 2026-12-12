@@ -12,7 +12,8 @@ const deepTaps = [1, 2, 3];
 const Reach = component(
   { name: "StreamReach", params: { joint: params.joint, index: 0, collect: false } },
   (c, { joint, index, collect }) => {
-    const solid = c.material(M.solid);
+    const solid = M.wall;
+    const floor = c.materialBlock(M.floor);
     const switchesSides = joint !== "step" && joint !== "sign";
     const align = joint === "trapdoor" && index === 0;
     const length = reachLength(joint);
@@ -20,7 +21,7 @@ const Reach = component(
     const lanes = collect ? 1 : 2;
     const walls = [-1, lanes];
     c.fill((p) => collect && deepTaps.includes(p[2]) ? B.hopper().outputTo("down")
-      : B.of(align && p[0] === 1 && p[2] === 0 ? "minecraft:packed_ice" : solid),
+      : align && p[0] === 1 && p[2] === 0 ? B.of("minecraft:packed_ice") : floor,
       [0, -1, 0], [lanes - 1, -1, length - 1]);
     for (const x of walls) {
       const first = align && x === lanes ? 1 : 0;
@@ -69,13 +70,13 @@ export const DeepWaterDistributor = component(
   (c, { segments }) => {
     if (!Number.isSafeInteger(segments) || segments < 1) throw new Error("DeepWaterDistributor: use a positive integer for segments.");
     const outputs: Vec3[] = [];
-    c.block(c.material(M.solid)).at([0, 0, -1]);
+    c.block(M.wall).at([0, 0, -1]);
     for (let i = 0; i < segments; i++) {
       const offset = 9 * i;
       c.add(Reach, { joint: "sign", index: i, collect: true }).at([0, 0, offset]);
       for (const z of deepTaps) outputs.push([0, -2, z + offset]);
     }
-    c.block(c.material(M.solid)).at([0, 0, segments * 9 - 1]);
+    c.block(M.wall).at([0, 0, segments * 9 - 1]);
     c.input("in", [0, 0, 0], { description: "Loose items in the source." });
     c.output("out", outputs, { description: "One receiver directly below each tap." });
     const hopperLimit = outputs.length * hopperItemsPerHour(c.env);
@@ -98,7 +99,7 @@ export const ItemStream = component(
     if (!Number.isSafeInteger(segments) || segments < 1) throw new Error("ItemStream: use a positive integer for segments.");
     const length = reachLength(joint);
     const stride = length + (joint === "sign" ? 1 : 0);
-    c.fill(c.material(M.solid), [0, 0, -1], [1, 0, -1]);
+    c.fill(M.wall, [0, 0, -1], [1, 0, -1]);
     for (let i = 0; i < segments; i++) {
       c.add(Reach, { joint, index: i }).at([0, joint === "step" ? -i : 0, i * stride]);
     }

@@ -29,7 +29,7 @@ export function waterComposter(receiver: Vec3 = [12, -1, 6], recipe = mossCompos
 
     // Walls catch the dropper's sideways scatter; the clock closes the west side
     c.keepClear(dropper.down);
-    for (const side of ["north", "south", "east"] as const) c.block(c.material(M.solid)).nextTo(dropper.down, side);
+    for (const side of ["north", "south", "east"] as const) c.block(M.wall).nextTo(dropper.down, side);
 
     // One item per clock cycle: the flow model uses this rate, the in-game test checks it
     c.output("loose", dropper.neighbor("down", 2), { item: recipe.item });

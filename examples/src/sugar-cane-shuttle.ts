@@ -28,7 +28,7 @@
  * a buffer chest, a crafter (3 sugar cane → 3 paper) and output chests.
  */
 
-import { B, type ComponentBuilder, type Vec3, assembly } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly } from "@redstack/core";
 import { CrafterRow, FlatStream, HoneyShuttle, TorchClock } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 import { CANE_PER_PLANT_HOUR, paperRecipe } from "./sugar-cane-farm.js";
@@ -44,7 +44,7 @@ const HUB_X = -4;
 /** Measured (sugar-cane-shuttle-20x3, Fabric 26.3, 3 h): 2,646 paper/h from 840 plants */
 export const CANE_MEASURED = 3.15;
 
-const stone = () => B.of("minecraft:stone");
+const stone = () => M.wall;
 const caneX = (i: number) => 6 + 3 * i;
 
 /** x of the east dock for n lines */

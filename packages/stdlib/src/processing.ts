@@ -11,7 +11,7 @@ const wire = () => B.of("minecraft:redstone_wire", {});
  * Fit above a smoker to use most of a charcoal burn even when the crop arrives one item at a time.
  */
 export const BatchHopper = component({ name: "BatchHopper", status: "game-tested" }, (c) => {
-  const solid = c.material(M.solid);
+  const solid = M.support;
   const buffer = c.block(B.hopper().outputTo("west"));
   const drain = c.block(B.hopper().outputTo("down")).below(buffer);
   const supported = (block: ReturnType<typeof B.of>, at: Vec3) => c.block(solid).below(c.block(block).at(at));
@@ -59,7 +59,7 @@ export const ItemFilter = component(
     params: { item: "minecraft:coal", junk: "minecraft:stick" },
   },
   (c, { item, junk }) => {
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.support);
     const filter = c.block(
       B.hopper()
         .outputTo("north")
@@ -69,7 +69,7 @@ export const ItemFilter = component(
         ]),
     ).at([0, 0, 0]);
     c.note(`By hand: put 18 ${item.replace("minecraft:", "").replace(/_/g, " ")} into the first slot of this hopper and 1 ${junk.replace("minecraft:", "").replace(/_/g, " ")} into each of the other four. The filter passes only what is above the 18; the single items keep the other slots taken.`, [0, 0, 0]);
-    c.block(B.of("minecraft:glass")).at([0, 0, -1]); // the filter hopper points into nothing
+    c.block(M.window).at([0, 0, -1]); // the filter hopper points into nothing
     const lower = c.block(B.hopper().outputTo("down")).at([0, -1, 0]);
     // Lock: a torch beside the lower hopper, on a block the extra-item signal powers
     c.block(B.of("minecraft:redstone_wall_torch", { facing: "west", lit: true })).at([1, -1, 0]);
@@ -213,7 +213,7 @@ export const Crafter = component(
     }
     const disabled = disabledSlots(recipe);
     const perCraft = 9 - disabled.length;
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.support);
     const crafter = c.block(
       B.of("minecraft:crafter", { orientation: "south_up", triggered: false, crafting: false }).withData(
         disabled.length ? { disabled_slots: `[I;${disabled.join(",")}]` } : {},
@@ -304,7 +304,7 @@ const pistonRecipe: Recipe = {
 
 function supportedDust(c: ComponentBuilder, p: Vec3) {
   c.block(wire()).at(p);
-  c.block(c.material(M.solid)).at([p[0], p[1] - 1, p[2]]);
+  c.block(M.support).at([p[0], p[1] - 1, p[2]]);
 }
 
 function placeSeededCrafter(c: ComponentBuilder, recipe: Recipe, x: number) {
@@ -329,7 +329,7 @@ function patternPeriod(c: ComponentBuilder, recipe: Recipe, feeds: readonly Craf
 const PatternCell = component({ name: "PatternCell", params: { recipe: pistonRecipe, faces: 4 } }, (c, { recipe, faces }) => {
   const feeds = patternCrafterFeeds(recipe, faces);
   const out = placeSeededCrafter(c, recipe, 0);
-  const cover = c.block(c.material(M.solid)).at([0, 1, 0]);
+  const cover = c.block(M.support).at([0, 1, 0]);
   c.input("fire", cover, { kind: "signal", description: "One rising edge per craft." });
   c.output("out", out.down, { item: recipe.result });
   // Shortest arcs on the perimeter lead each lit torch to the gate at (-2,-2,-3).
@@ -340,7 +340,7 @@ const PatternCell = component({ name: "PatternCell", params: { recipe: pistonRec
     const at = (v: Vec3) => turn(v, k);
     const hopper = c.block(B.hopper().outputTo(turnDir("east", k))).at(at([-1, 0, 0]));
     const comparator = c.block(B.comparator("compare").signalTowards(turnDir("north", k))).at(at([-1, 0, -1]));
-    c.block(c.material(M.solid)).below(comparator);
+    c.block(M.support).below(comparator);
     supportedDust(c, at([-1, 0, -2]));
     supportedDust(c, at([-2, 0, -2]));
     c.block(B.of("minecraft:redstone_wall_torch", { facing: turnDir("west", k), lit: true })).at(at([-3, -1, -2]));
@@ -359,7 +359,7 @@ const PatternCell = component({ name: "PatternCell", params: { recipe: pistonRec
 const PatternLock = component({ name: "PatternLock" }, (c) => {
   supportedDust(c, [0, 1, 0]);
   const lock = c.block(B.repeater(1).signalTowards("north")).at([0, 1, -1]);
-  c.block(c.material(M.solid)).below(lock);
+  c.block(M.support).below(lock);
   c.input("in", [0, 0, 0], { kind: "signal" });
   c.output("out", lock, { kind: "signal" });
 });
@@ -489,12 +489,12 @@ export const CrafterRow = component(
         for (let z = 4; z >= -5; z--) {
           if (z === 0) {
             c.block(B.repeater(1).signalTowards("north")).at([-5, -2, z]);
-            c.block(c.material(M.solid)).at([-5, -3, z]);
+            c.block(M.support).at([-5, -3, z]);
           } else supportedDust(c, [-5, -2, z]);
         }
         supportedDust(c, [-4, -2, -5]);
         c.block(B.repeater(1).signalTowards("east")).at([-3, -2, -5]);
-        c.block(c.material(M.solid)).at([-3, -3, -5]);
+        c.block(M.support).at([-3, -3, -5]);
         c.accept("possible-crosstalk", [-3, -2, -5], "the repeater feeds the output alarm into the drive's lock line, as intended");
         c.note(`Output lock: a backed-up output hopper (≥ 23 items) holds the row; it resumes once the output is taken away (alarm line from x = ${last} at z = 5, y = -2).`);
       }
@@ -503,7 +503,7 @@ export const CrafterRow = component(
     const feeds = patternCrafterFeeds(recipe, 1);
     const item = feeds[0]!.item;
     const n = feeds[0]!.perCraft;
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.support);
     const dust = (p: Vec3) => {
       c.block(wire()).at(p);
       c.block(solid()).at([p[0], p[1] - 1, p[2]]);
@@ -567,17 +567,17 @@ export const CrafterRow = component(
 function outputAlarms(c: ComponentBuilder, xs: readonly number[], toX: number) {
   for (const x of xs) {
     c.block(B.comparator("compare").signalTowards("south")).at([x, -2, 1]);
-    c.block(c.material(M.solid)).at([x, -3, 1]);
+    c.block(M.support).at([x, -3, 1]);
     c.accept("possible-crosstalk", [x, -2, 1], "the comparator reads the output hopper behind it; it powers nothing but the threshold dust");
     supportedDust(c, [x, -2, 2]);
     supportedDust(c, [x, -2, 3]);
     c.block(B.repeater(1).signalTowards("south")).at([x, -2, 4]);
-    c.block(c.material(M.solid)).at([x, -3, 4]);
+    c.block(M.support).at([x, -3, 4]);
   }
   for (let x = Math.max(...xs); x >= toX; x--) {
     if (x > toX && (x % 8 === 3 || x % 8 === -5)) {
       c.block(B.repeater(1).signalTowards("west")).at([x, -2, 5]);
-      c.block(c.material(M.solid)).at([x, -3, 5]);
+      c.block(M.support).at([x, -3, 5]);
     } else supportedDust(c, [x, -2, 5]);
   }
 }
@@ -603,7 +603,7 @@ const RowDrive = component({ name: "RowDrive", params: { count: 2, on: false, pe
   c.connect(clock.port("out"), c.port("clock"));
   const diode = (p: Vec3, towards: "north" | "west" | "east") => {
     const repeater = c.block(B.repeater(1).signalTowards(towards)).at(p);
-    c.block(c.material(M.solid)).below(repeater);
+    c.block(M.support).below(repeater);
   };
   diode([-2, -2, -6], "north");
   const last = 8 * (count - 1);

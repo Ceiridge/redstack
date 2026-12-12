@@ -20,7 +20,7 @@ export function stemZ(i: number): number {
  * points from the lane into the three-cell pocket. Returns the pocket's far cell, where items go in.
  */
 export function seamInlet(c: ComponentBuilder, wet: Vec3, dry: Vec3, dir: 1 | -1, far?: { readonly floor?: Block; readonly wall?: Block; readonly lid?: boolean }): Vec3 {
-  const solid = () => B.of(c.material(M.solid));
+  const solid = () => c.materialBlock(M.wall);
   const [, y, z] = wet;
   c.block(B.chest().with({ waterlogged: true, facing: dir > 0 ? "west" : "east" })).at(wet);
   c.block(B.of("iron_trapdoor", { half: "top", open: false, waterlogged: false, facing: "north", powered: false })).at(dry);
@@ -65,8 +65,8 @@ export const KelpStemRow = component(
   },
   (c, { stems, height, cutPeriod }) => {
     if (!Number.isSafeInteger(stems) || stems < 1) throw new Error("KelpStemRow: use a positive integer for stems.");
-    const solid = () => B.of(c.material(M.solid));
-    const glass = () => B.of(c.material(M.glass));
+    const solid = () => c.materialBlock(M.wall);
+    const glass = () => c.materialBlock(M.window);
     const cut = 4;
     const top = cut + height - 1;
     const stream = top - 1;
@@ -189,7 +189,7 @@ export const KelpStemRow = component(
  *   y1  block      repeater       trigger dust
  */
 function side(c: ComponentBuilder, s: -1 | 1, z: number, stem: boolean) {
-  const solid = () => B.of(c.material(M.solid));
+  const solid = () => c.materialBlock(M.wall);
   const at = (x: number, y: number): Vec3 => [s * x, y, z];
   const inward = s < 0 ? "east" : "west";
   for (let x = 1; x <= 4; x++) c.block(solid()).at(at(x, 0));
@@ -229,7 +229,7 @@ function side(c: ComponentBuilder, s: -1 | 1, z: number, stem: boolean) {
     else c.keepClear(at(x, 3));
   }
   // Lane ceiling; the west side carries the piston and its trigger line
-  c.block(s < 0 && stem ? B.piston().pushing("east") : s < 0 ? solid() : B.of(c.material(M.glass))).at(at(1, 4));
+  c.block(s < 0 && stem ? B.piston().pushing("east") : s < 0 ? solid() : c.materialBlock(M.window)).at(at(1, 4));
   c.block(solid()).at(at(2, 4));
   c.block(solid()).at(at(3, 4));
   if (s < 0) c.block(joint ? B.repeater(1).signalTowards("south") : B.of("redstone_wire")).at(at(2, 5));
@@ -267,7 +267,7 @@ export const SmokerBank = component(
   },
   (c, { cells, fuel, itemsPerFuel, crafterPeriod, exit }) => {
     if (!Number.isSafeInteger(cells) || cells < 1) throw new Error("SmokerBank: use a positive integer for cells.");
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.wall);
     const lineEnds = new Set<number>();
     for (let z = SMOKERS_PER_LINE - 1; z < cells; z += SMOKERS_PER_LINE) lineEnds.add(z);
     lineEnds.add(cells - 1);
@@ -401,7 +401,7 @@ const StackLayer = component(
     params: { cells: 12, exit: true, transfer: true, crafterPeriod: 16 },
   },
   (c, { cells, exit, transfer, crafterPeriod }) => {
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.wall);
     const L = cells;
     // Inlet slice. Kelp falls into the far pocket cell from above; items bounced up out of the open
     // pocket and over its walls (half the harvest lost), so the two inner pocket cells have a lid.
@@ -497,7 +497,7 @@ export const SmokerStack = component(
   (c, { layers, cells, fuel, itemsPerFuel, crafterPeriod, northGaps, merge }) => {
     if (!Number.isSafeInteger(layers) || layers < 1) throw new Error("SmokerStack: use a positive integer for layers.");
     if (cells > SMOKERS_PER_LINE) throw new Error(`SmokerStack: an output line carries ${SMOKERS_PER_LINE} smokers; use cells ≤ ${SMOKERS_PER_LINE}.`);
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.wall);
     const L = cells;
     for (let k = 0; k < layers; k++) {
       const y = -4 * k;
@@ -556,7 +556,7 @@ export const TapLane = component(
     params: { length: 16, taps: [0] as readonly number[], tapFacing: "down" as "down" | "east" | "west" | "north" | "south", item: "minecraft:bone_block", perTap: 9_000 },
   },
   (c, { length, taps, tapFacing, item, perTap }) => {
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.wall);
     const L = length;
     if (taps.some((z) => !Number.isInteger(z) || z < 0 || z >= L)) throw new Error(`TapLane: taps must be cells 0 … ${L - 1}.`);
     c.input("in", [[2, 0, -1], [3, 0, -1], [4, 0, -1]], { item, description: "Loose items dropped into the inlet pocket." });

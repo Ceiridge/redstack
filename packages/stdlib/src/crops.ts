@@ -30,7 +30,7 @@ const ROW_SURVIVAL_BASIS: RateBasis = "measured";
 
 /** Cactus column on soil on a support block, with its growth space kept free. */
 function cactusColumn(c: ComponentBuilder) {
-  const support = c.block(B.of(c.material(M.solid)));
+  const support = c.block(M.support);
   const soil = c.block(B.of(c.material(M.cactusSoil))).above(support);
   const cactus = c.block(B.cactus()).above(soil);
   // The column grows into the cell above; the one above that stays free so items do not bounce back.

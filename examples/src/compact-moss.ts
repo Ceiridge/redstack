@@ -1,4 +1,4 @@
-import { B, type ComponentBuilder, type Vec3, assembly, component, material } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, component, material } from "@redstack/core";
 import { Chest, CompostCell, TorchClock } from "@redstack/stdlib";
 import { scenario } from "@redstack/testing";
 
@@ -21,7 +21,7 @@ function buildBed(c: ComponentBuilder, solid: string) {
   c.block("minecraft:moss_block").at([0, -3, 0]);
   for (const x of lanes) {
     c.block(B.piston().pushing("south")).at([x, 0, -5]);
-    c.line(B.stone(), [x, 0, -4], "south", 8);
+    c.line(M.wall, [x, 0, -4], "south", 8);
     c.block("minecraft:obsidian").at([x, 0, 4]);
   }
   // Keep the top of the bed open for growth, the gate and the stream over the catch hoppers.
