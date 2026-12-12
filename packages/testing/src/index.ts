@@ -329,6 +329,34 @@ export interface TestBackend {
   run(scenario: Scenario): Promise<TestReport>;
 }
 
+/**
+ * One input change on a redstone design and the levels it causes: the `before` steps flip levers and let the design
+ * run (the history: a start state, or the earlier steps of a sequence), then the `flip` levers are flipped together
+ * (tick 0) and each probe cell is read at each of `ticks`. Positions in assembly coordinates. For logic
+ * testbenches (@redstack/logic).
+ */
+export interface SignalTraceRequest {
+  readonly assembly: ResolvedAssembly;
+  readonly before: ReadonlyArray<{ readonly flip: readonly Vec3[]; readonly waitTicks: number }>;
+  readonly flip: readonly Vec3[];
+  readonly ticks: readonly number[];
+  /** Cells whose block shows a powered state: an iron trapdoor, a note block, a lamp (`powered` or `lit`) */
+  readonly probes: readonly Vec3[];
+}
+
+/** The probes' levels (true = powered) at one tick after the flip */
+export interface SignalSample {
+  readonly tick: number;
+  readonly powered: readonly boolean[];
+}
+
+/** A backend that can read block states tick by tick (mc-tick). */
+export interface SignalTracer {
+  readonly id: string;
+  /** One result per request, in order: the samples at the requested ticks */
+  traceSignals(requests: readonly SignalTraceRequest[]): Promise<SignalSample[][]>;
+}
+
 export function missingCapabilities(backend: TestBackend, scenario: Scenario): Capability[] {
   return scenario.requires.filter((c) => !backend.capabilities.has(c));
 }

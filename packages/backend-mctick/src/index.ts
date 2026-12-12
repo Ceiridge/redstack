@@ -11,7 +11,8 @@
  * submodule: `git submodule update --init --checkout vendor/nucleation`).
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +22,9 @@ import {
   type Capability,
   type RunResult,
   type Scenario,
+  type SignalSample,
+  type SignalTraceRequest,
+  type SignalTracer,
   type TestBackend,
   type TestEvent,
   type TestReport,
@@ -49,6 +53,30 @@ interface NativeResponse {
   samples: Array<{ tick: number; stored: Record<string, number> }>;
   groundItems: Array<{ item: string; count: number; pos: [number, number, number] }>;
   msPerTick?: number;
+  probes?: Array<{ at: [number, number, number]; block: string }>;
+}
+
+/** Whether a block state descriptor ("minecraft:iron_trapdoor[open=true,powered=true]") shows power */
+export function poweredState(descriptor: string): boolean {
+  return /[[,](powered|lit)=true[,\]]/.test(descriptor);
+}
+
+/** Runs the native tool on one request without blocking, so several can run at once */
+function runNative(binary: string, request: unknown): Promise<NativeResponse> {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"] });
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (c: Buffer) => chunks.push(c));
+    child.on("error", reject);
+    child.on("close", () => {
+      try {
+        resolvePromise(JSON.parse(Buffer.concat(chunks).toString()) as NativeResponse);
+      } catch (e) {
+        reject(new Error(`mc-tick: unreadable answer (${String(e)})`));
+      }
+    });
+    child.stdin.end(JSON.stringify(request));
+  });
 }
 
 export function defaultBinary(): string {
@@ -126,7 +154,7 @@ export function toStructureSnbt(
   return { snbt, offset };
 }
 
-export class McTickBackend implements TestBackend {
+export class McTickBackend implements TestBackend, SignalTracer {
   readonly id = "mc-tick";
   readonly capabilities: ReadonlySet<Capability> = new Set<Capability>(["redstone", "block-updates", "items", "random-ticks"]);
   readonly #opts: McTickOptions;
@@ -153,6 +181,55 @@ export class McTickBackend implements TestBackend {
     if (env.hopperTransferTicks !== 8 || env.hopperAmount !== 1 || Object.keys(env.growthModifiers).length) {
       out.push("Spigot/Paper settings cannot be emulated");
     }
+    return out;
+  }
+
+  /**
+   * Levels tick by tick. The tool reads block states only at the end of a run, so every sample is its own run from
+   * a fresh placement: deterministic redstone gives the same history each time. Runs go in parallel.
+   */
+  async traceSignals(requests: readonly SignalTraceRequest[]): Promise<SignalSample[][]> {
+    const binary = this.#opts.binary ?? defaultBinary();
+    if (!existsSync(binary)) throw new Error(`mc-tick tool not built: ${binary} (run pnpm mctick:build).`);
+    const jobs: Array<{ request: number; tick: number; body: unknown }> = [];
+    for (const [i, r] of requests.entries()) {
+      const { snbt, offset } = toStructureSnbt(r.assembly);
+      const rel = (p: Vec3) => sub(p, offset);
+      for (const tick of r.ticks) {
+        jobs.push({
+          request: i,
+          tick,
+          body: {
+            snbt,
+            settle: "placement",
+            dataVersion: DATA_VERSION,
+            seed: this.#opts.seed ?? 1,
+            actions: [
+              ...r.before.flatMap((step) => [...step.flip.map((at) => ({ type: "use", at: rel(at) })), { type: "wait", ticks: step.waitTicks }]),
+              ...r.flip.map((at) => ({ type: "use", at: rel(at) })),
+              ...(tick > 0 ? [{ type: "wait", ticks: tick }] : []),
+            ],
+            durationTicks: 0,
+            sampleEvery: 1,
+            containers: [],
+            items: [],
+            probes: r.probes.map(rel),
+          },
+        });
+      }
+    }
+    const out: SignalSample[][] = requests.map(() => []);
+    let next = 0;
+    const worker = async () => {
+      for (let j = next++; j < jobs.length; j = next++) {
+        const job = jobs[j]!;
+        const res = await runNative(binary, job.body);
+        if (!res.ok) throw new Error(`mc-tick: ${res.error}`);
+        out[job.request]!.push({ tick: job.tick, powered: (res.probes ?? []).map((p) => poweredState(p.block)) });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, availableParallelism() - 1) }, worker));
+    for (const samples of out) samples.sort((x, y) => x.tick - y.tick);
     return out;
   }
 

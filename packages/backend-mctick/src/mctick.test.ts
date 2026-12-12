@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
 import { B, assembly, component } from "@redstack/core";
 import { scenario } from "@redstack/testing";
-import { McTickBackend, defaultBinary, toStructureSnbt } from "./index.js";
+import { McTickBackend, defaultBinary, poweredState, toStructureSnbt } from "./index.js";
 
 const Supply = component({ name: "Supply" }, (c) => {
   const chest = c.block(B.chest());
@@ -30,6 +30,15 @@ describe("structure SNBT", () => {
   });
 });
 
+describe("signal states", () => {
+  it("reads powered and lit from a block state", () => {
+    assert.equal(poweredState("minecraft:iron_trapdoor[open=true,powered=true]"), true);
+    assert.equal(poweredState("minecraft:iron_trapdoor"), false);
+    assert.equal(poweredState("minecraft:redstone_wall_torch[facing=east,lit=true]"), true);
+    assert.equal(poweredState("minecraft:repeater[delay=1,facing=west,locked=false,powered=false]"), false);
+  });
+});
+
 describe("mc-tick backend", { skip: !existsSync(defaultBinary()) && "native tool not built (pnpm mctick:build)" }, () => {
   it("moves items through a routed hopper chain at hopper speed", async () => {
     const s = scenario(farm(), {
@@ -48,5 +57,18 @@ describe("mc-tick backend", { skip: !existsSync(defaultBinary()) && "native tool
     const Cactus = component({ name: "Cactus" }, (c) => void c.block(B.cactus()).above(c.block(B.of("minecraft:sand"))));
     const s = scenario(assembly("c", (f) => void f.add(Cactus)).resolve(), { durationTicks: 20 });
     await assert.rejects(new McTickBackend().run(s), /minecraft:cactus/);
+  });
+
+  it("traces levels tick by tick: a torch turns off two game ticks after its block is powered", async () => {
+    const a = assembly("torch", (f) => {
+      f.block(B.stone()).at([0, 0, 0]);
+      f.block(B.of("minecraft:lever", { face: "floor", facing: "east", powered: false })).at([0, 1, 0]);
+      f.block(B.of("minecraft:redstone_wall_torch", { facing: "east", lit: true })).at([1, 0, 0]);
+      f.block(B.of("minecraft:iron_trapdoor", { facing: "north", half: "bottom", open: false, powered: false, waterlogged: false })).at([2, 0, 0]);
+    }).resolve();
+    const [samples] = await new McTickBackend().traceSignals([
+      { assembly: a, before: [{ flip: [], waitTicks: 10 }], flip: [[0, 1, 0]], ticks: [0, 1, 2, 3], probes: [[1, 0, 0], [2, 0, 0]] },
+    ]);
+    assert.deepEqual(samples!.map((s) => s.powered), [[true, true], [true, true], [false, false], [false, false]]);
   });
 });
