@@ -5,6 +5,7 @@ import { adderVectors, carryChains, ROM_WORDS } from "./benches.js";
 import { COMPACT_SLICE, CompactFullAdder, compactAdder } from "./compact.js";
 import { And, Latch, Not, Or, Xor } from "./cells.js";
 import { and, circuit, decoder, fullAdder, halfAdder, nor, not, or, placeCells, rom, xor } from "./netlist.js";
+import { REGISTER_DELAYS, lineRepeaters, register } from "./register.js";
 import { testbench } from "./testbench.js";
 
 describe("netlists", () => {
@@ -179,5 +180,59 @@ describe("compact adder", () => {
     assert.deepEqual(runChecks(a).filter((d) => d.severity === "error").map((d) => d.message), []);
     const into = a.connections.filter((c) => c.from.instanceId.startsWith("row/")).map((c) => `${c.from.instanceId}>${c.to.instanceId}.${c.to.port}`);
     assert.deepEqual(into, [0, 1, 2, 3].map((i) => `row/d${i}>adder/bit${i}.b`));
+  });
+});
+
+describe("register", () => {
+  it("tiles low and high bits on a 2-block pitch with no error and no contact warnings", () => {
+    for (const n of [1, 4, 9]) {
+      const a = assembly("t", (x) => void x.add(register(n))).resolve();
+      const findings = runChecks(a);
+      assert.deepEqual(findings.filter((d) => d.severity === "error").map((d) => d.message), [], `${n} bits`);
+      // Open ports aside (the test leaves d, q and we unwired)
+      assert.deepEqual(findings.filter((d) => d.severity === "warning" && d.code !== "unconnected-port").map((d) => `${d.code}: ${d.message}`), [], `${n} bits`);
+    }
+  });
+
+  it("has its d and q ports at one height on both kinds of bit, so its buses line up with other tiles", () => {
+    const t = register(4).instantiate();
+    assert.deepEqual(t.portView.get("d")!.cells, [0, 1, 2, 3].map((i) => [0, 0, 2 * i]));
+    assert.deepEqual(t.portView.get("q")!.cells, [0, 1, 2, 3].map((i) => [8, 0, 2 * i]));
+    assert.equal(t.portView.get("q")!.kind, "bus");
+  });
+
+  it("drives the compact adder's a bus with one connect, without contact warnings", () => {
+    const a = assembly("t", (x) => {
+      const adder = x.add(compactAdder(4), undefined, "adder").at([0, 0, 0]);
+      // q (8, 0, 2i) lands on the adder's a blocks (0, 0, 2i + 1)
+      const reg = x.add(register(4), undefined, "reg").at([-8, 0, 1]);
+      x.connect(reg.port("q"), adder.port("a"));
+    }).resolve();
+    const findings = runChecks(a);
+    assert.deepEqual(findings.filter((d) => d.severity === "error").map((d) => d.message), []);
+    assert.deepEqual(findings.filter((d) => d.code === "possible-crosstalk" && d.severity !== "info").map((d) => d.message), []);
+    assert.deepEqual(a.connections.filter((c) => c.from.instanceId.startsWith("reg/bit")).map((c) => c.to.instanceId), [0, 1, 2, 3].map((i) => `adder/bit${i}`));
+  });
+
+  it("refreshes a hold line only where a branch would get no power", () => {
+    // Bottom line from z = -1: branches at 2, 6, 10 reach (15 - 11 - 2 = 2); 14 needs a repeater in front of it
+    assert.deepEqual(lineRepeaters(-1, [2, 6, 10]), []);
+    assert.deepEqual(lineRepeaters(-1, [2, 6, 10, 14, 18, 22, 26, 30]), [13, 29]);
+    // Top line from z = -2: 4 and 8 reach, 12 does not
+    assert.deepEqual(lineRepeaters(-2, [4, 8, 12, 16]), [11]);
+  });
+
+  it("declares d → q equal on both kinds of bit and adds the line repeaters to we → q", () => {
+    assert.equal(REGISTER_DELAYS.dToQ, REGISTER_DELAYS.dToQHigh);
+    const timing = (n: number) => {
+      const a = assembly("t", (x) => {
+        const r = x.add(register(n));
+        x.expose("we", r.port("we"));
+        for (let i = 0; i < n; i++) x.expose(`q${i}`, r.port(`q${i}`));
+      }).resolve();
+      return Object.fromEntries(analyzeTiming(a).ends.map((e) => [e.end.label, e.from.find((f) => f.from.label === "we")!.maxTicks]));
+    };
+    // Low bits: a torch and the bottom line; high bits: three torches and the top line; bit 5 behind a top repeater
+    assert.deepEqual(timing(6), { q0: 12, q1: 14, q2: 12, q3: 14, q4: 12, q5: 16 });
   });
 });

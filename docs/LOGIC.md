@@ -14,6 +14,7 @@ The signal runs east in every cell. An input is a block that a wire powers. When
 | `And` | torch form: two inverters into a NOR; inputs 2 blocks apart | 4 | 4, 4 |
 | `Xor` | comparator form: a − b and b − a (subtract mode) into one block; every comparator input comes through repeaters at strength 15 | 6 | 6, 6 |
 | `Latch` | repeater lock: the data repeater follows `d` while `hold` is off | d → out 2; hold released → out 4 | 2 / 4, same |
+| `RegisterBit` | a `Latch` on the 2-block pitch, low or high (see [Register](#register-on-a-2-block-pitch)) | d → q 8; hold released → q 10 (low), 8 (high) | d → q 8; we → q 12 = 2 + 10 and 14 = 6 + 8 (mc-tick; Fabric not yet) |
 | `InputPin` | lever on a block (on = 1) | 0 | |
 | `Probe` | iron trapdoor: open while powered | 0 | |
 
@@ -87,12 +88,35 @@ A slice owns two vertical planes: z = 0 ("E") and z = 1 ("O"). An O cell touches
 - At one (x, y), dust in one plane may only sit beside air, a block that no torch or diode powers strongly, or a repeater. Dust also joins dust one block higher in the other plane unless a solid block covers the lower dust.
 - A torch on the z face of a block in the other plane ("via") is the only clean way from one plane to the other. It inverts. The block above it is strongly powered.
 - A comparator facing x cannot get a side input of its own: its side cells are shared with the neighbour's identical comparator. A comparator facing z is a chain from slice to slice. So the carry is the only comparator. The XNORs are torch logic.
-- A repeater lock cannot tile either: the lock repeater's back is the next slice's data repeater. A register on a 2-block pitch needs bits that alternate in height (see the experiment).
+- A repeater lock cannot tile either: the lock repeater's back is the next slice's data repeater. `register(n)` therefore alternates its bits in height (see [Register](#register-on-a-2-block-pitch)).
 - An XNOR with both inputs on one side and the output on the other is not planar (K3,3). Every slice needs crossings: a torch tower in one plane beside a repeater line in the other, or a via pair.
 
 The details and the wrong turns are in [the experiment](experiments/logic-cells.md#compact-adder-on-a-2-block-pitch).
 
 [`examples/src/eight-bit-adder.ts`](../examples/src/eight-bit-adder.ts) is the template for the 8-bit adder.
+
+## Register on a 2-block pitch
+
+`register(n)` ([`register.ts`](../packages/logic/src/register.ts)) is n D latches with one write enable `we`. Bits lie 2 blocks apart along z, like the compact adder. While `we` is on, q follows d. While `we` is off, q keeps its level. The ports are `d0`…, `q0`…, `we` and the bus ports `d` and `q`. All d ports are blocks at y = 0 on the west face, and all q ports are cells at y = 0 on the east face. So the buses line up with other tiles on the pitch.
+
+| | `register(n)` |
+|---|---|
+| One bit | 8 × 3 × 3 blocks (the hold branch reaches into the next bit), 22 blocks |
+| 4 bits | 8 × 8 × 11, 132 blocks (with the `we` tower and the two hold lines) |
+| 8 bits | 8 × 8 × 19, 252 blocks |
+| d → q (we on) | 8 game ticks on every bit |
+| we on → q | 12 (low bits), 14 (high bits), + 2 behind each line repeater (8 bits: up to 16) |
+
+Each bit stores in a repeater R that a second repeater L locks from the side (the `Latch` cell). On a 2-block pitch L must point along z, so L's back lies in the next bit's plane, where that bit has its own R. The bits therefore alternate in height:
+
+- **Low bits** (even i) store at y = 0. L's back is a block in the next bit's plane at y = 0. Dust from the bottom hold line powers it.
+- **High bits** (odd i) store at y = 2. A torch on top of d takes the input up and inverts it. R stores NOT d. A torch on R's output block inverts it back, and a dust staircase brings it down to a repeater at y = 0. L's back is a block in the next bit's plane at y = 2. Dust from the top hold line powers it.
+- **Hold lines.** Two dust lines run along z through every plane, at (4, −2) and (4, 4). A torch tower at the north end (z = −2) drives both from `we`. One torch gives hold = NOT `we` on the bottom line, three torches give hold on the top line. A line gets a repeater only where its strength would not reach the next branch (`lineRepeaters`). That happens first at bit 5 (top line) and bit 6 (bottom line).
+- **Saved state.** The schematic is saved with `we` off and every d off: the lock repeaters are on, the data repeaters locked, and the high bits' data repeaters on (they store NOT d).
+
+**Hold time.** The value that d has when `we` goes off is kept if d stays unchanged for 8 game ticks after that (plus 2 per line repeater before the bit). The lock reaches the high bits through three torches and L. The benches never change d in the same step as a falling `we`.
+
+[`examples/src/four-bit-register.ts`](../examples/src/four-bit-register.ts) is the template: the register, levers and trapdoors, the reference and the bench.
 
 ## Bus ports
 

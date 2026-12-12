@@ -8,6 +8,7 @@ import { rippleAdder } from "./adders.js";
 import { bufferRow, compactAdder } from "./compact.js";
 import { And, Fanout, Latch, Not, Or, Xor } from "./cells.js";
 import { circuit, decoder, fullAdder, halfAdder, rom } from "./netlist.js";
+import { register } from "./register.js";
 import { type Bits, type RunOptions, type Testbench, pseudoRandom, testbench } from "./testbench.js";
 
 /** A bench and how to run it */
@@ -68,6 +69,39 @@ export function adderVectors(n: number, count: number): number[] {
     ...carryChains(n).map(([, to]) => to),
   ];
   return [...new Set([...edges, ...pseudoRandom(2 * n + 1, count)])].filter((x) => x !== 0);
+}
+
+/**
+ * Input vectors (d0…, then we) that drive an n-bit register through writes and holds, one input group at a time:
+ * every value is set with we off, written (we on), held (we off), then the data change under hold; then, with we on,
+ * every d bit toggled alone (q follows) and we taken again. d never changes in the same step as a falling we (the
+ * latch's hold time: see REGISTER_DELAYS).
+ */
+export function registerSequence(n: number): number[] {
+  const we = 1 << n;
+  const ones = (1 << n) - 1;
+  const alt = Array.from({ length: n }, (_, i) => (i % 2) << i).reduce((x, y) => x | y, 0);
+  const values = [...new Set([ones, alt, ones & ~alt, 0, ...pseudoRandom(n, 3)])];
+  const out: number[] = [];
+  for (const v of values) out.push(v, v | we, v, ~v & ones);
+  // Transparent: every bit toggled alone while we is on, then hold the last value and change d under it
+  let v = 0;
+  out.push(we);
+  for (let i = 0; i < n; i++) out.push((v ^= 1 << i) | we);
+  for (let i = 0; i < n; i++) out.push((v ^= 1 << i) | we);
+  out.push(alt | we, alt, ones);
+  return out;
+}
+
+/** An n-bit register's bench: q follows d while we is on, keeps its level while we is off */
+export function registerBench(n: number): Testbench {
+  const inputs = [...Array.from({ length: n }, (_, i) => `d${i}`), "we"];
+  const outputs = Array.from({ length: n }, (_, i) => `q${i}`);
+  return testbench(`register-${n}`, register(n), {
+    inputs,
+    outputs,
+    reference: (x, prev) => Object.fromEntries(outputs.map((q, i) => [q, x["we"] ? !!x[`d${i}`] : !!prev[q]])),
+  });
 }
 
 export const BENCHES: Readonly<Record<string, BenchSpec>> = {
@@ -166,5 +200,32 @@ export const BENCHES: Readonly<Record<string, BenchSpec>> = {
       });
     },
   },
+  // The register drives the compact adder's a bus with one connect (b = 0, cin = 0): s shows the stored value
+  "register-adder-4": {
+    make: () => {
+      const n = 4;
+      const design = component({ name: "RegisterAdder4", description: "register on the adder's a bus", status: "draft" }, (c) => {
+        const adder = c.add(compactAdder(n), undefined, "adder").at([0, 0, 0]);
+        const reg = c.add(register(n), undefined, "reg").at([-8, 0, 1]);
+        c.connect(reg.port("q"), adder.port("a"));
+        for (let i = 0; i < n; i++) {
+          c.expose(`d${i}`, reg.port(`d${i}`));
+          c.expose(`s${i}`, adder.port(`s${i}`));
+        }
+        c.expose("we", reg.port("we"));
+      });
+      const outputs = Array.from({ length: n }, (_, i) => `s${i}`);
+      return testbench("register-adder-4", design, {
+        inputs: [...Array.from({ length: n }, (_, i) => `d${i}`), "we"],
+        outputs,
+        reference: (x, prev) => Object.fromEntries(outputs.map((o, i) => [o, x["we"] ? !!x[`d${i}`] : !!prev[o]])),
+      });
+    },
+    run: { sequence: registerSequence(4) },
+  },
+  "register-1": { make: () => registerBench(1), run: { sequence: registerSequence(1) } },
+  "register-4": { make: () => registerBench(4), run: { sequence: registerSequence(4) } },
+  // Long enough for a repeater in each hold line
+  "register-8": { make: () => registerBench(8), run: { sequence: registerSequence(8) } },
   "compact-adder-8": { make: () => adderBench(8, "compact"), run: { transitions: "toggles", vectors: adderVectors(8, 200), extra: carryChains(8) } },
 };

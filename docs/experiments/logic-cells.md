@@ -72,3 +72,29 @@ On a 2-block pitch every cell of the second plane (z = 1) touches the first plan
 2. **A carry tap latched the carry.** Dust beside the carry node N picked up the carry for the sum, but dust beside a block also points into it: N powered the dust, the dust powered N, and the carry stayed on once set. The sum now takes NOT carry from a torch on top of N (a torch cannot feed back) and inverts once more in the second unit.
 3. **The XNOR net powered the generate block.** The dust that joins AND and NOR started beside the AND block, which therefore was powered whenever kill was on. The torch under the carry comparator's block (NOT G) went off, the generate torch came on: carry out = 1 for a = b = 0. A repeater between the AND block and the net fixed it.
 4. **The testbench could not wire the 4-bit adder.** Pins counted as taken per column (x, z), so the b pin (3 rows above the a pin) moved 2 blocks south into the next bit's column, and the wire found no route. Pins now take their two cells only.
+
+## Register on the 2-block pitch
+
+**Question.** Can a repeater-lock register tile on the adder's 2-block pitch, with all d ports and all q ports at one height? Do its delays measure as declared?
+
+**Setup.** `register(n)` (`packages/logic/src/register.ts`) on the testbench with a `sequence` (`registerSequence(n)`): for 7 values (all ones, alternating bits, their complement, zero and 3 fixed pseudo-random values) set d with `we` off, write (`we` on), hold (`we` off), then change d under hold. Then, with `we` on, toggle every d bit alone twice, and hold again. d never changes in the same step as a falling `we`. Benches `register-1` (14 steps), `register-4` (36 steps) and `register-8` (48 steps, a repeater in each hold line).
+
+**Result (mc-tick).**
+
+| Bench | d → q | we → q | Settles after (analysis) |
+|---|---|---|---|
+| register-1 | 8 → 8 | 12 → 12 | 12 (12) |
+| register-4 | 8 → 8 on every bit | low bits 12 → 12, high bits 14 → 14 | 14 (14) |
+| register-8 | 8 → 8 on every bit | 12, 14, and 16 → 16 for bits 5 and 7 (behind the top line's repeater) | 16 (16) |
+
+Every output equals the reference after every step: held values stay when d changes under hold, and written values appear. Fabric: not run yet (the benches `register-1`, `register-4`, `register-8` and `four-bit-register` are listed for it).
+
+### How the layout was found
+
+The register was drawn on paper against the plane rules of the compact adder and passed on mc-tick at the first run. The ideas that did not work on paper:
+
+1. **One hold line along x = 1.** The lock repeaters, the data repeaters and their supports fill the column x = 1 in every plane between y = −1 and y = 2. A line along z needs a free (x, y) in every plane.
+2. **Dust beside L's back block, fed from the side.** Dust powers a block only if it points into it. Dust with one connection along x points along x, not along z, and a plain block makes no connection. So the dust that powers L's back must run towards it along x: (2, 0) → (1, 0), fed from a staircase.
+3. **A repeater in front of L's back.** Its own back is again in the next bit's plane, at the height of that bit's data repeater: the same conflict one block further.
+4. **Ports at alternating heights.** The simplest bits store at y = 0 and y = 2 with their ports at the same heights. Such a bus does not line up with the adder's or a buffer row's. The high bit now goes up through a torch on its d block and comes down through a torch and a dust staircase. Two inversions cancel, and d → q is 8 game ticks on both kinds of bit (the low bit's last repeater is set to 3 for that).
+5. **A hold line that ripples from bit to bit.** A high bit's hold can come from the next low bit's hold through two torches. But each pair of bits would add 4 game ticks, so the lines run straight and are refreshed only where their strength runs out.
