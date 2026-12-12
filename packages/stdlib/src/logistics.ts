@@ -54,10 +54,12 @@ export const SupplyChest = component(
     name: "SupplyChest",
     description: "Chest refilled from outside, feeding the block below it (hoppers pull from containers above).",
     status: "game-tested",
-    params: { item: "minecraft:cobblestone", perHour: 1_000_000 },
+    params: { item: "minecraft:cobblestone", perHour: 1_000_000, double: false },
   },
-  (c, { item, perHour }) => {
-    const chest = c.block(B.chest());
+  (c, { item, perHour, double }) => {
+    // `double`: a second half east of it; the hopper below one half draws from both
+    const chest = c.block(double ? B.chest().with({ facing: "south", type: "right" }) : B.chest());
+    if (double) c.block(B.chest().with({ facing: "south", type: "left" })).nextTo(chest, "east");
     c.note(`Fill this chest with ${item}.`, chest);
     c.viewpoint(chest, "operator");
     c.output("out", chest.down, {

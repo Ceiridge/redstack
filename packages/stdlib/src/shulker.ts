@@ -101,6 +101,7 @@ export const ShulkerLoader = component(
     c.input("boxes", boxHopper, { item: box, description: "empty shulker boxes" });
     c.output("out", out.neighbor("south"), { description: "full shulker boxes" });
     c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "one filling hopper; the output counts items inside boxes");
+    c.consumes(box, hopperItemsPerHour(c.env) / (27 * 64), "game-mechanic", "one box per 27 stacks", { port: "boxes" });
     c.note(`The reference dropper holds ${refItems} × ${reference} (signal 14). Keep the dispenser stocked with empty boxes.`);
     void S;
     void SHULKER_SLOTS;
@@ -264,11 +265,17 @@ export const FastShulkerLoader = component(
     c.block(solid()).at([0, -2, -2]);
     c.block(solid()).at([0, -1, -1]);
 
-    c.input("in", [west, south], { description: "items into the top of either filling hopper" });
+    c.input("in", [west, south], { optional: true, description: "items into the top of either filling hopper" });
+    // One port per filling hopper, for two sources of 9,000 items/h each (a route picks the nearest cell of "in")
+    c.input("inWest", west, { optional: true, description: "the west filling hopper only" });
+    c.input("inSouth", south, { optional: true, description: "the south filling hopper only" });
     c.input("boxes", boxHopper, { item: box, description: "empty shulker boxes" });
     if (out) c.output("out", out.neighbor("south"), { description: "full shulker boxes" });
     else c.output("out", [0, -2, 0], { item: box, description: "full shulker boxes, falling" });
     c.passes("in", "out", 2 * hopperItemsPerHour(c.env), "game-mechanic", "two filling hoppers; the output counts items inside boxes");
+    for (const port of ["inWest", "inSouth"]) c.passes(port, "out", hopperItemsPerHour(c.env), "game-mechanic", "one filling hopper");
+    // A box holds 27 stacks: one empty box per 1,728 items (of a 64-stack item)
+    c.consumes(box, (2 * hopperItemsPerHour(c.env)) / (27 * 64), "game-mechanic", "one box per 27 stacks", { port: "boxes" });
     c.note("Keep the dispenser stocked with empty boxes.");
   },
 );

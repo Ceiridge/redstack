@@ -20,9 +20,9 @@ export const SettleChute = component(
     name: "SettleChute",
     description: "Dropper, cobweb and pressure plate: keeps one or two items lying on the plate. Out: the plate.",
     status: "game-tested",
-    params: { item: "minecraft:shears", perHour: 19 },
+    params: { item: "minecraft:shears", perHour: 19, double: false },
   },
-  (c, { item, perHour }) => {
+  (c, { item, perHour, double }) => {
     const dust = (p: Vec3) => c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     c.block(M.floor).below(plate);
@@ -38,7 +38,9 @@ export const SettleChute = component(
     const dropper = c.block(B.dropper().outputTo("down")).above(web);
     // The hopper feeds the dropper from the west, so the chest sits beside the dropper, not on top: one layer lower
     const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
-    const chest = c.block(B.chest().with({ facing: "east", type: "single" })).above(hopper);
+    // Facing east, a left half joins the half south of it
+    const chest = c.block(B.chest().with({ facing: "east", type: double ? "left" : "single" })).above(hopper);
+    if (double) c.block(B.chest().with({ facing: "east", type: "right" })).nextTo(chest, "south");
     c.note(`Fill this chest with ${item}. One or two lie on the plate below.`, chest);
     c.viewpoint(chest, "operator");
     c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
@@ -67,6 +69,8 @@ export const PulseFeeder = component(
     c.note(`Fill this double chest with ${item}.`, left);
     c.viewpoint(left, "operator");
     c.input("fire", dropper, { kind: "signal", description: "one item per rising edge" });
+    c.input("stock", hopper, { item, optional: true, description: "more stock: a hopper pointing into the feeding hopper" });
+    c.passes("stock", "out", 72_000 / 8, "game-mechanic", "through the feeding hopper, one item per pulse");
     c.output("out", dropper.down, { item, external: true, rate: { perHour: 72_000 / 8, basis: "game-mechanic", note: "at most one hopper's rate" } });
   },
 );
