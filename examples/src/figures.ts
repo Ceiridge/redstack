@@ -47,8 +47,8 @@ if (existsSync(defaultResourcePackPath())) {
   // Hero picture: the blocks only, no findings or flow labels
   const facResolved = factory().resolve();
   writeFileSync("out/factory-3d.html", toHtml(toVizModel(facResolved, undefined, [], { registry }), { glb: meshGlb(facResolved), three }));
-  // The station in the deepslate palette, with a pumpkin just carved at P, as the player sees it while it runs
-  const station = carvingStation.resolve({ palette: "deepslate" });
+  // The station in the deepslate palette with decoration, a pumpkin just carved at P, as the player sees it while it runs
+  const station = carvingStation.resolve({ palette: "deepslate", decor: true });
   const carved = { pos: [3, 0, 0] as const, block: B.of("minecraft:carved_pumpkin", { facing: "west" }), instanceId: "figure" };
   const carving = { ...station, blocks: new Map([...station.blocks, ["3,0,0", carved]]) };
   writeFileSync("out/pumpkin-carving-3d.html", toHtml(toVizModel(carving, undefined, [], { registry }), { glb: meshGlb(carving), three }));
