@@ -16,3 +16,4 @@ export * from "./layout.js";
 export * from "./export.js";
 export * from "./wiring.js";
 export * from "./decor.js";
+export * from "./extent.js";

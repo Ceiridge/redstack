@@ -8,6 +8,7 @@ import type { Diagnostic } from "./diagnostics.js";
 import { DIR_VECTORS, type Dir, type Rotation, type Vec3, add, key, rotateVec, sub } from "./geometry.js";
 import { type BlockRegistry, accepts } from "./registry.js";
 import { dustPoints, isContainer } from "./routing.js";
+import { checkExtent } from "./extent.js";
 import { checkStyle } from "./style-checks.js";
 
 export interface CheckOptions {
@@ -33,6 +34,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkSupport(a),
     ...checkChestPairs(a),
     ...checkVibrations(a, options.registry),
+    ...checkExtent(a),
     ...checkWaterTightness(a),
     ...checkBuffers(a),
     ...checkBuildByHand(a),
