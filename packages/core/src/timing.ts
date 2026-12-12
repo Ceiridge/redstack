@@ -182,9 +182,19 @@ function exposedLabels(a: ResolvedAssembly): Map<string, string> {
     const exp = t.exposed.get(port);
     return exp ? resolve(childPath(path, exp.child), exp.port, depth + 1) : undefined;
   };
+  // A bus of children's signal ports (`c.bus`): its bits, labelled name[k]
+  const bits = (path: string, port: string, depth: number): Array<{ instanceId: string; port: string } | undefined> | undefined => {
+    const t = a.instances.get(path)?.template;
+    if (!t || depth > 32) return undefined;
+    const bus = t.buses?.get(port);
+    if (bus) return bus.map((b) => resolve(childPath(path, b.child), b.port, depth + 1));
+    const exp = t.ports.has(port) ? undefined : t.exposed.get(port);
+    return exp ? bits(childPath(path, exp.child), exp.port, depth + 1) : undefined;
+  };
   for (const name of root.template.portView.keys()) {
     const r = resolve(a.name, name, 0);
     if (r) out.set(nodeKey(r.instanceId, r.port), name);
+    else bits(a.name, name, 0)?.forEach((b, k) => b && out.set(nodeKey(b.instanceId, b.port), `${name}[${k}]`));
   }
   return out;
 }

@@ -194,8 +194,35 @@ export function flatten(root: ComponentTemplate, name: string, env: Environment)
   };
   const resolveEndpoint = (path: string, ep: PortEndpoint) => resolvePort(ep.child ? childPath(path, ep.child) : path, ep.port);
 
+  // A bus made of children's signal ports (`c.bus`), possibly re-exported: its bits, resolved like ports
+  const resolveBus = (path: string, port: string, depth = 0): Array<{ instanceId: string; port: string } | undefined> | undefined => {
+    const t = templates.get(path);
+    if (!t || depth > 32) return undefined;
+    const bits = t.buses?.get(port);
+    if (bits) return bits.map((b) => resolvePort(childPath(path, b.child), b.port));
+    const exp = t.ports.has(port) ? undefined : t.exposed.get(port);
+    return exp ? resolveBus(childPath(path, exp.child), exp.port, depth + 1) : undefined;
+  };
+  const busOf = (path: string, ep: PortEndpoint) => resolveBus(ep.child ? childPath(path, ep.child) : path, ep.port);
+
   const connections: Connection[] = [];
   for (const c of pending) {
+    const fromBits = busOf(c.from.path, c.from.ep);
+    const toBits = busOf(c.to.path, c.to.ep);
+    if (fromBits || toBits) {
+      const label = `${c.from.path}.${c.from.ep.child ? `${c.from.ep.child}.` : ""}${c.from.ep.port} → ${c.to.path}.${c.to.ep.child ? `${c.to.ep.child}.` : ""}${c.to.ep.port}`;
+      if (!fromBits || !toBits) {
+        diagnostics.push({ severity: "error", code: "port-kind", message: `Connection ${label}: a bus of signal ports connects only to another such bus.` });
+      } else if (fromBits.length !== toBits.length) {
+        diagnostics.push({ severity: "error", code: "bus-width", message: `Connection ${label}: bus width ${fromBits.length} ≠ ${toBits.length}.` });
+      } else {
+        fromBits.forEach((from, k) => {
+          const to = toBits[k];
+          if (from && to) connections.push({ from, to });
+        });
+      }
+      continue;
+    }
     const from = resolveEndpoint(c.from.path, c.from.ep);
     const to = resolveEndpoint(c.to.path, c.to.ep);
     if (from && to) connections.push({ from, to });
