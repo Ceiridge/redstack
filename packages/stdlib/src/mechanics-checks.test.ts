@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { B, type Block, type Diagnostic, type Vec3, assembly, component, planPush, runChecks } from "@redstack/core";
 import { mechanicsFor, timing } from "@redstack/mechanics";
+import { HoneyShuttle } from "./index.js";
 
 const mechanics = mechanicsFor("26.3");
 const stone = () => B.stone();
@@ -154,3 +155,11 @@ describe("pulse lengths", () => {
   });
 });
 
+describe("HoneyShuttle", () => {
+  it("accepts what makes a flying machine move: its dock and its sticky pistons dropping their halves", () => {
+    const r = assembly("s", (c) => void c.add(HoneyShuttle, { travel: 8 }).at([0, 0, 0])).resolve();
+    const mine = runChecks(r, { mechanics }).filter((d) => /^(piston-|sticky-piston)/.test(d.code));
+    assert.deepEqual(new Set(mine.map((d) => d.code)), new Set(["piston-blocked", "sticky-piston-drops"]));
+    assert.ok(mine.every((d) => d.severity === "info" && d.message.includes("Accepted:")));
+  });
+});

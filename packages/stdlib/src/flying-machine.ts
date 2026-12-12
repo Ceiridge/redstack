@@ -68,6 +68,11 @@ export const HoneyShuttle = component(
       }
     }
 
+    // The engine works by what the piston checks warn about elsewhere
+    for (const p of [[1, 0, 0], [2, 1, 0]] as const) {
+      c.accept("sticky-piston-drops", p, "the observer's pulse is shorter than the push: the piston leaves the half it pushed behind, which is how a flying machine moves");
+    }
+    c.accept("piston-blocked", [2, 1, 0], "the obsidian dock stops the machine: docked, the pushing piston cannot extend");
     c.input("west", [-2, 0, 0], { kind: "signal", description: "Power beside the west trapdoor: each edge sends a machine docked west to the east." });
     c.input("east", [east + 1, 1, 0], { kind: "signal", description: "Power beside the east trapdoor: each edge sends a machine docked east to the west." });
     c.note(

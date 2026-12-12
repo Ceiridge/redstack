@@ -23,6 +23,7 @@ function buildBed(c: ComponentBuilder, solid: string) {
     c.block(B.piston().pushing("south")).at([x, 0, -5]);
     c.line(M.wall, [x, 0, -4], "south", 8);
     c.block("minecraft:obsidian").at([x, 0, 4]);
+    c.accept("piston-blocked", [x, 0, -5], "as saved, the lane holds stone up to the obsidian; moss grows into it, and moss breaks when pushed, so each push ends at the first moss block");
   }
   // Keep the top of the bed open for growth, the gate and the stream over the catch hoppers.
   for (let z = -2; z <= 3; z++) {

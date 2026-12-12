@@ -27,6 +27,10 @@ export function addLayerSlice(lines = 20, n = 3) {
         seen.add(`${at.join(",")}|${note.text}`);
         f.note(note.text, at);
       }
+      for (const n of i.template.accepted ?? []) {
+        const at = add(i.origin, rotateVec(n.at, i.rotation));
+        if (at[1] >= from && at[1] <= to) f.accept(n.code, at, n.reason);
+      }
     }
     const base = sugarCaneShuttle(lines, n).resolve();
     const lo = [Infinity, Infinity, Infinity];
