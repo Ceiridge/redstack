@@ -79,10 +79,9 @@ export const carvingStation = assembly("pumpkin-carving-station", (f) => {
 export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, look: ResolveOptions = {}): Scenario {
   const r = station.resolve(look);
   const origin = (type: string) => [...r.instances.values()].find((i) => i.template.typeName === type)!.origin;
-  const feeder = origin("PulseFeeder");
   const chute = origin("SettleChute");
-  const chests = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:chest").map((b) => b.pos);
-  const above = (p: readonly number[], dy: number) => [p[0]!, p[1]! + dy, p[2]!] as const;
+  const chests = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:chest");
+  const chestsOf = (part: string) => chests.filter((b) => b.instanceId.startsWith(`${part}#`)).map((b) => b.pos);
   return scenario(r, {
     requires: ["items", "block-updates", "redstone", "fake-player"],
     world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
@@ -93,14 +92,14 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
     // Block by block with updates, as a player builds it: the comparators must read the barrels
     placement: "with-updates",
     actions: [
-      // Both halves of the pumpkin chest above the feeder, and the shears chest above the chute
-      ...chests.filter((p) => p[1] === feeder[1] + 2).map((at) => ({ type: "insert" as const, at, item: "minecraft:pumpkin", count: 27 * 64 })),
-      { type: "insert", at: above(chute, 4), item: "minecraft:shears", count: 27, stack: 1 },
+      // Both halves of the pumpkin chest and the shears chest
+      ...chestsOf("PulseFeeder").map((at) => ({ type: "insert" as const, at, item: "minecraft:pumpkin", count: 27 * 64 })),
+      ...chestsOf("SettleChute").map((at) => ({ type: "insert" as const, at, item: "minecraft:shears", count: 27, stack: 1 })),
       { type: "hold-use", lookAt: [3, 0.5, 0.5], mainHand: "minecraft:shears", offHand: { item: "minecraft:pumpkin", count: 32 } },
       // One spare on the plate, thrown while the player holds shears
       { type: "drop", at: chute, item: "minecraft:shears", count: 1 },
     ],
-    measure: { containers: chests.filter((p) => p[1] < 0), items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds"] },
+    measure: { containers: chestsOf("ChestTower"), items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds"] },
     expectations: [
       { type: "rate-at-least", item: "minecraft:carved_pumpkin", perHour: 0.95 * PUMPKINS_PER_HOUR },
       { type: "matches-flow-model", tolerance: 0.05 },

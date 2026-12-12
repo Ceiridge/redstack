@@ -36,8 +36,9 @@ export const SettleChute = component(
     // few swaps the player has no tool. A short test rarely shows it.
     c.essential([web, ...walls], "keeps every dropped item on the plate (docs/experiments/pumpkin-carving.md, spare shears)");
     const dropper = c.block(B.dropper().outputTo("down")).above(web);
-    const hopper = c.block(B.hopper().outputTo("down")).above(dropper);
-    const chest = c.block(B.chest().with({ facing: "south", type: "single" })).above(hopper);
+    // The hopper feeds the dropper from the west, so the chest sits beside the dropper, not on top: one layer lower
+    const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
+    const chest = c.block(B.chest().with({ facing: "east", type: "single" })).above(hopper);
     c.note(`Fill this chest with ${item}. One or two lie on the plate below.`, chest);
     c.viewpoint(chest, "operator");
     c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
@@ -45,8 +46,8 @@ export const SettleChute = component(
 );
 
 /**
- * One item per pulse, dropped onto the cell below the dropper at the origin. A hopper and a double chest above keep
- * the dropper stocked.
+ * One item per pulse, dropped onto the cell below the dropper at the origin. A hopper west of the dropper and a
+ * double chest on the hopper keep it stocked; beside the dropper rather than above it, they add no layer on top.
  *
  * Ports: `fire` (signal): the dropper. `out` (items): the cell below it.
  */
@@ -59,9 +60,10 @@ export const PulseFeeder = component(
   },
   (c, { item }) => {
     const dropper = c.block(B.dropper().outputTo("down")).at([0, 0, 0]);
-    const hopper = c.block(B.hopper().outputTo("down")).above(dropper);
-    const left = c.block(B.chest().with({ facing: "south", type: "left" })).above(hopper);
-    c.block(B.chest().with({ facing: "south", type: "right" })).nextTo(left, "west");
+    const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
+    // Facing east, a right half joins the half north of it
+    const left = c.block(B.chest().with({ facing: "east", type: "right" })).above(hopper);
+    c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(left, "north");
     c.note(`Fill this double chest with ${item}.`, left);
     c.viewpoint(left, "operator");
     c.input("fire", dropper, { kind: "signal", description: "one item per rising edge" });
