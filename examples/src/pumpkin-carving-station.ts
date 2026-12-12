@@ -74,10 +74,11 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
     // Under the station, below the hoppers it leaves free
     const below = { min: [-4, -9, -6], max: [8, -3, 5] } as const;
     f.layout({ maxNodes: 20_000, weights: { volume: 1, hoppers: 5 }, routeRadius: 6 });
-    const seeds = f.add(FastShulkerLoader).free({ within: below });
+    // DonutSMP's /sell sells the contents of a full box and leaves the empty box: boxes are reused, not bought
+    const seeds = f.add(FastShulkerLoader, { boxesReused: true }).free({ within: below });
     f.route(player.port("dropsWest"), seeds.port("inWest"));
     f.route(player.port("dropsDown"), seeds.port("inSouth"));
-    const carved = f.add(ShulkerLoader).free({ within: below });
+    const carved = f.add(ShulkerLoader, { boxesReused: true }).free({ within: below });
     f.route(player.port("product"), carved.port("in"));
     // Empty boxes as needed: one per 27 stacks. A full box fills one slot of the collecting double chest.
     const BOX = 27 * 64;

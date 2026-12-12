@@ -12,4 +12,12 @@ describe("compare", () => {
     ];
     assert.deepEqual(paretoFront(rows), [true, true, false, true]);
   });
+
+  it("keeps a bigger build on the front when it runs longer unattended", () => {
+    const rows = [
+      { profitPerHour: 644, blocks: 178, volume: 600, unattendedHours: 5.2 },
+      { profitPerHour: 644, blocks: 74, volume: 432, unattendedHours: 0.8 },
+    ];
+    assert.deepEqual(paretoFront(rows), [true, true]);
+  });
 });

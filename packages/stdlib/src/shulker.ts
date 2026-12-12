@@ -44,9 +44,9 @@ export const ShulkerLoader = component(
     name: "ShulkerLoader",
     description: "Fills empty shulker boxes from a hopper and outputs them when full. Inputs: in (items), boxes (empty shulker boxes). Output: out (full boxes).",
     status: "game-tested",
-    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone" },
+    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", boxesReused: false },
   },
-  (c, { box, reference }) => {
+  (c, { box, reference, boxesReused }) => {
     const solid = () => c.materialBlock(M.support);
     const slab = () => B.of("minecraft:smooth_stone_slab", { type: "top", waterlogged: false });
     // The box being filled, the dispenser that places it, the hopper that feeds the dispenser
@@ -101,7 +101,8 @@ export const ShulkerLoader = component(
     c.input("boxes", boxHopper, { item: box, description: "empty shulker boxes" });
     c.output("out", out.neighbor("south"), { description: "full shulker boxes" });
     c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "one filling hopper; the output counts items inside boxes");
-    c.consumes(box, hopperItemsPerHour(c.env) / (27 * 64), "game-mechanic", "one box per 27 stacks", { port: "boxes" });
+    // `boxesReused`: full boxes are sold for their contents and come back empty, so they cost nothing per hour
+    c.consumes(box, boxesReused ? 0 : hopperItemsPerHour(c.env) / (27 * 64), "game-mechanic", boxesReused ? "boxes come back empty" : "one box per 27 stacks", { port: "boxes" });
     c.note(`The reference dropper holds ${refItems} × ${reference} (signal 14). Keep the dispenser stocked with empty boxes.`);
     void S;
     void SHULKER_SLOTS;
@@ -205,9 +206,9 @@ export const FastShulkerLoader = component(
     name: "FastShulkerLoader",
     description: "Shulker loader with two filling hoppers (18,000 items/h). Inputs: in, boxes. Output: out.",
     status: "game-tested",
-    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", drop: false },
+    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", drop: false, boxesReused: false },
   },
-  (c, { box, reference, drop }) => {
+  (c, { box, reference, drop, boxesReused }) => {
     const solid = () => c.materialBlock(M.support);
     const wire = () => B.of("minecraft:redstone_wire", {});
     c.block(B.of(box, { facing: "up" })).at([0, 0, 0]);
@@ -275,7 +276,7 @@ export const FastShulkerLoader = component(
     c.passes("in", "out", 2 * hopperItemsPerHour(c.env), "game-mechanic", "two filling hoppers; the output counts items inside boxes");
     for (const port of ["inWest", "inSouth"]) c.passes(port, "out", hopperItemsPerHour(c.env), "game-mechanic", "one filling hopper");
     // A box holds 27 stacks: one empty box per 1,728 items (of a 64-stack item)
-    c.consumes(box, (2 * hopperItemsPerHour(c.env)) / (27 * 64), "game-mechanic", "one box per 27 stacks", { port: "boxes" });
+    c.consumes(box, boxesReused ? 0 : (2 * hopperItemsPerHour(c.env)) / (27 * 64), "game-mechanic", boxesReused ? "boxes come back empty" : "one box per 27 stacks", { port: "boxes" });
     c.note("Keep the dispenser stocked with empty boxes.");
   },
 );

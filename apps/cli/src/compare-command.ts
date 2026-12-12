@@ -26,6 +26,8 @@ export interface CompareRow {
   readonly handSteps: number;
   readonly box: readonly [number, number, number];
   readonly volume: number;
+  /** Hours until the first storage is full: how long it runs without anyone emptying it */
+  readonly unattendedHours: number;
   /** No other candidate is at least as good on profit, blocks and volume and better on one */
   readonly pareto: boolean;
 }
@@ -38,10 +40,16 @@ export interface CompareOptions {
   readonly fee?: number;
 }
 
-/** Candidates no other one dominates: higher profit is better, fewer blocks and a smaller box are better */
-export function paretoFront<T extends { readonly profitPerHour?: number; readonly blocks: number; readonly volume: number }>(rows: readonly T[]): boolean[] {
+/**
+ * Candidates no other one dominates: more profit and longer unattended runs are better, fewer blocks and a smaller
+ * box are better.
+ */
+export function paretoFront<T extends { readonly profitPerHour?: number; readonly blocks: number; readonly volume: number; readonly unattendedHours?: number }>(rows: readonly T[]): boolean[] {
   const p = (r: T) => r.profitPerHour ?? 0;
-  return rows.map((r) => !rows.some((o) => o !== r && p(o) >= p(r) && o.blocks <= r.blocks && o.volume <= r.volume && (p(o) > p(r) || o.blocks < r.blocks || o.volume < r.volume)));
+  const u = (r: T) => r.unattendedHours ?? 0;
+  const atLeast = (o: T, r: T) => p(o) >= p(r) && u(o) >= u(r) && o.blocks <= r.blocks && o.volume <= r.volume;
+  const better = (o: T, r: T) => p(o) > p(r) || u(o) > u(r) || o.blocks < r.blocks || o.volume < r.volume;
+  return rows.map((r) => !rows.some((o) => o !== r && atLeast(o, r) && better(o, r)));
 }
 
 export async function compareCommand(candidates: ReadonlyArray<{ readonly name: string; readonly assembly: ResolvedAssembly }>, o: CompareOptions): Promise<CompareRow[]> {
@@ -73,6 +81,7 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
       handSteps,
       box,
       volume: extent.volume,
+      unattendedHours: Math.min(Infinity, ...e.flow.sinks.map((x) => x.hoursToFull)),
     };
   });
   const front = paretoFront(rows);
@@ -82,12 +91,13 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
     return result;
   }
   const n = (x: number) => (Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "never");
-  const head = ["", "candidate", "output per hour", ...(quotes ? ["profit/h", "build cost", "payback"] : []), "blocks", "by hand", "box"];
+  const head = ["", "candidate", "output per hour", ...(quotes ? ["profit/h", "build cost", "payback"] : []), "storage full", "blocks", "by hand", "box"];
   const lines = result.map((r) => [
     r.pareto ? "*" : "",
     r.name,
     Object.entries(r.outputs).map(([item, v]) => `${n(v)} ${item.replace(/^minecraft:/, "")}`).join(", "),
     ...(quotes ? [n(r.profitPerHour ?? 0), n(r.buildCost ?? 0), Number.isFinite(r.paybackHours ?? Infinity) ? `${(r.paybackHours ?? 0).toFixed(1)} h` : "never"] : []),
+    Number.isFinite(r.unattendedHours) ? `${r.unattendedHours.toFixed(1)} h` : "never",
     n(r.blocks),
     String(r.handSteps),
     `${r.box.join(" × ")} = ${n(r.volume)}`,
@@ -96,7 +106,7 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
   const fmt = (cells: readonly string[]) => cells.map((c, i) => c.padEnd(widths[i]!)).join("  ").trimEnd();
   console.log(fmt(head));
   for (const l of lines) console.log(fmt(l));
-  console.log("* Pareto front: no other candidate earns as much with as few blocks and as small a box.");
+  console.log("* Pareto front: no other candidate earns as much, runs as long, with as few blocks and as small a box.");
   if (!quotes) console.log("No prices (--market sheet.csv or --prices file.json): profit not shown.");
   return result;
 }
