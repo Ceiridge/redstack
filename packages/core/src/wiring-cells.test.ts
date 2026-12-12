@@ -74,3 +74,25 @@ describe("wires between logic cells", () => {
     assert.ok(raised.length > 0, "one wire leaves the ground to cross the other");
   });
 });
+
+describe("a wire that asks to stop on failure", () => {
+  it("lays none of the component's later wires and names them in one finding", () => {
+    const build = (stopOnFailure: boolean) =>
+      component({ name: "Stop" }, (c) => {
+        const pin = c.add(Pin).at([0, 0, 0]);
+        const inv = c.add(Inverter).at([4, 0, 0]);
+        const lamp = c.add(Lamp).at([10, 0, 0]);
+        // No room: a margin of 0 around two cells that are not in line
+        c.wire(pin.port("out"), lamp.port("in"), { margin: 0, maxNodes: 50, stopOnFailure });
+        c.wire(pin.port("out"), inv.port("in"));
+        c.wire(inv.port("out"), lamp.port("in"));
+      }).instantiate();
+    const go = build(false);
+    assert.equal(go.diagnostics.filter((d) => d.code === "wire-failed").length, 1);
+    assert.equal(go.children.filter((c) => c.template.typeName === "Wire").length, 2);
+    const stop = build(true);
+    assert.deepEqual(stop.diagnostics.map((d) => d.code), ["wire-failed", "wire-skipped"]);
+    assert.match(stop.diagnostics[1]!.message, /^2 later wire\(s\) not laid/);
+    assert.equal(stop.children.filter((c) => c.template.typeName === "Wire").length, 0);
+  });
+});

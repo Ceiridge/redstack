@@ -264,7 +264,8 @@ export class Circuit {
     let last: ComponentType<Record<string, never>> | undefined;
     for (const [wireBudget, reverseTies] of [[20_000, false], [20_000, true], [80_000, false], [80_000, true]] as const) {
       for (const [columnGap, rowGap] of SPACINGS) {
-        last = this.#component({ ...opts, columnGap, rowGap, wireBudget, reverseTies });
+        // A try stops at its first wire without a route: the next spacing is tried anyway
+        last = this.#component({ ...opts, columnGap, rowGap, wireBudget, reverseTies }, true);
         if (!last.instantiate().diagnostics.some((d) => d.code === "wire-failed")) return last;
       }
     }
@@ -352,11 +353,11 @@ export class Circuit {
     );
   }
 
-  #component(opts: PlacementOptions): ComponentType<Record<string, never>> {
-    return memoized(this.#build(opts));
+  #component(opts: PlacementOptions, stopOnFailure = false): ComponentType<Record<string, never>> {
+    return memoized(this.#build(opts, stopOnFailure));
   }
 
-  #build(opts: PlacementOptions): ComponentType<Record<string, never>> {
+  #build(opts: PlacementOptions, stopOnFailure: boolean): ComponentType<Record<string, never>> {
     const net = this.withFanout();
     const placed = placeCells(net, opts);
     const margin = opts.wireMargin ?? 6;
@@ -409,7 +410,7 @@ export class Circuit {
       const rank = (ref: PortRef) => order.get(placed.find((p) => p.id === ref.instance!.id)!.gate.id) ?? 0;
       wires.sort((x, y) => rank(x.to) - rank(y.to));
       const starts = [...outputs.map((o) => o.cell), ...wires.map((w) => w.from.cell)];
-      for (const w of wires) c.wire(w.from.ref, w.to, { margin, maxNodes: opts.wireBudget ?? 60_000, avoid: starts.filter((s) => s !== w.from.cell) });
+      for (const w of wires) c.wire(w.from.ref, w.to, { margin, maxNodes: opts.wireBudget ?? 60_000, avoid: starts.filter((s) => s !== w.from.cell), stopOnFailure });
       for (const o of outputs) c.expose(o.name, o.ref);
     });
   }
