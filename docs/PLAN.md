@@ -69,7 +69,6 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Item values through every recipe and mechanic (`redstack market values|crafts|item`); loops create no value, so `--top` values settle (honey bottle ↔ honey block had grown to 10²⁴)
 - [x] Trade chains over several steps: buy, craft, craft, sell, with the cost at each step and the measured flow per hour (`redstack market chains`)
 - [ ] Hand crafting time per conversion run, to rank chains per hour of a player's work
-- [ ] Donut: converter for the published donutflipper price history (check licence)
 - [ ] Simulation distance: processes at one site must be loaded together
 
 **Exit:** for a price list the optimizer proposes a plan that respects account and mob cap limits.
@@ -222,7 +221,7 @@ Work:
 - LP solver (phase 2b)
 
 ## Next steps
-1. Real prices: the donutflipper price history converter (phase 2b) – the kelp farm only pays if kelp sells for ≥ 1.075 × bone meal, and the optimizer is only as good as its prices
+1. Prices: keep importing the owner's `/orders` and `/worth` captures (`redstack market import`); a public price history is not needed
 2. Extend `route(…, { via: "water" })` beyond level point-to-point channels: downhill routes, more than one bend and multiple taps.
 3. Mirrored variants as options in the layout search (`free({ mirror: true })`)
 4. Water-based collection and transport modes in the router, our own TNT-duper module
