@@ -184,7 +184,8 @@ Work, in this order:
 - [x] Wire router `wire(from, to)`: dust, repeaters, stairs; no crosstalk; delay in game ticks
 - [x] Observer chains (pulses through conducting walls and up without stairs), comparator and hopper clocks, repeater pulse extenders
 - [ ] Package `logic`: gates, registers, buses on top of `signal`/`bus` ports
-- [ ] Timing model (redstone ticks) as the counterpart of the flow model
+- [x] Limits with reasons (`c.limit`) and byproducts in the flow model; AfkClicker derives its cycle from game data (matches 16, 20.0, 21.2 game ticks at clicks every 4, 5, 7)
+- [ ] Timing model (redstone ticks) as the counterpart of the flow model, for loops beyond one component
 - [ ] Verilog import via Yosys instead of own logic synthesis
 - [ ] Simulation via Nucleation/redpiler
 
@@ -203,7 +204,10 @@ Work:
 - [ ] Viewpoints in the remaining components (sugar cane, name tag hub), and more decoration kinds (trim on the front face)
 - [x] Hand steps (containers to fill, data to set) beside the blocks to place in the viewer
 - [ ] Build effort in `compare`: profit per hour of build time
-- [ ] Squeeze: move docked components closer while checks and the game test pass
+- [x] What makes a build big: the `extent` check names the outer layers that hold few blocks but much of the box (the carving station went from 630 to 432 cells with it)
+- [ ] Squeeze: move docked components closer while checks and the game test pass (only where parts are not pinned by their ports)
+- [ ] Layout search that keeps hoppers and mechanisms away from foreign redstone (it put a stock hopper beside the carving station's sensor dust)
+- [ ] A spare-tool chute that keeps exactly one spare (the second one despawns: about 25 shears/h instead of 19)
 - [ ] A long confirmation run after `shrink`, and a release check (all scenarios, a palette render, the schematic for the target client)
 
 ## Open decisions
