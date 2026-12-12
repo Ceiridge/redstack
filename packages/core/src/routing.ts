@@ -90,6 +90,11 @@ interface SearchOptions {
   readonly noAbove?: ReadonlySet<string>;
   /** Among equally short paths, prefer those that go down late (room for branches below) */
   readonly preferHigh?: boolean;
+  /**
+   * The hopper the route feeds: a route hopper may sit right above it. That hopper pulls from the one above, which is
+   * where the items are going anyway; without this a hopper input whose sides are walled in could not be fed at all.
+   */
+  readonly into?: string;
 }
 
 /** Can a new hopper go into this cell without picking up or losing foreign items? */
@@ -106,7 +111,7 @@ function usable(w: RoutingWorld, p: Vec3, o: SearchOptions, isStart: boolean): b
   if (aboveId && isContainer(aboveId) && !o.allowedFeeds.has(key(above)) && !o.own.has(key(above))) return false;
   if (o.noAbove?.has(key(below))) return false;
   const belowId = w.blockAt(below);
-  if (belowId === "minecraft:hopper" && !o.own.has(key(below))) return false;
+  if (belowId === "minecraft:hopper" && !o.own.has(key(below)) && key(below) !== o.into) return false;
   if (!isStart) {
     // A foreign hopper/dropper pushing into this cell would inject items
     const pushers = w.pushersInto
@@ -186,7 +191,7 @@ export function routeHoppers(w: RoutingWorld, start: Vec3, target: Vec3, allowed
       message: `Hoppers cannot move items up (from y=${start[1]} to y=${target[1]}); use a dropper elevator or a bubble column.`,
     };
   }
-  const o: SearchOptions = { own: new Set(), allowedFeeds: new Set(allowedFeeds.map(key)), noBelow: new Set() };
+  const o: SearchOptions = { own: new Set(), allowedFeeds: new Set(allowedFeeds.map(key)), noBelow: new Set(), into: key(target) };
   const path = search(w, start, goalsInto(target), o);
   if (!path) return { ok: false, reason: "blocked", message: `No hopper route from (${start.join(",")}) into (${target.join(",")}) through free space.` };
   return { ok: true, hoppers: path };

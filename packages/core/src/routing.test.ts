@@ -153,6 +153,14 @@ describe("routeHoppers", () => {
     assert.ok(!r.hoppers.some((h) => key(h.pos) === "2,0,0"));
   });
 
+  it("feeds a hopper whose sides are walled in from above", () => {
+    // SmokerBank's east fuel input: stone on three sides, the lane on the fourth; only the cell above is free
+    const r = routeHoppers(world({ "4,-2,0": "hopper[facing=down]", "3,-2,0": "stone", "5,-2,0": "stone", "4,-2,-1": "stone", "4,-2,1": "stone" }), [0, 0, 0], [4, -2, 0]);
+    assert.ok(r.ok);
+    const last = r.hoppers.find((h) => key(h.pos) === "4,-1,0");
+    assert.equal(last?.facing, "down");
+  });
+
   it("does not pass where a foreign hopper pushes in", () => {
     const r = routeHoppers(world({ "4,0,0": "chest", "2,0,-1": "hopper[facing=south]" }), [0, 0, 0], [4, 0, 0]);
     assert.ok(r.ok);
