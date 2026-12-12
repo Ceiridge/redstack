@@ -99,6 +99,38 @@ The register was drawn on paper against the plane rules of the compact adder and
 4. **Ports at alternating heights.** The simplest bits store at y = 0 and y = 2 with their ports at the same heights. Such a bus does not line up with the adder's or a buffer row's. The high bit now goes up through a torch on its d block and comes down through a torch and a dust staircase. Two inversions cancel, and d → q is 8 game ticks on both kinds of bit (the low bit's last repeater is set to 3 for that).
 5. **A hold line that ripples from bit to bit.** A high bit's hold can come from the next low bit's hold through two torches. But each pair of bits would add 4 game ticks, so the lines run straight and are refreshed only where their strength runs out.
 
+## Register file
+
+**Question.** Can k registers from `register(n)` share one write port and one read port with both data buses on the 2-block pitch, built without the wire router? Do its delays measure as declared?
+
+**Setup.** `registerFile(k, n)` (`packages/logic/src/regfile.ts`) on the testbench with a `sequence` from `registerFileSequence(k, n)`: every register written with its own word (all ones, alternating bits, the complement, zero, pseudo-random), every register read back while d and wa change with we off (nothing may be written), register 1 rewritten with zero and with all ones and every register read after each, the last register read while it is written (every d bit toggled alone), and a write address change with we off. The reference is `registerFileModel`, which replays the writes of all earlier steps: the testbench now passes the earlier inputs to the reference (`history`; unit test in `regfile.test.ts`).
+
+**Result (mc-tick).**
+
+| Bench | Steps | Settles after (analysis) | Single-input delays = declared |
+|---|---|---|---|
+| register-file-2x1 | 24 | 34 (42) | d0 → q0 24, we → q0 34, ra0 → q0 18 |
+| register-file-2x4 | 27 | 36 (44) | d → q 24, we → q 34 / 36, ra0 → q 18 |
+| register-file-4x4 | 39 | 52 (70) | d → q 40, we → q 50 / 52, ra0 → q 34 |
+| register-file-8x4 | 63 | 94 (112) | d → q 72, we → q 82 / 84, ra0 → q 66–72 |
+| register-file-4x8 | 43 | 54 (72) | d → q 40, we → q 50–54 (bit 5 and 7 behind the register's line repeater), ra0 → q7 36 (behind the kill line's repeater) |
+| register-file-adder (2 × 4, q on the compact adder's a bus) | 27 | 54 (68) | d → s 42, we → s 52–54, ra0 → s 36 |
+
+Every output equals the model after every step. The analysis is higher than the measured settle time because its slowest path (wa through the bottom register's we and up the whole OR tower) is never one single change. The glitches are on read address changes: for 2 ticks no register or two registers are selected. Fabric: not run yet.
+
+### How the layout was found
+
+1. **Stack, do not line up.** Registers side by side along x put one register's q where the next one's d is, and a d line along x cannot branch down in its own plane (a dust staircase would run under the line). Stacked registers need the data to climb instead.
+2. **Torch towers carry levels up.** A dust staircase in one plane cannot turn back, so it costs a column per row. A torch tower climbs in place: 1 game tick per row, inverting every 2 rows. With registers 8 rows apart (a multiple of 4), every register row has a block with the tower's own polarity.
+3. **Select with a line through every plane.** A comparator facing x cannot gate a bit on the pitch (its sides are shared with the neighbour bit). The read select is the same for every bit of a register, though, so it can be one dust line along z through both planes. The block under the line in each bit's plane is an AND input: the line powers it weakly from above, NOT q from the side, and a torch on it is the AND. A block above the NOT q dust keeps it from climbing onto the line.
+4. **we fed through a dust, not a repeater** (on paper). A repeater would power register r's we block strongly, and the top hold line of register r − 1 runs under that block: it would turn on with we_r. A dust powers the we block weakly, which the register's torch reads and the hold line ignores.
+5. **The reference sees the history** (on paper). The testbench recomputes each case's expected outputs from that case's own steps, so a model with state in a closure would mix the cases. The reference now gets the earlier inputs, and `registerFileModel` replays them.
+
+### Wrong turns
+
+1. **A generic decoder with routed wires.** The first version decoded the addresses with `circuit(...).component()` and let the router take each output to its register. For 4 registers the write decoder (a wired NOR of NOT we and two literals) found no route at any spacing. Split into an OR and a NOR it routed, but its wire to the top register's we block (21 rows up) found no route within 400,000 router nodes. The decoders are now hand-made towers and OR chains, like the barrel ROM's, and the file has no routed wire.
+2. **One tower per address bit** (found while drawing the decoder). A tower has one fixed polarity on the rows 8 apart where the registers need a literal, and a register needs a_j or NOT a_j depending on its number. A second tower per bit, fed from the first one's bottom block through a wall torch and a dust, gives the other literal on the same rows.
+
 ## Barrel ROM
 
 **Question.** Do barrels filled by the game's formula give the intended signal strengths? Does a ROM that gates them on the 2-block pitch and decodes the strength into bits read every address correctly, within its declared delays?
