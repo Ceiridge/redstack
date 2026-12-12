@@ -23,6 +23,9 @@ import {
   type RunResult,
   type Sample,
   type Scenario,
+  type SignalSample,
+  type SignalTraceRequest,
+  type SignalTracer,
   type TestBackend,
   type TestEvent,
   type TestReport,
@@ -95,7 +98,7 @@ export interface ProbeSnapshot {
   readonly containers: ReadonlyArray<{ readonly at: Vec3; readonly contents: ReadonlyArray<[string, number]> }>;
 }
 
-export class FabricCarpetBackend implements TestBackend {
+export class FabricCarpetBackend implements TestBackend, SignalTracer {
   readonly id: string;
   readonly capabilities: ReadonlySet<Capability>;
 
@@ -376,6 +379,73 @@ export class FabricCarpetBackend implements TestBackend {
     }
   }
 
+  /**
+   * Levels tick by tick for logic testbenches. Each design is built once; every request then starts from all
+   * levers off, held for its first step's wait (instead of a fresh placement: the same state for combinational
+   * logic and for a latch that follows its input), runs its steps, flips its levers together without a player
+   * (`setblock`, see `#toggleLever`) and reads the probes between `tick step`s: on 26.3 `tick sprint 1` runs two
+   * ticks even with nobody online, `tick step 1` one. A sample's tick is the game time actually passed since the
+   * flip, so a tick that went by unseen is missing from the samples, never misnamed.
+   */
+  async traceSignals(requests: readonly SignalTraceRequest[]): Promise<SignalSample[][]> {
+    const rcon = await Rcon.connect(this.#opts.host, this.#opts.port, this.#opts.password);
+    const server = new Server(rcon);
+    const out: SignalSample[][] = [];
+    try {
+      let built: ResolvedAssembly | undefined;
+      let on = new Set<string>();
+      for (const r of requests) {
+        const a = r.assembly;
+        const w = (v: Vec3) => add(this.#opts.origin, v);
+        if (built !== a) {
+          const s = scenario(a, { durationTicks: 1, world: { gamerules: { random_tick_speed: 0 } } });
+          await this.#prepareServer(server, s);
+          for (const [rule, value] of Object.entries({ ...BASE_GAMERULES, random_tick_speed: 0 })) await server.ok(`gamerule ${rule} ${String(value)}`);
+          await this.#build(server, s);
+          built = a;
+          on = new Set();
+        }
+        const flip = async (levers: readonly Vec3[]) => {
+          for (const at of levers) {
+            await this.#toggleLever(server, a, at);
+            if (on.has(key(at))) on.delete(key(at));
+            else on.add(key(at));
+          }
+        };
+        const [first, ...rest] = r.before;
+        await flip([...on].map((k) => k.split(",").map(Number) as unknown as Vec3));
+        await flip(first?.flip ?? []);
+        await server.sprint(first?.waitTicks ?? 1);
+        for (const step of rest) {
+          await flip(step.flip);
+          await server.sprint(step.waitTicks);
+        }
+        await flip(r.flip);
+        const t0 = await server.gameTime();
+        const samples: SignalSample[] = [];
+        const kinds = r.probes.map((p) => {
+          const b = a.blocks.get(key(p))?.block;
+          if (!b) throw new Error(`${this.id}: no block to probe at (${p.join(",")}).`);
+          const prop = "powered" in b.props ? "powered" : "lit" in b.props ? "lit" : undefined;
+          if (!prop) throw new Error(`${this.id}: ${b.id} at (${p.join(",")}) shows no powered or lit state.`);
+          return `${b.id}[${prop}=true]`;
+        });
+        let now = t0;
+        for (const tick of [...r.ticks].sort((x, y) => x - y)) {
+          if (now - t0 < tick) now = await server.step(tick - (now - t0));
+          if (samples.some((x) => x.tick === now - t0)) continue;
+          const powered: boolean[] = [];
+          for (const [i, p] of r.probes.entries()) powered.push((await server.command(`execute if block ${w(p).join(" ")} ${kinds[i]}`)).includes("passed"));
+          samples.push({ tick: now - t0, powered });
+        }
+        out.push(samples);
+      }
+    } finally {
+      rcon.close();
+    }
+    return out;
+  }
+
   async #prepareServer(server: Server, s: Scenario): Promise<void> {
     await server.ok("tick freeze");
     // Horizon runs one RCON command per server tick (49 ms each at 20 ticks/s, 0.3 ms on Fabric): placing a
@@ -569,6 +639,13 @@ export class FabricCarpetBackend implements TestBackend {
    * the neighbours of the block it hangs on, which a click does. So that block is swapped for bedrock and back.
    */
   async #switchLever(server: Server, a: ResolvedAssembly, at: Vec3): Promise<void> {
+    const on = await this.#toggleLever(server, a, at);
+    await server.sprint(1);
+    this.#opts.log?.(`switched minecraft:lever at (${at.join(",")}) to ${on ? "off" : "on"} without a player`);
+  }
+
+  /** Flips a lever without a player and without a tick passing; returns whether it was on before. */
+  async #toggleLever(server: Server, a: ResolvedAssembly, at: Vec3): Promise<boolean> {
     const w = (v: Vec3) => add(this.#opts.origin, v);
     const p = w(at).join(" ");
     const lever = a.blocks.get(key(at))?.block;
@@ -588,8 +665,7 @@ export class FabricCarpetBackend implements TestBackend {
       await server.ok(`setblock ${q} minecraft:bedrock`, /Changed the block/);
       await server.ok(`setblock ${q} ${formatBlock(held)}`, /Changed the block/);
     }
-    await server.sprint(1);
-    this.#opts.log?.(`switched minecraft:lever at (${at.join(",")}) to ${on ? "off" : "on"} without a player`);
+    return on;
   }
 
   /** The fake player holds right-click from the AFK spot with the given hands, until the run ends. */
@@ -753,6 +829,19 @@ class Server {
     const r = await this.rcon.command(cmd);
     if (/Unknown|Incorrect|not loaded|Invalid/i.test(r)) throw new Error(`Command failed: /${cmd}\n→ ${r}`);
     return [...r.matchAll(/entity data:\s*(\d+)/g)].map((m) => Number(m[1]));
+  }
+
+  /** Advances a frozen game by exactly `ticks` with `tick step` and waits for it; returns the game time afterwards. */
+  async step(ticks: number): Promise<number> {
+    const start = await this.gameTime();
+    await this.ok(`tick step ${ticks}`, /step/i);
+    const deadline = Date.now() + 10_000 + 50 * ticks;
+    for (let i = 0; ; i++) {
+      const now = await this.gameTime();
+      if (now >= start + ticks) return now;
+      if (Date.now() > deadline) throw new Error(`tick step ${ticks} did not finish in time (game time ${now - start} of ${ticks}).`);
+      await new Promise((r) => setTimeout(r, Math.min(50, 5 + i * 5)));
+    }
   }
 
   async gameTime(): Promise<number> {
