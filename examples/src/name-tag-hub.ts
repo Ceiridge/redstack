@@ -22,9 +22,8 @@
  */
 
 import { B, type ComponentBuilder, M, type Vec3, assembly, component, withDefault } from "@redstack/core";
-import { FlatStream, TorchClock, crafterSetup } from "@redstack/stdlib";
+import { FlatStream, TorchClock, crafterSetup, inputLift, meteredHold } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
-import { inputLift, meteredHold } from "./kelp-factory-v2.js";
 
 /** The operator's floor: smooth stone unless a palette restyles it */
 const SMOOTH_FLOOR = withDefault(M.floor, "smooth_stone");

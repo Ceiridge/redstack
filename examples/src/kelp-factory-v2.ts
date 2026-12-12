@@ -5,7 +5,7 @@
  */
 
 import { B, type ComponentBuilder, M, type Vec3, assembly, component, mirrored, withDefault } from "@redstack/core";
-import { BubbleLift, FastShulkerLoader, FlatStream, KelpStemRow, MeteredInput, SmokerStack, TapLane } from "@redstack/stdlib";
+import { FastShulkerLoader, FlatStream, KelpStemRow, SmokerStack, TapLane, inputLift } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
 /** The operator's floor: smooth stone unless a palette restyles it */
@@ -248,10 +248,10 @@ export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PIT
   // Inputs: a lift for each lane, its gate exit over the lane's inlet pocket
   const px = start - 1;
   // From the south too: from the north its stream stood three cells out of the farm
-  const boneDrop = inputLift(f, occupy, place, [px, 8, -10], "minecraft:bone_block", "south");
+  const boneDrop = inputLift(f, occupy, place, [px, 8, -10], "minecraft:bone_block", "south", FLOOR);
   // Its entry from the south as well: the box lift lies just north of it
-  const charcoalDrop = inputLift(f, occupy, place, [px, fuelY + 1, fuelZ + 4], "minecraft:charcoal", "south");
-  const boxDrop = inputLift(f, occupy, place, [boxStart - 1, LOADER_Y + 3, LOADER_Z - 5], "minecraft:shulker_box");
+  const charcoalDrop = inputLift(f, occupy, place, [px, fuelY + 1, fuelZ + 4], "minecraft:charcoal", "south", FLOOR);
+  const boxDrop = inputLift(f, occupy, place, [boxStart - 1, LOADER_Y + 3, LOADER_Z - 5], "minecraft:shulker_box", "north", FLOOR);
   // The floor of the operating area
   for (let x = boxStart - 4; x <= OUTPUT_END + 8; x++) for (let z = -11; z <= 19; z++) place([x, FLOOR, z], f.materialBlock(SMOOTH_FLOOR));
   f.note(`Drop bone blocks here: about 13,000 per module and hour. The hopper chains to the presses hold ${(8_192 * modules).toLocaleString("en-US")} before the last press gets any.`, boneDrop);
@@ -268,55 +268,6 @@ export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PIT
     `More modules: paste kelp-factory-v2-add-module once per module, ${pitch} blocks further east each time (its own note says where). It holds the next module, the lanes' and the output stream's next ${pitch} cells and their moved ends; the old lane ends become air, so paste with Litematica's replace mode "All". From n to n + 1 modules the same cells change, shifted by ${pitch}.`,
   );
   return { boneDrop, charcoalDrop, boxDrop, boxes, overflow };
-}
-
-/**
- * An input from the floor up to a lane's inlet pocket: a two-cell stream (the operator drops the items onto its
- * first cell), a bubble lift with a joint entry and a gate exit three cells west of the pocket, and a dry shaft
- * from the exit down to the pocket. Measured with charcoal: 79,848 of 80,000/h on Horizon, 76,153 on Fabric
- * (lift-to-lane). Returns the cell to drop the items into.
- */
-/** Where a metered inputLift puts its hold input (the cell a signal must reach to stop its droppers) */
-export function meteredHold(pocket: Vec3, entry: "north" | "south", floor: number, metered: number): Vec3 {
-  const [x, , z] = pocket;
-  const s = entry === "south" ? 1 : -1;
-  const o = z + s * (2 + metered);
-  // MeteredInput's clock block, frame (-5, 1, 0), turned by 180° for a south entry
-  return entry === "south" ? [x + 2, floor + 3, o] : [x - 8, floor + 3, o];
-}
-
-export function inputLift(
-  f: ComponentBuilder,
-  occupy: (build: (p: ComponentBuilder) => void) => void,
-  place: (p: Vec3, block: ReturnType<typeof B.glass>) => void,
-  pocket: Vec3,
-  item: string,
-  entry: "north" | "south" = "north",
-  floor = FLOOR,
-  /** Droppers of a MeteredInput in place of the two-cell stream: the operator fills chests instead of dropping items */
-  metered = 0,
-): Vec3 {
-  const [x, y, z] = pocket;
-  const base = floor + 1;
-  // The exit falls at (3, height-1, 0): one above the pocket or higher
-  const height = Math.max(3, y + 2 - base);
-  const lift: Vec3 = [x - 3, base, z];
-  // Entry from the south: the lift mirrored and turned around is the lift flipped along z
-  const s = entry === "south" ? 1 : -1;
-  occupy((p) => {
-    const l = { height, item, exit: "gate" as const, entry: "joint" as const };
-    if (entry === "south") p.add(mirrored(BubbleLift), l).at(lift).rotated(2);
-    else p.add(BubbleLift, l).at(lift);
-    if (metered) p.add(MeteredInput, { droppers: metered, item }).at([x - 3, base + 1, z + s * (2 + metered)]).rotated(entry === "south" ? 2 : 0);
-    else p.add(FlatStream, { length: 2, item }).at([x - 3, base + 1, z + 3 * s]).rotated(entry === "south" ? 2 : 0);
-  });
-  for (let yy = base + height - 2; yy > y; yy--) {
-    occupy((p) => void p.keepClear([x, yy, z]));
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) place([x + dx, yy, z + dz], f.materialBlock(M.window));
-  }
-  // The first chest of a metered input (its chests stand west of the stream, east once turned), else the drop cell
-  if (metered) return [x - 3 + s, base + 3, z + s * (1 + metered)];
-  return [x - 3, base + 1, z + 3 * s];
 }
 
 export function kelpFactoryV2(modules = 2, pitch = PITCH) {
