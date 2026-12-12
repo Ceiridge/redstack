@@ -33,6 +33,11 @@ export interface ItemMarket {
   readonly buyChannel?: string;
   /** How many items per hour sellers deliver at that price (measured); undefined = not known */
   readonly buyPerHour?: number;
+  /**
+   * Orders at `buy` were seen to fill (an operator bought at this price): the seller floor does not raise it.
+   * Holders who could get more elsewhere sell anyway, e.g. because crafting and selling the pieces takes their time.
+   */
+  readonly buyObserved?: boolean;
 }
 
 export interface ConversionInput {
@@ -216,9 +221,11 @@ export function valueItems(
   const floor = o.sellerFloor ? sellerFloor(used, market) : undefined;
   for (const [item, m] of market) {
     if (m.buy !== undefined) {
-      const price = Math.max(m.buy, floor?.get(item) ?? 0);
+      // An observed fill beats the model: the floor only says which orders should not fill
+      const price = m.buyObserved ? m.buy : Math.max(m.buy, floor?.get(item) ?? 0);
       cost.set(item, price);
-      costRoute.set(item, { kind: "buy", channel: price > m.buy ? `${m.buyChannel ?? "market"}, raised to what sellers get elsewhere` : (m.buyChannel ?? "market"), price });
+      const channel = m.buyChannel ?? "market";
+      costRoute.set(item, { kind: "buy", channel: price > m.buy ? `${channel}, raised to what sellers get elsewhere` : m.buyObserved ? `${channel}, seen filling` : channel, price });
     }
     const t = sellTier(m, o.mode);
     if (t) {

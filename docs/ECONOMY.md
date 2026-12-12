@@ -40,6 +40,7 @@ Farms that turn space and time into items (moss, kelp, mobs) are not conversions
   - With a measured flow, `order_price` is where the orders take a quarter hour of that flow. Small orders ahead of an own order fill within minutes, so a buyer of volume pays the price of the large orders behind them (sugar cane on 2026-12-11: 378, not the 409 of 700 items).
   - `redstack market crafts` ranks trades by profit per hour, which is margin × the runs the flow carries. Every other buyer shares that flow, so it is an upper bound.
 - **Seller floor:** An order only fills if it pays at least what a seller gets elsewhere. Elsewhere means selling the item directly (orders included) or after crafts with one input each: a block back into its pieces, ingots into nuggets. A raw copper block therefore costs at least 9 × the raw copper price, even when its top order is lower. Without this rule, buying blocks and taking them apart looked like a bargain: copper nuggets at 26 instead of 112. Smelting does not count: on DonutSMP holders sell raw kelp into orders at 47 although smoked it brings 80, and kelp orders fill at once (owner, 2026-12-12). A furnace takes fuel, time and a build; a craft takes a click.
+- **Observed fills:** The floor is a model of what should fill. Where the operator has seen own orders fill below it, that wins: write `yes` into the sheet's `order_fills` column, and the item costs 1.02 × `order_price`, not raised by the floor. Coal blocks on 2026-12-12: orders at 925 fill (user), although 9 coal bring 9 × 120 = 1,080 in orders; with `order_fills` a coal block costs 943.50, without it 1,080 (the floor). An import that captures another `order_price` clears the mark, because the fill was seen at the old price.
 - **Buy price:** A buy order below the worth never fills, because `/sell` pays the worth. Without a captured order there is no buy price. Whether anyone sells the item in bulk is not known, and the worth list alone made items look cheap that nobody sells (waxed copper blocks for 15).
 
 - **Tax:** 2 %, burnt, and only the maker pays it (user, 2026-12-11). Whoever places a buy order pays the price plus 2 %. Whoever lists on the AH receives the price less 2 %. Whoever delivers to an order, sells to the shop or buys a listing pays or receives the price shown. So a farm that delivers to orders pays no tax, and buying inputs by an own order costs 1.02 × the order price.
@@ -79,7 +80,7 @@ redstack economy <module.js>          # a farm's profit per hour with the sheet:
 - **Default (bulk):** An item's value counts only channels that take any amount. That is the server shop, where a farm's output goes.
 - **`--top`:** Also counts the best buy order. That is the right price for the first few thousand items.
 
-The sheet columns are `item`, `worth`, `order_price`, `order_per_day` and `ah_price`. Leave unknown cells empty. Amounts can be written as `600`, `1.2K`, `$3M`, `45,000` or `2,5`.
+The sheet columns are `item`, `worth`, `order_price`, `order_open`, `order_per_day`, `ah_price` and `order_fills` (`yes` or empty, see "Observed fills"). Leave unknown cells empty. Amounts can be written as `600`, `1.2K`, `$3M`, `45,000` or `2,5`.
 
 ## How the values are computed
 

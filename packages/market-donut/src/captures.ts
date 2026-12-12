@@ -312,6 +312,11 @@ export function mergeCaptured(rows: readonly MarketRow[], prices: readonly Captu
   const set = (item: string, field: "worth" | "orderPrice" | "orderOpen" | "ahPrice", value: number, d: string) => {
     const r = by.get(item) ?? { item };
     if (r[field] !== value) changed.push(`${item.replace(/^minecraft:/, "")}: ${field} ${r[field] ?? "–"} → ${value}`);
+    // An observed fill was at the old price: it says nothing about the new one
+    if (field === "orderPrice" && r.orderPrice !== value && r.orderFills) {
+      delete r.orderFills;
+      changed.push(`${item.replace(/^minecraft:/, "")}: order_fills cleared (seen at ${r.orderPrice}, not at ${value})`);
+    }
     r[field] = value;
     r.note = `capture ${d}`;
     by.set(item, r);

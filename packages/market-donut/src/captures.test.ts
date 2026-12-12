@@ -88,6 +88,10 @@ test("into the sheet: best order still taking items, open amount above the worth
   assert.equal(get("minecraft:bone_block"), undefined);
   assert.equal(get("minecraft:obsidian").ahPrice, 1099.54);
   assert.equal(get("minecraft:netherite_block").worth, 675000);
+  // An observed fill was at another price: a new order price clears it
+  const seen = mergeCaptured([{ item: "minecraft:bone_meal", worth: 63, orderPrice: 60, orderFills: true }], readCaptures(pages).prices);
+  assert.equal(seen.rows.find((r) => r.item === "minecraft:bone_meal")!.orderFills, undefined);
+  assert.ok(seen.changed.some((c) => /order_fills cleared/.test(c)));
 });
 
 test("prices read from a stand-in's name are marked", () => {

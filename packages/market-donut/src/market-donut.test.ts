@@ -48,3 +48,16 @@ test("selling: worth for any amount, orders and auction for a few; buying: an ow
   assert.deepEqual(thin.sell, [{ price: 24, channel: "shop" }]);
   assert.equal(thin.buy, undefined);
 });
+
+test("order_fills: an observed fill marks the buy price, and the sheet keeps it", () => {
+  const rows = parseMarketSheet(["item,worth,order_price,order_open,order_fills,note", "coal_block,330,925,773094,yes,user 2026-12-12", "coal,36,120,17025348,,"].join("\n"));
+  assert.equal(rows[0]!.orderFills, true);
+  assert.equal(rows[1]!.orderFills, undefined);
+  assert.deepEqual(parseMarketSheet(formatMarketSheet(rows)), rows);
+  const m = marketFromRows(rows);
+  assert.equal(m.get("minecraft:coal_block")!.buy, 925 * 1.02);
+  assert.equal(m.get("minecraft:coal_block")!.buyObserved, true);
+  assert.equal(m.get("minecraft:coal")!.buyObserved, undefined);
+  assert.throws(() => parseMarketSheet(["item,order_fills", "coal_block,yes"].join("\n")), /order_price is empty/);
+  assert.throws(() => parseMarketSheet(["item,order_price,order_fills", "coal_block,925,maybe"].join("\n")), /write "yes"/);
+});
