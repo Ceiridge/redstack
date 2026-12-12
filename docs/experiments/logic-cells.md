@@ -98,3 +98,28 @@ The register was drawn on paper against the plane rules of the compact adder and
 3. **A repeater in front of L's back.** Its own back is again in the next bit's plane, at the height of that bit's data repeater: the same conflict one block further.
 4. **Ports at alternating heights.** The simplest bits store at y = 0 and y = 2 with their ports at the same heights. Such a bus does not line up with the adder's or a buffer row's. The high bit now goes up through a torch on its d block and comes down through a torch and a dust staircase. Two inversions cancel, and d → q is 8 game ticks on both kinds of bit (the low bit's last repeater is set to 3 for that).
 5. **A hold line that ripples from bit to bit.** A high bit's hold can come from the next low bit's hold through two torches. But each pair of bits would add 4 game ticks, so the lines run straight and are refreshed only where their strength runs out.
+
+## Barrel ROM
+
+**Question.** Do barrels filled by the game's formula give the intended signal strengths? Does a ROM that gates them on the 2-block pitch and decodes the strength into bits read every address correctly, within its declared delays?
+
+**Setup.** `barrelRom(words)` (`packages/logic/src/rom.ts`) on the testbench with every address change traced tick by tick (all pairs): `barrel-rom-4` (the first 4 words) and `barrel-rom-16` (16 words holding every strength 0–15 once: 5, 12, 0, 15, 9, 3, 14, 6, 1, 10, 7, 13, 2, 8, 11, 4). The barrels hold 64-stack cobblestone; the counts come from `barrelFill`, which follows `AbstractContainerMenu.getRedstoneSignalFromContainer` in the 26.3 bytecode (float sum of count / stack size, divided by the slots, `Mth.lerpDiscrete(f, 0, 15)`).
+
+**Result (mc-tick).**
+
+| Bench | Address changes | Settles after (analysis) | Single-bit delays |
+|---|---|---|---|
+| barrel-rom-4 | 12 (all pairs) | 66 (70) | a0 → b0 38–66 (declared 38–68), a1 → b2 36 (34–44) |
+| barrel-rom-16 | 240 (all pairs), 26,640 samples | 98 (106) | every measured range inside the declared one; a3 → b0 72–90 (60–106) |
+
+Every output equals the word after every change, so all 16 strengths decode to the right bits. The outputs glitch on most changes (588 traces in the 16-word bench): the old word fades through the chain while the new one arrives. Fabric: not run yet (benches `barrel-rom-4`, `barrel-rom-16`, `barrel-rom`).
+
+### How the layout was found
+
+The ROM passed on mc-tick at its first run. The decisions on paper:
+
+1. **Every comparator needs a side of its own.** On the 2-block pitch a comparator facing x shares its side cells with the neighbouring word's comparator (the problem of the compact adder and the register). With the barrels alternating between x = 0 and x = 4, the comparators alternate between x = 1 and x = 3, both feed the chain at x = 2, and each side repeater's back lies in the next word's plane at an x that word does not use.
+2. **A dust tap cannot pick one of two lines.** In a kill plane the chain must take some lines and pass others. A line that sits on the chain's block as dust powers it; as a repeater it does not. So a line changes between dust and repeater from plane to plane, and its repeaters refresh it.
+3. **A comparator reads a container behind the block it reads.** The first drafts of the strength decoder put constant barrels north and south of the chain. A comparator reading the chain's block J from the south would have read the barrel north of J whenever J carried less than 15. All decoder stages now lie on the north side, and the cells south of the chain stay empty.
+4. **Probes east.** The testbench puts a probe east of every output. With the decoder stages alternating north and south, half the bits left on the west side, where the bench could not wire them. With all stages on one side and the decoder turned so that its north is the ROM's east, every bit leaves on the east.
+5. **The first decoder stage met the last kill port.** Its constant barrel landed on the last odd word's kill port. A second copy comparator at the end of the chain moves the decoder 2 blocks south (2 game ticks).

@@ -9,6 +9,7 @@ import { bufferRow, compactAdder } from "./compact.js";
 import { And, Fanout, Latch, Not, Or, Xor } from "./cells.js";
 import { circuit, decoder, fullAdder, halfAdder, rom } from "./netlist.js";
 import { register } from "./register.js";
+import { barrelRom } from "./rom.js";
 import { type Bits, type RunOptions, type Testbench, pseudoRandom, testbench } from "./testbench.js";
 
 /** A bench and how to run it */
@@ -101,6 +102,22 @@ export function registerBench(n: number): Testbench {
     inputs,
     outputs,
     reference: (x, prev) => Object.fromEntries(outputs.map((q, i) => [q, x["we"] ? !!x[`d${i}`] : !!prev[q]])),
+  });
+}
+
+/** Words of the example barrel ROMs: every strength 0–15 once (16 words), and the first 4 of them */
+export const BARREL_ROM_WORDS: readonly number[] = [5, 12, 0, 15, 9, 3, 14, 6, 1, 10, 7, 13, 2, 8, 11, 4];
+
+/** A barrel ROM's bench: every address, b0…b3 equal the word's bits */
+export function barrelRomBench(words: readonly number[]): Testbench {
+  const k = Math.log2(words.length);
+  return testbench(`barrel-rom-${words.length}`, barrelRom(words), {
+    inputs: Array.from({ length: k }, (_, i) => `a${i}`),
+    outputs: ["b0", "b1", "b2", "b3"],
+    reference: (x) => {
+      const v = words[word(x, "a", k)]!;
+      return Object.fromEntries([0, 1, 2, 3].map((b) => [`b${b}`, ((v >> b) & 1) === 1]));
+    },
   });
 }
 
@@ -223,6 +240,8 @@ export const BENCHES: Readonly<Record<string, BenchSpec>> = {
     },
     run: { sequence: registerSequence(4) },
   },
+  "barrel-rom-4": { make: () => barrelRomBench(BARREL_ROM_WORDS.slice(0, 4)) },
+  "barrel-rom-16": { make: () => barrelRomBench(BARREL_ROM_WORDS) },
   "register-1": { make: () => registerBench(1), run: { sequence: registerSequence(1) } },
   "register-4": { make: () => registerBench(4), run: { sequence: registerSequence(4) } },
   // Long enough for a repeater in each hold line

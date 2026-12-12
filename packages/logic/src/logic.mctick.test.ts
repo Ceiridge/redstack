@@ -11,6 +11,8 @@ import { formatBenchReport, runTestbench, testbench } from "./testbench.js";
  * `redstack test examples/dist/logic-benches.js ripple-adder-4 --backend mc-tick`.
  */
 const QUICK = ["not", "or", "fanout", "and", "xor", "latch", "half-adder", "full-adder", "decoder", "rom", "compact-full-adder", "register-4"];
+/** Designs whose declared delays are bounds (the measured range lies inside, but need not touch an end): the ROM */
+const BOUNDED = ["barrel-rom-4"];
 
 describe("logic cells on mc-tick", { skip: !existsSync(defaultBinary()) && "native tool not built (pnpm mctick:build)" }, () => {
   for (const name of QUICK) {
@@ -19,6 +21,14 @@ describe("logic cells on mc-tick", { skip: !existsSync(defaultBinary()) && "nati
       const report = await runTestbench(spec.make(), new McTickBackend(), spec.run);
       assert.ok(report.passed, formatBenchReport(report));
       assert.ok(report.paths.every((p) => p.measuredMin === undefined || (p.measuredMin === p.declaredMin || p.measuredMax === p.declaredMax)), formatBenchReport(report));
+    });
+  }
+
+  for (const name of BOUNDED) {
+    it(`${name}: outputs match the reference, delays lie within the timing analysis`, async () => {
+      const spec = BENCHES[name]!;
+      const report = await runTestbench(spec.make(), new McTickBackend(), spec.run);
+      assert.ok(report.passed, formatBenchReport(report));
     });
   }
 

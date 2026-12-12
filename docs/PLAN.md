@@ -191,7 +191,7 @@ Work, in this order:
 - [x] Compact full-adder slice on the community's 2-block pitch: `compactAdder(n)` tiles slices without the router, 2 game ticks per bit (one comparator) instead of 12; 8 bits settle after 34 ticks; benches on mc-tick and Fabric ([LOGIC.md](LOGIC.md#compact-adder-on-a-2-block-pitch), [experiment](experiments/logic-cells.md#compact-adder-on-a-2-block-pitch))
 - [x] Bus ports: `c.bus(name, refs)` from children's signal ports, `connect` bit by bit with per-bit geometry and timing; the compact adder has bus ports a, b, s
 - [x] A register on `bus` ports: `register(n)`, bits alternating in height (the lock's back would be the neighbour's data repeater), two hold lines from one `we`, d and q at one height; d → q 8, we → q 12–16 ticks, analysis = measured on mc-tick (1, 4, 8 bits); Fabric bench pending
-- [ ] Barrel ROM: container fill levels → comparator strength → bits
+- [x] Barrel ROM: `barrelRom(words)`, container fill from the game's formula (`containerSignal`), words gated by kill ports on the 2-block pitch, decoders from literal lines, strength → bits from comparators and constant barrels; 16 words read every address on mc-tick (settle 98, analysis 106); Fabric bench pending
 - [ ] Shorter compact slice: the community's best 2-wide adders are 2 × 6 × 11 blocks; ours is 19 × 11 × 2 because each XNOR unit takes 9 columns
 - [x] Limits with reasons (`c.limit`) and byproducts in the flow model; AfkClicker derives its cycle from game data (matches 16, 20.0, 21.2 game ticks at clicks every 4, 5, 7)
 - [x] Timing model as the counterpart of the flow model: `c.delay` per component, wire delays, `analyzeTiming` (settle time, slowest path, reconvergent paths) in `redstack check`
