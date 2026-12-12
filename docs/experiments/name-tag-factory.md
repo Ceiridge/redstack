@@ -1,7 +1,8 @@
 # A name tag factory
 
-Paper and copper ingots in, name tags out, run from one floor. Code: `examples/src/name-tag-factory.ts`,
-experiments: `examples/src/name-tag-experiments.ts`.
+Paper and copper ingots in, name tags out, run from one floor. Build the hub version (`examples/src/name-tag-hub.ts`, below); the first two versions were removed from the examples
+and are in `git show ab857d4:examples/src/name-tag-factory.ts` and `…/name-tag-compact.ts`. Experiments:
+`examples/src/name-tag-experiments.ts`.
 
 ## Recipes (26.3 game data)
 
@@ -23,7 +24,7 @@ about 370, a copper ingot about 800 (9 nuggets), sugar cane 375. `out/donut-pric
 | Sugar cane bought for the paper | 375 + 89 = 464 | 136 (worse than buying paper) |
 | Paper from an own sugar cane farm | 89 | 511 |
 
-`redstack economy examples/dist/name-tag-factory.js --prices out/donut-prices.json` (two grids): revenue
+`redstack economy` on the first factory (two grids, removed since): revenue
 5,400,000/h, purchases 4,130,000/h, profit 1,270,000/h.
 
 An own sugar cane farm saves the paper price, 370 per cane: more than the factory's whole margin per name tag.
@@ -85,8 +86,7 @@ pixels above the floor for floor levers. Then **9,000.1 name tags/h**, the same 
 The factory above is large: 27 × 25 × 22 = 14,850 blocks to dig for two grids, 10 % of it built. Most of that
 comes from the lifts to the supply lanes and from the nugget crafters, which must sit above everything. The
 compact version leaves both out. The operator crafts the nuggets in the inventory (64 ingots → 576 nuggets per
-click, about 16 clicks per hour for 9,000 name tags) and fills chests at one wall. Code:
-`examples/src/name-tag-compact.ts`.
+click, about 16 clicks per hour for 9,000 name tags) and fills chests at one wall.
 
 One `NameTagCell` per grid, 6 blocks wide:
 
