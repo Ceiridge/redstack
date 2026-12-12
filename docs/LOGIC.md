@@ -59,6 +59,45 @@ When a wire finds no route, `component()` tries wider spacings. The tightest spa
 
 [`examples/src/four-bit-adder.ts`](../examples/src/four-bit-adder.ts) is the template. It contains the circuit, the levers and trapdoors, the reference function and the benches.
 
+## Compact adder on a 2-block pitch
+
+`CompactFullAdder` ([`compact.ts`](../packages/logic/src/compact.ts)) is a hand-made bit slice. Bits lie side by side, 2 blocks apart along z (south). `compactAdder(n)` places n slices and connects each carry out to the next carry in with `connect`. The router lays no wire inside the adder.
+
+| | Gate adder (`rippleAdder`) | Compact adder (`compactAdder`) |
+|---|---|---|
+| One bit | 43 × 6 × 21 blocks, 537 blocks | 19 × 11 × 2 blocks (the slice reaches 1 block into the next one), 127 blocks |
+| 4 bits | 175 × 6 × 87, 2,208 blocks | 19 × 11 × 9, 509 blocks |
+| 8 bits | not built | 19 × 11 × 17, 1,017 blocks |
+| Carry per bit | 12 game ticks | 2 game ticks (one comparator) |
+| 4 bits settle after | 54 game ticks | 26 game ticks |
+| 8 bits settle after | | 34 game ticks |
+
+Delays of one slice (declared from the game tables; the benches `compact-full-adder`, `compact-adder-4` and `compact-adder-8` measure the same on mc-tick and Fabric, report for report): carry in → carry out 2, a or b → carry out 8–10, carry in → sum 12, a or b → sum 18. For n ≥ 2 bits the adder settles after 10 + 2 (n − 2) + 12 game ticks: a0 to the carry out of bit 0, one comparator per bit up to the top bit's carry in, and that bit's carry in to its sum.
+
+How the slice works:
+
+- **Carry.** The carry node N is a block. A subtracting comparator C beside it, facing south, powers the next slice's N. Its side input is *kill* = NOT (a OR b): with a = b = 0 no carry passes. The *generate* G = a AND b is a torch under the next slice's N. So carry out = (carry in AND NOT kill) OR G. The idea of a carry through subtracting comparators that a side input cancels comes from the Carry-Cancel Adder (CCA) by MagicalGentleman ([Open Redstone Engineers](https://forum.openredstone.org/thread-5493.html)). The slice layout is our own.
+- **Sum.** An XNOR unit takes two input blocks X and Y. Torches on their faces invert them, and the dust between two of those strongly powered blocks is NOT X OR NOT Y. A torch on that makes AND. Repeaters copy X and Y to two strongly powered blocks with one dust between them: X OR Y. A torch makes NOR. A dust line joins AND and NOR into XNOR. The first unit gives NOT (a XOR b), and with it the kill and generate signals. The second unit takes (a XOR b) and the carry in and gives NOT sum. A torch gives the sum.
+- **Ports.** a and b are blocks on the west face (rows 0 and 3, at z = 2i + 1), the sum leaves on the east face (z = 2i), the carry out is a block on top of the last carry node. They take any power level. `compactAdder` also has the bus ports `a`, `b` and `s` over the same cells. `bufferRow(n)` is n repeater buffers on the same pitch with bus ports `in` and `out`; the bench `bus-adder-4` drives the adder's `b` through one with a single `connect`.
+
+### Two planes per slice
+
+A slice owns two vertical planes: z = 0 ("E") and z = 1 ("O"). An O cell touches the E cell of its own slice and the E cell of the next slice. Translation by 2 makes that next cell the same element in the neighbour. This gives the design rules:
+
+- At one (x, y), dust in one plane may only sit beside air, a block that no torch or diode powers strongly, or a repeater. Dust also joins dust one block higher in the other plane unless a solid block covers the lower dust.
+- A torch on the z face of a block in the other plane ("via") is the only clean way from one plane to the other. It inverts. The block above it is strongly powered.
+- A comparator facing x cannot get a side input of its own: its side cells are shared with the neighbour's identical comparator. A comparator facing z is a chain from slice to slice. So the carry is the only comparator. The XNORs are torch logic.
+- A repeater lock cannot tile either: the lock repeater's back is the next slice's data repeater. A register on a 2-block pitch needs bits that alternate in height (see the experiment).
+- An XNOR with both inputs on one side and the output on the other is not planar (K3,3). Every slice needs crossings: a torch tower in one plane beside a repeater line in the other, or a via pair.
+
+The details and the wrong turns are in [the experiment](experiments/logic-cells.md#compact-adder-on-a-2-block-pitch).
+
+[`examples/src/eight-bit-adder.ts`](../examples/src/eight-bit-adder.ts) is the template for the 8-bit adder.
+
+## Bus ports
+
+`c.bus(name, refs)` makes one port of kind `bus` from children's signal ports, bit 0 first. Its cells are the bits' cells. `c.connect(x.port("out"), y.port("in"))` between two such buses connects them bit by bit: every bit keeps its own geometry check (`port-misaligned`) and its own timing path. A width mismatch is a `bus-width` error. A bus wired to a single signal port is a `port-kind` error. The timing findings name the bits `name[k]`.
+
 ## Timing
 
 Components declare their delays with `c.delay(from, to, ticks | { min, max }, basis)`. Wires report the delay of their repeaters. `analyzeTiming` in `@redstack/core` adds the delays along the connections. For each end point it gives the following:
@@ -91,6 +130,7 @@ The bench puts a lever pin west of every input port and a trapdoor probe east of
 - **toggles** (the default above 4 inputs): every input toggled alone from all-zero, from all-one and from 3 fixed pseudo-random vectors, traced at every tick. In addition, every vector is reached from all-zero and checked once it has settled.
 - **sequence**: given vectors one after another, for sequential cells. The reference also receives the outputs from before the change.
 - **extra**: given transitions, such as the longest carry chains (`carryChains(n)`).
+- **vectors** (with toggles): only these vectors are reached from all-zero and checked, instead of every vector. Above 16 inputs this is required: an 8-bit adder has 17 inputs. `adderVectors(n, count)` gives the edge cases (all ones, alternating bits, the ends of the carry chains) and `count` fixed pseudo-random vectors.
 
 Every final level must equal the reference. Every output must settle within the analysed settle time. Every single-input delay must lie in the analysed range for that input → output pair. A mismatch fails with the input change, the expected level and the measured levels, tick by tick:
 
@@ -111,7 +151,7 @@ Run the benches with `redstack test <module> [name…] --backend mc-tick` (or `-
 
 ## Limits
 
-- **The adder is not compact.** A full-adder slice is about 40 × 20 blocks and the carry takes 12 ticks per bit. A community full adder with a 2-block pitch and 2 to 4 ticks per bit needs a hand-made slice cell. That is the next step.
+- **The gate adder is not compact.** Its full-adder slice is about 40 × 20 blocks and the carry takes 12 ticks per bit. Use `compactAdder` (2-block pitch, 2 ticks per bit). The compact slice is still longer than the best community designs (2 × 6 × 11 blocks with a 2-tick carry): it spends 9 columns on each of its two XNOR units.
 - **Routing is the fragile part.** Wired ORs with many inputs, and nets that must cross, need wider spacing. A circuit that finds no route at any spacing fails with `wire-failed` at the stuck wire.
 - **Wires only.** `c.wire` lays dust and repeaters. It does not lay observer chains or vertical torch towers for logic yet.
 - **Fabric benches are slow.** Each sample costs a `tick step` and one command per probe. The 4-bit adder (3,854 samples) takes about 15 minutes. Confirm on Fabric. Iterate on mc-tick.

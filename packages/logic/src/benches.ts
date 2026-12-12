@@ -3,10 +3,12 @@
  * from a module's `benches` export, and the measured delays in docs/LOGIC.md come from.
  */
 
+import { component } from "@redstack/core";
 import { rippleAdder } from "./adders.js";
+import { bufferRow, compactAdder } from "./compact.js";
 import { And, Fanout, Latch, Not, Or, Xor } from "./cells.js";
 import { circuit, decoder, fullAdder, halfAdder, rom } from "./netlist.js";
-import { type Bits, type RunOptions, type Testbench, testbench } from "./testbench.js";
+import { type Bits, type RunOptions, type Testbench, pseudoRandom, testbench } from "./testbench.js";
 
 /** A bench and how to run it */
 export interface BenchSpec {
@@ -21,10 +23,10 @@ const word = (b: Bits, prefix: string, n: number) => Array.from({ length: n }, (
 /** Words of the example ROM, address 0 first, bit 0 first */
 export const ROM_WORDS: readonly number[] = [0b10, 0b01, 0b11, 0b10];
 
-export function adderBench(n: number): Testbench {
+export function adderBench(n: number, kind: "gates" | "compact" = "gates"): Testbench {
   const inputs = [...Array.from({ length: n }, (_, i) => `a${i}`), ...Array.from({ length: n }, (_, i) => `b${i}`), "cin"];
   const outputs = [...Array.from({ length: n }, (_, i) => `s${i}`), "cout"];
-  return testbench(`ripple-adder-${n}`, rippleAdder(n), {
+  return testbench(kind === "gates" ? `ripple-adder-${n}` : `compact-adder-${n}`, kind === "gates" ? rippleAdder(n) : compactAdder(n), {
     inputs,
     outputs,
     reference: (x) => {
@@ -49,6 +51,23 @@ export function carryChains(n: number): Array<readonly [number, number]> {
     [generate, generate | 1],
     [propagate, propagate | 1],
   ];
+}
+
+/**
+ * A sample of an n-bit adder's input vectors (a bits, then b bits, then cin) for adders too wide to enumerate:
+ * the edge cases (all zero but one input, all one, alternating bits, the longest carry chains' end vectors) and
+ * `count` fixed pseudo-random vectors.
+ */
+export function adderVectors(n: number, count: number): number[] {
+  const ones = (1 << n) - 1;
+  const alt = Array.from({ length: n }, (_, i) => (i % 2) << i).reduce((x, y) => x | y, 0);
+  const v = (a: number, b: number, cin: number) => a | (b << n) | (cin << (2 * n));
+  const edges = [
+    v(0, 0, 1), v(ones, 0, 0), v(0, ones, 0), v(ones, 0, 1), v(0, ones, 1), v(ones, ones, 0), v(ones, ones, 1),
+    v(ones, 1, 0), v(1, ones, 0), v(alt, ones & ~alt, 0), v(alt, ones & ~alt, 1), v(alt, alt, 0), v(alt, alt, 1),
+    ...carryChains(n).map(([, to]) => to),
+  ];
+  return [...new Set([...edges, ...pseudoRandom(2 * n + 1, count)])].filter((x) => x !== 0);
 }
 
 export const BENCHES: Readonly<Record<string, BenchSpec>> = {
@@ -116,4 +135,36 @@ export const BENCHES: Readonly<Record<string, BenchSpec>> = {
     },
   },
   "ripple-adder-4": { make: () => adderBench(4), run: { extra: carryChains(4) } },
+  // One slice with the block for its carry out: compactAdder(1)
+  "compact-full-adder": { make: () => adderBench(1, "compact") },
+  "compact-adder-4": { make: () => adderBench(4, "compact"), run: { extra: carryChains(4) } },
+  // b reaches the adder through a row of buffers joined by one bus connect: the bus works in game
+  "bus-adder-4": {
+    make: () => {
+      const n = 4;
+      const design = component({ name: "BusAdder4", description: "buffer row on the adder's b bus", status: "draft" }, (c) => {
+        const adder = c.add(compactAdder(n), undefined, "adder").at([0, 0, 0]);
+        const row = c.add(bufferRow(n), undefined, "row").at([-2, 3, 1]);
+        c.connect(row.port("out"), adder.port("b"));
+        for (let i = 0; i < n; i++) {
+          c.expose(`a${i}`, adder.port(`a${i}`));
+          c.expose(`b${i}`, row.port(`in${i}`));
+          c.expose(`s${i}`, adder.port(`s${i}`));
+        }
+        c.expose("cin", adder.port("cin"));
+        c.expose("cout", adder.port("cout"));
+      });
+      const inputs = [...Array.from({ length: n }, (_, i) => `a${i}`), ...Array.from({ length: n }, (_, i) => `b${i}`), "cin"];
+      const outputs = [...Array.from({ length: n }, (_, i) => `s${i}`), "cout"];
+      return testbench("bus-adder-4", design, {
+        inputs,
+        outputs,
+        reference: (x) => {
+          const t = word(x, "a", n) + word(x, "b", n) + bit(x, "cin");
+          return Object.fromEntries([...Array.from({ length: n }, (_, i) => [`s${i}`, ((t >> i) & 1) === 1]), ["cout", t >> n === 1]]);
+        },
+      });
+    },
+  },
+  "compact-adder-8": { make: () => adderBench(8, "compact"), run: { transitions: "toggles", vectors: adderVectors(8, 200), extra: carryChains(8) } },
 };
