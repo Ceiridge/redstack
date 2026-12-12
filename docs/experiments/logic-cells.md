@@ -54,6 +54,7 @@ The adder's 16 glitches are the reconvergent paths that the analysis warns about
 | compact-full-adder | pass: carry in → out 2, a → out 8–10, carry in → sum 12, a → sum 18 = declared | same, tick by tick |
 | compact-adder-4 | pass, settles after 26 (declared 26); carry in → carry out 8 | the same report, line by line (glitch traces included) |
 | compact-adder-8 | pass, settles after 34 (declared 34) | the same report, line by line (3,858 samples, about 15 minutes) |
+| bus-adder-4 (b through a `bufferRow` joined by one bus `connect`) | pass, all 512 vectors, settles after 26 (analysis 30: b0 → s3 through the buffer; no traced toggle of b0 carries into s3, so the traces never see it) | pass, settles after 26 |
 
 The gate adder needs 54 game ticks for 4 bits; the compact one 26. One slice has 127 blocks in a 19 × 11 × 2 box per bit, against 537 blocks in 43 × 6 × 21 for the gate slice.
 
