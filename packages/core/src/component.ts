@@ -1005,6 +1005,19 @@ export class ComponentBuilder {
       for (const n of used) if (!this.#ports.has(n)) throw new Error(`${this.name}: rate refers to unknown port "${n}".`);
     }
 
+    // finish() may run more than once (resolve() twice): start from the design as written, not from the last
+    // layout, and name generated routes and wires afresh
+    this.#freePlaced.clear();
+    const counters = new Map(this.#counters);
+    try {
+      return this.#finishPlaced(status, params);
+    } finally {
+      this.#counters.clear();
+      for (const [k, v] of counters) this.#counters.set(k, v);
+    }
+  }
+
+  #finishPlaced(status: ComponentStatus, params: Record<string, unknown>): ComponentTemplate {
     const diagnostics: Diagnostic[] = [];
     let placed = this.#placeChildren();
     if (this.#children.some((c) => c._placement.kind === "free")) {

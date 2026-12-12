@@ -13,6 +13,17 @@ import carvingStation from "./pumpkin-carving-station.js";
 import { containerSignal } from "@redstack/stdlib";
 
 describe("example farms", () => {
+  it("resolves the same design every time: the layout search starts afresh", () => {
+    const a = kelpTwin();
+    const sig = () => {
+      const r = a.resolve();
+      return JSON.stringify([[...r.blocks.keys()].sort(), r.diagnostics.map((d) => d.code), [...r.instances.keys()].sort()]);
+    };
+    const first = sig();
+    assert.equal(sig(), first);
+    assert.equal(sig(), first);
+  });
+
   it("README: the example code is the water composter's source, word for word", () => {
     // Checkouts may use CRLF line endings
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
