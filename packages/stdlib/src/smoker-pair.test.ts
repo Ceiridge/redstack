@@ -62,7 +62,10 @@ describe("SmokerPair", () => {
     for (const [y, z] of [[0, -1], [-2, 5], [-4, -1], [-6, 5]] as const) {
       for (const [pocket, source] of [[3, 4], [5, 4]] as const) {
         assert.equal(at(r, [pocket, y, z]), undefined, `pocket (${pocket},${y},${z}) is open`);
-        assert.equal(at(r, [source, y, z])?.id, "minecraft:water");
+        // The shared source is a waterlogged chest: a plain source cell between two pockets has no current, and items
+        // that overshot the pocket stayed in it (Horizon, kelp-station-pocket-compact-20)
+        assert.equal(at(r, [source, y, z])?.id, "minecraft:chest");
+        assert.equal(at(r, [source, y, z])?.props["waterlogged"], true);
         assert.equal(at(r, [pocket, y - 1, z])?.id, "minecraft:packed_ice");
         // Water falling into the pocket would push items down, not west: nothing but a gate or the caller's lift above it
         if (y < 0) assert.equal(at(r, [pocket, y + 1, z])?.id, "minecraft:oak_fence_gate");

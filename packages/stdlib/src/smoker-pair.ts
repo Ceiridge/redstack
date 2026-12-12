@@ -132,7 +132,10 @@ export const SmokerPair = component(
         put(2, y - 1, zIn, B.of("packed_ice"));
         clear(3, y, zIn);
         put(3, y - 1, zIn, B.of("packed_ice"));
-        put(4, y, zIn, B.water());
+        // The shared source is a waterlogged chest. Water passes its 1/16 inset into both pockets, but an item that
+        // overshoots the pocket cannot enter it. A plain source between two pockets has no current of its own, and
+        // items that slid into it stayed there (docs/experiments/kelp-station-pocket.md).
+        put(4, y, zIn, B.chest().with({ waterlogged: true, facing: "north" }));
         wall(4, y - 1, zIn);
         wall(4, y, firstCell);
         wall(1, y - 1, zIn);
