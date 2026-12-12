@@ -76,8 +76,8 @@ export const carvingStation = assembly("pumpkin-carving-station", (f) => {
  * A Carpet fake player holds right-click (every 4 game ticks) with shears in the main hand and pumpkins in the
  * offhand; every other slot holds a full stack. Measures carved pumpkins and seeds in the chest towers.
  */
-export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000): Scenario {
-  const r = station.resolve();
+export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, palette?: string): Scenario {
+  const r = station.resolve(palette ? { palette } : {});
   const origin = (type: string) => [...r.instances.values()].find((i) => i.template.typeName === type)!.origin;
   const feeder = origin("PulseFeeder");
   const chute = origin("SettleChute");

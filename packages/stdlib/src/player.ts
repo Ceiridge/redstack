@@ -52,15 +52,15 @@ export const AfkClicker = component(
     // Uses before the tool breaks: its durability (shears 238)
     const toolUses = itemFacts(tool).maxDamage;
     const reach = 3;
-    const solid = c.material(M.solid);
-    c.block(solid).at([0, -1, 0]);
+    // The floor the player stands on is the spot people see most: an accent for palettes
+    c.block(M.accent).at([0, -1, 0]);
     // The player's cells and the click ray from the eyes to P's front face
     c.keepClear([0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [reach, 0, 0]);
     const guard = c.block(c.material(clickGuard)).at([reach - 1, 0, 0]);
 
     // P: the backstop the offhand places against, the piston above, the hopper below. Walls beside P are not
     // needed (redstack shrink, 2026-12-12).
-    c.block(solid).at([reach + 1, 0, 0]);
+    c.block(M.support).at([reach + 1, 0, 0]);
     const piston = c.block(B.piston().pushing("down")).at([reach, 1, 0]);
     const collector = c.block(B.hopper().outputTo("down")).at([reach, -1, 0]);
 

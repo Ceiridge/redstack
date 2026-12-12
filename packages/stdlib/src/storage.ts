@@ -28,7 +28,7 @@ export const ChestTower = component(
       c.block(B.hopper().outputTo("down")).at([0, y - 1, 0]);
       c.block(B.hopper().outputTo("down")).at([0, y - 1, -1]);
     }
-    if (window) c.block(c.material(M.glass)).at([0, 1, -1]);
+    if (window) c.block(M.window).at([0, 1, -1]);
     c.input("in", [[0, 0, 0], [0, 0, -1]]);
     c.stores("in", 54 * levels * stackSize, "game-mechanic", `${levels} double chests`);
   },

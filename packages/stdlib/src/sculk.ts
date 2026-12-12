@@ -61,9 +61,9 @@ export const SculkListener = component(
     const sensor = c.block(B.of("minecraft:calibrated_sculk_sensor", { facing: "south", power: 0, sculk_sensor_phase: "inactive", waterlogged: false })).at([0, 0, 0]);
     c.listens(sensor, { frequency, radius: timing.calibratedSculkSensor.listenerRadius });
     // X must conduct: the comparator powers it strongly, and the sensor reads that power
-    const back = c.block(c.material(M.solid)).at([0, 0, -1]);
+    const back = c.block(M.support).at([0, 0, -1]);
     const comparator = c.block(B.comparator().signalTowards(source === "west" ? "east" : "west")).at([side, 0, -1]);
-    c.block(c.material(M.solid)).below(comparator);
+    c.block(M.support).below(comparator);
     const stacks = stacksForSignal(frequency, 27);
     const barrel = c.block(B.of("minecraft:barrel", { facing: "up", open: false }).containing(["minecraft:cobblestone", stacks * 64])).at([2 * side, 0, -1]);
     const alike = gameEventIds().filter((e) => vibrationFrequency(e) === frequency).map((e) => e.replace("minecraft:", ""));
@@ -91,26 +91,25 @@ export const SculkPair = component(
     params: { hears: "shear" },
   },
   (c, { hears }) => {
-    const solid = c.material(M.solid);
-    const dust = (p: Vec3) => c.block(solid).below(c.block(B.of("minecraft:redstone_wire")).at(p));
+    const dust = (p: Vec3) => c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
     c.add(SculkListener, { hears, source: "west" }).at([0, 0, -1]);
     c.add(SculkListener, { hears, source: "east" }).at([1, 0, 0]).rotated(1);
     const bulb = c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([1, 0, -1]);
 
     // B is deaf while Q is lit: a comparator reads Q and a repeater puts 15 into B's back
     const readQ = c.block(B.comparator().signalTowards("east")).nextTo(bulb, "east");
-    c.block(solid).below(readQ);
+    c.block(M.support).below(readQ);
     for (const p of [[3, 0, -1], [4, 0, -1], [4, 0, 0]] as Vec3[]) dust(p);
-    c.block(solid).below(c.block(B.repeater(1).signalTowards("west")).at([3, 0, 0]));
+    c.block(M.support).below(c.block(B.repeater(1).signalTowards("west")).at([3, 0, 0]));
 
     // A is deaf while Q is unlit: a comparator reads Q into K, the torch on K inverts it, a repeater puts 15 into A's back
     const readQInverted = c.block(B.comparator().signalTowards("north")).nextTo(bulb, "north");
-    c.block(solid).below(readQInverted);
-    const k = c.block(solid).nextTo(readQInverted, "north");
+    c.block(M.support).below(readQInverted);
+    const k = c.block(M.support).nextTo(readQInverted, "north");
     c.block(B.of("minecraft:redstone_wall_torch", { facing: "north", lit: true })).nextTo(k, "north");
     dust([0, 0, -4]);
     const repeaterA = c.block(B.repeater(1).signalTowards("south")).at([0, 0, -3]);
-    c.block(solid).below(repeaterA);
+    c.block(M.support).below(repeaterA);
 
     // The repeater in A's line switches once per detection: an observer on it gives one pulse each time
     const observer = c.block(B.observer().watching("down")).above(repeaterA);

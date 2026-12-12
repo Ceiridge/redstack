@@ -595,6 +595,8 @@ export const scenarios: Record<string, () => Scenario> = {
   "kelp-farm-mirrored": () => kelpFarmScenario(true),
   "kelp-twin": kelpTwinScenario,
   "pumpkin-carving-station": () => carvingStationScenario(),
+  // A palette restyles 25 blocks; the station must work the same
+  "pumpkin-carving-station-deepslate": () => ({ ...carvingStationScenario(undefined, 6_000, "deepslate"), name: "pumpkin-carving-station-deepslate" }),
   "cactus-row-fence": () => cactusSurvival("row", "fence"),
   "cactus-row-glass": () => cactusSurvival("row", "glass"),
   "cactus-ring-fence": () => cactusSurvival("ring", "fence"),

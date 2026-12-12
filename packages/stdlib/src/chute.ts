@@ -23,11 +23,10 @@ export const SettleChute = component(
     params: { item: "minecraft:shears", perHour: 19 },
   },
   (c, { item, perHour }) => {
-    const solid = c.material(M.solid);
-    const dust = (p: Vec3) => c.block(solid).below(c.block(B.of("minecraft:redstone_wire")).at(p));
+    const dust = (p: Vec3) => c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
-    c.block(solid).below(plate);
-    const walls = [c.block(solid).nextTo(plate, "west"), c.block(solid).nextTo(plate, "south")];
+    c.block(M.floor).below(plate);
+    const walls = [c.block(M.wall).nextTo(plate, "west"), c.block(M.wall).nextTo(plate, "south")];
     // The observer fires on every change of the plate, pressed and released
     c.block(B.observer().watching("west")).nextTo(plate, "east");
     dust([2, 1, 0]);
