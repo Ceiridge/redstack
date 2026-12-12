@@ -96,11 +96,12 @@ export const SculkPair = component(
     c.add(SculkListener, { hears, source: "east" }).at([1, 0, 0]).rotated(1);
     const bulb = c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([1, 0, -1]);
 
-    // B is deaf while Q is lit: a comparator reads Q and a repeater puts 15 into B's back
+    // B is deaf while Q is lit: a comparator reads Q and powers block S strongly; a lone dust beside S (a cross, it
+    // connects to nothing) takes 15 from S and puts it into B's back
     const readQ = c.block(B.comparator().signalTowards("east")).nextTo(bulb, "east");
     c.block(M.support).below(readQ);
-    for (const p of [[3, 0, -1], [4, 0, -1], [4, 0, 0]] as Vec3[]) dust(p);
-    c.block(M.support).below(c.block(B.repeater(1).signalTowards("west")).at([3, 0, 0]));
+    c.block(M.support).nextTo(readQ, "east");
+    dust([3, 0, 0]);
 
     // A is deaf while Q is unlit: a comparator reads Q into K, the torch on K inverts it, a repeater puts 15 into A's back
     const readQInverted = c.block(B.comparator().signalTowards("north")).nextTo(bulb, "north");
