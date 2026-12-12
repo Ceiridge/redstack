@@ -129,12 +129,12 @@ test("seller floor: a compressed item is not sold for less than its parts bring"
   const v = valueItems([unpack], [], m, { mode: "bulk", sellerFloor: true });
   assert.equal(v.items.get("raw_copper_block")!.cost, 9 * 503);
   assert.equal(v.items.get("raw_copper")!.cost, 503);
-  // Several steps: holders smelt raw copper and sell the ingots, so raw copper (and its block) cost that much
+  // Smelting raises no floor: holders sell raw items into orders rather than run furnaces (kelp at 47 on DonutSMP)
   const smelt: Conversion = { id: "smelt", kind: "smelting", inputs: [{ options: ["raw_copper"], count: 1 }], outputs: { copper_ingot: 1 }, smelts: 1, automatic: true };
   const m2 = new Map(m).set("copper_ingot", { sell: [{ price: 750, channel: "orders", perHour: 0 }] }).set("coal", { buy: 80 });
   const v2 = valueItems([unpack, smelt], [{ item: "coal", smelts: 8 }], m2, { mode: "bulk", sellerFloor: true });
-  assert.equal(v2.items.get("raw_copper")!.cost, 740);
-  assert.equal(v2.items.get("raw_copper_block")!.cost, 9 * 740);
+  assert.equal(v2.items.get("raw_copper")!.cost, 503);
+  assert.equal(v2.items.get("raw_copper_block")!.cost, 9 * 503);
 });
 
 test("a loop through remainders creates no value (honey bottle ↔ honey block, --top prices)", () => {

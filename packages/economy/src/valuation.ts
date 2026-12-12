@@ -97,8 +97,8 @@ export interface ValuationOptions {
   readonly maxRounds?: number;
   /**
    * Buying needs a seller: nobody sells an item for less than it brings them elsewhere, by selling it
-   * (orders included) or by one conversion and selling the results (a block crafted back into nine items,
-   * ore smelted). With this on, an item costs at least that much (`sellerFloor`).
+   * (orders included) or by crafting it and selling the results (a block crafted back into nine items).
+   * With this on, an item costs at least that much (`sellerFloor`).
    */
   readonly sellerFloor?: boolean;
 }
@@ -118,24 +118,20 @@ export interface Valuation {
 const EPS = 1e-9;
 
 /**
- * What a holder gets for one item elsewhere: its best sell price (any channel), or conversions with one input
- * each (craft a block back into items, smelt ore, cut ingots into nuggets) and selling what comes out, minus
- * fuel. A buy order below this does not fill.
+ * What a holder gets for one item elsewhere: its best sell price (any channel), or crafts with one input each
+ * (a block back into items, ingots into nuggets) and selling what comes out. A buy order below this does not fill.
+ * Smelting does not count: on DonutSMP holders sell raw kelp into orders at 47 although smoking it would bring 80
+ * (owner, 2026-12-12) – a furnace takes fuel, time and a build, a craft takes a click.
  */
-export function sellerFloor(conversions: readonly Conversion[], fuels: readonly Fuel[], market: ReadonlyMap<string, ItemMarket>): Map<string, number> {
+export function sellerFloor(conversions: readonly Conversion[], market: ReadonlyMap<string, ItemMarket>): Map<string, number> {
   const direct = (item: string) => sellTier(market.get(item), "top")?.price;
-  let fuelPerSmelt: number | undefined;
-  for (const f of fuels) {
-    const c = market.get(f.item)?.buy;
-    if (c !== undefined && (fuelPerSmelt === undefined || c / f.smelts < fuelPerSmelt)) fuelPerSmelt = c / f.smelts;
-  }
   const out = new Map<string, number>();
   for (const [item] of market) {
     const d = direct(item);
     if (d !== undefined) out.set(item, d);
   }
   // A holder can go several steps (smelt raw copper, sell the ingots as nuggets): repeat until nothing rises
-  const single = conversions.filter((c) => c.inputs.length === 1 && !c.mixed && !(c.smelts && fuelPerSmelt === undefined));
+  const single = conversions.filter((c) => c.kind === "crafting" && c.inputs.length === 1 && !c.mixed);
   for (let round = 0; round < 50; round++) {
     let changed = false;
     for (const c of single) {
@@ -150,7 +146,7 @@ export function sellerFloor(conversions: readonly Conversion[], fuels: readonly 
         total += d * n;
       }
       if (!all) continue;
-      const unit = (total - (c.smelts ? fuelPerSmelt! * c.smelts : 0)) / c.inputs[0]!.count;
+      const unit = total / c.inputs[0]!.count;
       for (const item of c.inputs[0]!.options) {
         if (unit > (out.get(item) ?? 0) * (1 + 1e-9) + 1e-9) {
           out.set(item, unit);
@@ -217,7 +213,7 @@ export function valueItems(
   const direct = new Map<string, number>();
   const loops = (output: string, input: string) => output === input || reaches(output, input);
   const outputValue = (output: string, input: string): number | undefined => (loops(output, input) ? direct.get(output) : value.get(output));
-  const floor = o.sellerFloor ? sellerFloor(used, fuels, market) : undefined;
+  const floor = o.sellerFloor ? sellerFloor(used, market) : undefined;
   for (const [item, m] of market) {
     if (m.buy !== undefined) {
       const price = Math.max(m.buy, floor?.get(item) ?? 0);
