@@ -1,0 +1,210 @@
+# Design brief: raid farm (2026-12-12)
+
+This brief follows AGENTS.md §3 step 0. It lists the game rules that decide a raid farm, the known designs by
+axis, the design to beat, our candidates with their numbers, and what the game must confirm. Target: DonutSMP,
+Java 26.3, Hard, 20 TPS, one AFK player who holds right-click, no player kill.
+
+Nothing in this brief has run in game yet. Every number is a game rule read from the 26.3 jar, a model built from
+those rules, or a claim of a source, and each says which.
+
+## What decides
+
+- **Value:** On DonutSMP, totems sell to orders at 18,500–18,900 each and sell fast (user, 2026-12-12). The shop
+  pays 750. One raid on Hard with the bonus wave drops 8 totems: about 150,000 at order prices. Saddles (1,500 in the
+  shop) and redstone (150) add about 11 %. Bottles cost 1,122 each (own order at 1,100 + 2 % tax).
+- **Raids per hour:** The game fixes most of a raid's time. Raid Omen (30 s), the first wave's wait (15 s) and 7
+  pauses between waves (15 s each, counted from the last death) take 2.75 min. A farm adds the time each wave needs
+  to reach its death, and the time between one raid's end and the next bottle. That added time is what designs differ
+  in.
+- **Bonus wave:** It needs a Raid Omen level of II or more. It adds 3 of the 8 totems.
+- **Size and build effort:** The user rejects big builds. Most known designs have 1,300–2,300 blocks.
+- **No lost raids:** A raid is lost when the centre stops being a village (villager dead, bed lost). It ends without
+  spawning when the spawn search finds no place.
+
+## Game rules this design relies on (26.3 jar)
+
+| Rule | Where in the jar |
+|---|---|
+| A village is an occupied village POI (bed, job site) within one section of the position | `ServerLevel.isVillage` |
+| Ominous bottle: Bad Omen, amplifier 0–4 (stack size 64, no bottle back). Drinking takes 32 ticks. | `Items.OMINOUS_BOTTLE`, `Consumables.OMINOUS_BOTTLE` |
+| Bad Omen becomes Raid Omen (600 ticks) while the player is in a village, if there is no raid there or its omen level is below 5 | `BadOmenMobEffect.applyEffectTick` |
+| When Raid Omen ends, the raid is created at the average of the occupied village POIs within 64 blocks; an existing raid absorbs the omen instead (level + amplifier + 1, at most 5) | `Raids.createOrExtendRaid`, `Raid.absorbRaidOmen` |
+| A new raid waits 300 ticks for wave 1; after a wave's last death, 1 + 300 ticks for the next | `Raid` constructor, `Raid.tick` |
+| 40 ticks after the last death: victory; 600 ticks later the raid is removed | `Raid.tick` |
+| Hard: 7 waves, an 8th (bonus) wave when the omen level is above 1 | `Raid.getNumGroups`, `hasBonusWave` |
+| Raiders per wave and bonus spawns; riders: in wave 5 each ravager carries a pillager, from wave 7 the first ravager an evoker | `Raid$RaiderType`, `getPotentialBonusSpawns`, `spawnGroup` |
+| Spawn search: every 5 ticks of the 300-tick wait (8 tries per call), the column centre + ⌊32·f·cos a⌋ + nextInt(3)·⌊f⌋ with f = 0.22·⌊cooldown/20⌋ − 0.24. So it starts about 98 blocks out and ends at the centre. The top block of the column (`WORLD_SURFACE`) must suit a ravager (sturdy top, light below 14, not glass or leaves), lie within 96 blocks (Y) of the centre, and be entity-ticking. Village columns count only in the last 8 seconds. If nothing is found, 6 × 20 tries at the end, then the raid stops. | `Raid.findRandomSpawnPos`, `Raid.tick` |
+| Raiders appear 1 block above the found cell, all at the same point | `Raid.joinRaid` |
+| Raiders farther than 112 blocks from the centre leave the raid | `Raid.updateRaiders` |
+| Drops without a player kill: evoker 1 totem, ravager 1 saddle, witch 4–8 redstone plus 1–3 rolls of glowstone, sugar, spider eye, glass bottle, gunpowder (weight 1) or stick (2). The wave captain's ominous banner drops (chance 2.0). Emeralds need a player kill. Captains drop bottles only with no raid nearby (`has_raid: false`). | loot tables, `RaiderPredicate` |
+| Fall damage ⌈distance − 3⌉; the vehicle passes its fall to its riders first | `LivingEntity.causeFallDamage`, `Entity.propagateFallToPassengers` |
+| Raiders look for targets within their follow range in every direction (12 for evokers and vindicators, 16 for witches, 32 for pillagers and ravagers); a player must be in sight | `NearestAttackableTargetGoal.getTargetSearchArea` (inflate by the range on all axes) |
+| Omen level is at most 5 | `Raid.getMaxRaidOmenLevel` |
+
+Raiders per raid on Hard, expected (computed by `hardRaid`, checked in `raid-farm.test.ts`):
+
+| | Evokers (totems) | Ravagers (saddles) | Witches | Pillagers | Vindicators |
+|---|---:|---:|---:|---:|---:|
+| Omen II+ (8 waves) | 8 | 6.5 | 7.5 | 35 | 29.5 |
+| Omen I (7 waves) | 5 | 4 | 6 | 32 | 22 |
+
+## Known designs, by axis
+
+Survey of 2026-12-12. Rates are the sources' claims; none is measured by us.
+
+| Design | Version | Size | Omen loop | Kill | Rate (claimed) | Source |
+|---|---|---|---|---|---|---|
+| Lemon_Iced self-sustaining (TMC) | 1.21+, 1.21.2+ files | 49 × 133 × 26, 2,306 blocks (724 glass, 164 iron blocks, 122 chests, 84 hoppers) | Self-sustaining: raiders pick up a dead captain's banner, a boat structure takes them away; bottles II–IV in the offhand, a clock gates the drink | Player sword (Looting III) | 11k–25k items/h, 1.7 mspt with Lithium | [shulkr](https://www.shulkr.com/en/schematics/GuyfqqIcknsd/lemon-iced-s-11k-25k-self-sustaining-raid-farm) |
+| "Raid Farm 1.21.2 afkable" (DonutSMP) | 1.21.2 | 11 × 133 × 20, 1,271 blocks | Not described | Not described (133 tall: probably a long drop) | – | [donutsmp-schematics 1767](https://donutsmp-schematics.com/schematic/1767) |
+| Rays Works "Auto Raid Farm that never stops" | 1.21.2–26.3 | about 400 blocks plus a 164-gold-block beacon | Banner pickup makes new captains; player drinks in an armour-stand spot | Player (needs Prot IV armour) | – | [video](https://www.youtube.com/watch?v=Oq47modgU6s) |
+| ShulkerCraft stacking raid farm | 1.21.2+ | 25 × 137 × 33 | AFK right-click chamber | Fireworks from a TNT duper; "normal rockets won't kill witches" | 18,000–20,000 items/h | [video](https://www.youtube.com/watch?v=9umfBPmBlfc) |
+| Wiki "high-class" design | 1.21+ | Over ocean, 6–7 chunks from land | 30 s clock; an armour stand blocks the held click except when moved | Trapdoors to a player with a sword; ravagers through lava cauldrons or portals | – | [wiki](https://minecraft.wiki/w/Tutorial:Raid_farming) |
+| Guides for DonutSMP | – | – | Manual | – | 6–10 raids/h, 10–30 totems/h | [coflnet](https://donut.coflnet.com/guide/raid-farm), [donutschematics](https://donutschematics.com/guides/donutsmp-raid-farm) |
+
+| Axis | Options seen | Notes |
+|---|---|---|
+| Spawn control | Ocean with nothing spawnable within ~96 blocks; simulation distance set low | The ring search starts ~98 blocks out, so a farm on land spawns raiders far away. They walk 10–20 s per wave. |
+| Village core | Villagers on composters or beds, spaced a chunk apart; one villager in a pod | A dead villager or a lost POI loses the raid |
+| Omen loop | Manual drinking; armour-stand gate with a clock (one bottle per click window); self-sustaining captains carried > 96 blocks away (big); client mods (AutoOmen) detect victory | Drinking during a raid wastes the bottle. A Raid Omen that ends during the 600-tick celebration merges into the old raid. |
+| Kill | Player sword (most; not allowed here), fireworks, fall, lava blades, Nether portals | Ravagers (100 health) need a fall of 103+ blocks or a lot of damage. Witches drink fire resistance in lava and heal when hurt; only an instant kill is safe. |
+| Collection | Hopper floors into chests (122 chests in Lemon_Iced's), shulker loaders | Totems and saddles do not stack: a chest holds 27 of them |
+| Cycle | 6–7 min per raid in the guides | Walking time and manual drinking |
+| Lag | 10–20 raiders alive during walks | |
+| Build effort | 1,271–2,306 blocks | |
+
+**Design to beat:** donutsmp-schematics 1767 (1,271 blocks, sold for DonutSMP, mechanism not public) and
+Lemon_Iced's farm (2,306 blocks, the best documented rate, but its kill is a player's sword). None of the surveyed
+designs is documented as fully AFK with every raider killed by the environment and a held right-click as the only
+input. Ours must use fewer than 1,271 blocks, need no player kill, and deliver more than the guides' 10–30 totems
+per hour.
+
+## Our design: one spawn strip over the bed (`examples/src/raid-farm.ts`)
+
+The raid centre is one bed, claimed by one villager. Coordinates are relative to the bed head, y up.
+
+- **Spawn strip (top, 94 above the bed):** 4 obsidian blocks at x = −2, z = −3…0. The spawn search reaches the
+  4 × 4 columns −3…0 (x and z) only in the last second of each wave's wait. One try in three hits the strip, and 32
+  tries miss it with probability 2.3 × 10⁻⁶ per wave (`spawnSearchMiss`, from the formula above). A single cell
+  would lose 2.3 % of the waves, two cells 0.03 %. Every other top block of the build is made unspawnable: glass caps
+  where needed. The test checks that the strip is the only spawn place.
+- **Pusher:** a sticky piston pushes a row of 4 slime blocks one block west over the strip every 20 ticks. Raiders in
+  its way are flung west at 1 block/tick, hit a glass wall 2 blocks away and fall. The strip lies 94 above the bed,
+  so the top of the extended slime (95) is also within the 96-block limit: the search finds a place in both pusher
+  states. Obsidian is immovable, so the slime never drags the strip along. Sea lanterns on the end caps light the
+  strip, so no monsters spawn on it.
+- **Drop:** 105 blocks onto a 2 × 6 hopper floor: 102 damage. A ravager has 100 health, and its rider takes the
+  same fall. No raider has armour; witches cannot heal mid-air.
+- **Village core (y 0):** a bed in a glass pen with one villager. The strip is 94 blocks above it, beyond every
+  raider's follow range (32 at most), so no raider has a target there. A falling raider is within range of the
+  villager for at most about 10 ticks before it dies. That is too short to charge a crossbow (25 ticks), cast a spell
+  (20) or throw a potion (60 or more). A lightning rod on the deck keeps bolts off the villager (a struck villager
+  becomes a witch).
+- **Omen loop:** a torch clock (64 ticks) halved by 6 waxed copper bulbs: period 4,096 ticks. An observer on the last
+  bulb pulses every 2,048 ticks and fires a dropper above the player's head. The player's inventory is full except
+  the selected hotbar slot, so the bottle lands there, and the held right-click drinks it. The second bottle of each
+  period comes after the raid exists. It raises a level I omen to II (the bonus wave), and wastes itself when the
+  level is already high. Variant 1b drinks once per period (comparator on the last bulb).
+- **Sorter:** a dropper with a comparator: one non-stacking item gives 2, one stackable item 1. "2" fires the
+  dropper into the totem and saddle shulker loader. "1" toggles a bulb whose observer unlocks the hopper below for two
+  ticks. The input hopper is locked while the dropper holds anything. Stackables pass over a redstone filter (stdlib
+  `ItemFilter`); the rest drops onto a cactus.
+- **Storage:** totems and saddles go into shulker boxes (27 per box), redstone into a second loader. Full boxes
+  collect in double chests. /sell leaves the empty box, so boxes are reused.
+- **On/off:** the omen clock's lever (saved off). The pusher has its own lever on the deck.
+
+### Cycle model per raid (`raidCycle`, assumptions stated)
+
+| Step | Game ticks | Basis |
+|---|---:|---|
+| Clock pulse → dropper (4) → next held click (≤ 4) → drunk (32) → Raid Omen | 41 | game rules; the bottle is assumed to land on the head at once |
+| Raid Omen → raid created → wave 1 | 600 + 300 | game rules |
+| Each wave: wait for the pusher (mean 10, worst 40: a raider that landed on another waits a second stroke) + fall 62 + 2 | mean 74, worst 104 | model |
+| Between waves: 1 + 300 after the last death | 301 | game rules |
+| Raid Omen → last death of 8 waves | mean 3,599, worst 3,839 | model |
+| The next Raid Omen may start 42 ticks after the last death (then it ends after the old raid is removed) | 3,881 at least | game rules |
+| Clock period | 4,096 (215 ticks of margin over the worst case) | design |
+
+So **17.6 raids per hour (3.4 minutes per raid)**. After the mean raid, about 450 ticks pass before the next Raid
+Omen. Detecting the victory would not be faster: redstone cannot see the raid's state, only the deaths. A detector
+must therefore wait longer than the longest pause inside a raid (301 + 104 ticks) before it drinks.
+
+Lag: raiders live about 74 ticks each. That makes about 6,400 raider-ticks per 4,096-tick raid: 1.6 alive on
+average, at most one wave (≤ 17) at once, for about 3 seconds.
+
+## Candidates compared (`redstack compare`, sheet of 2026-12-11)
+
+Profit at shop worth (`out/donut-market.csv`, bulk) and with totems at 18,700 (orders; the sheet's worth for
+totems replaced by 18,700, everything else at shop worth). Bottles cost 1,122. Build cost from the sheet; it counts
+the 2 shulker boxes placed in the loaders at 11,894 each, but not the empty boxes in stock.
+
+| Candidate | Totems/h | Saddles/h | Redstone/h | Bottles/h | Profit/h at 750 | Profit/h at 18,700 | Build cost | Blocks | Box | Runs alone |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| **2b-shulkers**: 2 bottles per raid | 141 | 114 | 791 | 35.2 | 356,000 | **2,880,000** | 238,000 | 442 | 18 × 122 × 18 | 5.7 h |
+| 1b-shulkers: 1 bottle per raid (20 % of raids without the bonus wave) | 130 | 105 | 759 | 17.6 | 350,000 | 2,685,000 | 237,000 | 438 | 18 × 122 × 18 | 6.2 h |
+| 2b-chest: redstone into a double chest | 141 | 114 | 791 | 35.2 | 356,000 | 2,880,000 | 202,000 | 394 | 18 × 120 × 17 | 4.4 h |
+| For scale: pumpkin carving station (measured) | – | – | – | – | 644,000 | – | 110,000 | 177 | 10 × 10 × 6 | 5.2 h |
+
+Basis: every rate is a game mechanic × the cycle model. The level I share (20 %) assumes bottles with amplifiers
+0–4 evenly, as captains drop them; it is an estimate. "Runs alone" is the flow model's first full storage: the 54
+full boxes of totems and saddles (2b-shulkers), the redstone chest (2b-chest).
+
+At shop worth the raid farm earns about half of the carving station. At order prices it earns 4.5 times as much.
+Whether it pays therefore depends on the totem orders.
+
+The second bottle costs 19,700/h and brings 10.6 more totems: +195,000/h at order prices, about break-even at
+shop worth.
+
+## Recommendation
+
+**2b-shulkers**: 442 blocks in two parts.
+
+- **Deck:** 9 × 7 × 6, 59 blocks, from 93 to 99 above the bed: strip, pusher, clock, catch wall, roof.
+- **Base:** 18 × 25 × 18, 383 blocks, from 22 below to 2 above the bed: pen, hopper floor, sorter, loaders,
+  chests, omen clock, AFK spot.
+- **Between them:** nothing to build. Raiders fall through open air.
+
+The operating place is the AFK spot. The bottle chest, the full-box chests and the empty-box chests are within a
+few blocks of it. The base is laid out by hand and not squeezed yet; `redstack squeeze` comes after the game tests.
+
+The model expects 141 totems/h. That is 5–14 times the guides' claims: raiders spawn where they die (no walking),
+and the clock adds only 215 ticks to the worst case the model allows. The model's weakest assumptions are tested first (S1,
+S2).
+
+## Open questions for the user (check on DonutSMP)
+
+1. **Totem orders:** do they take ~140 totems/h (3,400 a day) at 18,500+? Can you deliver them from a shulker box,
+   or only from the inventory?
+2. **Ominous bottles:** can you buy ~35 an hour (850 a day) at about 1,100? Do orders or the AH show the level
+   (I–V)? Buying only II+ would make the second bottle unnecessary (1b-shulkers, 17.6 bottles/h).
+3. **Site:** is there a place where the bed can stand at least 98 blocks above all land within 105 blocks (for
+   example the bed at y 170 over plains up to y 72, the deck at y 264)? Or open ocean at least 105 blocks from land and from other
+   players' builds? Are builds at y 160–260 allowed in your claim?
+4. **Server settings:** is the difficulty Hard? What is the simulation distance? Does a plugin change raids,
+   villager AI, hoppers, redstone clocks or entity limits?
+5. **Mixed boxes:** totems and saddles share the boxes. You open them and sort by hand: totems to /orders, saddles
+   to /sell. A full box into /sell would sell the totems at 750. Is that acceptable, or should saddles be thrown away
+   (−171,000/h at shop worth) to keep pure totem boxes?
+6. **Ominous banners** (8 per raid) go into the cactus now. Does /sell pay for them (white banner worth 150:
+   ~21,000/h)?
+7. **Rules:** are raid farms and a held right-click for hours allowed (as for the carving station)?
+
+## Fabric scenarios to run next (in this order)
+
+| Scenario | Setup | Must show |
+|---|---|---|
+| S1 `raid-spawn-strip` | Void world. VillageCore + SpawnDeck + KillFloor, one villager that has claimed the bed. Give the fake player Raid Omen II by an ominous bottle (amplifier 1) in the village. Log every raider's position at its first tick. 10 raids. | Every raider of every wave appears on the strip (x −2, y 95/96, z −3…0); wave 1 spawns 900 ± 2 ticks after the Raid Omen starts; each wave 301 ± 1 ticks after the last death of the previous one; 8 waves; no raid stops. |
+| S2 `raid-kill` | As S1 with the pusher on; count drops on the hopper floor. ≥ 10 raids. | No raider survives the fall: ravagers, wave-5 pillager riders and wave-7/8 evoker riders all die. Spawn to death ≤ 104 ticks per wave. Per raid: 8 totems, 6.5 ± 1 saddles, ~45 redstone; no emeralds, crossbows or axes. No vexes are summoned. |
+| S3 `raid-sorter` (mc-tick first, then Fabric) | DropSorter alone. Insert mixed sequences into I: totems, saddles, redstone, banners, glowstone, sticks, sugar, glass bottles. | Totems and saddles only in the unstackables output, redstone only below the filter, the rest destroyed. Nothing stays stuck. N never takes a totem. At least 1 item per 20 ticks. |
+| S4 `raid-omen-loop` | Whole farm with a shortened clock (period 2 × 2,048), the fake player holding use with an empty selected slot and full other slots; bottles of level I and III. | Each bottle lands in the selected slot and is drunk. Raid Omen starts within 50 ticks of the pulse; a level I bottle plus the second bottle gives the bonus wave. No Raid Omen ends during a raid or its celebration (no bottle merges into a finished raid). |
+| S5 `raid-farm-long` | The whole farm, 6 h. | Totems/h within 5 % of 141, no raid lost, villager alive with its bed, boxes cycling, mspt. Also: night (no mob spawns on the build), a thunderstorm (the rod takes the bolts), the player never takes damage. |
+
+The model can be refined without Fabric first: S3 and the omen clock's period (4,096 ticks, bulbs built unlit) run
+on mc-tick.
+
+## Open engineering items
+
+- **Shorter clock:** the margin covers a raider that lands on another and waits a second push. If S2 shows that this
+  never happens, the period can drop by up to 256 ticks (a 60-tick base: 3,840; +7 % raids).
+- **Sorting totems from saddles:** no container sorts non-stacking items by type. Copper golems (1.21.9+) and allays
+  could; both are entities and untested.
+- **Squeeze** the base once S3–S5 pass.

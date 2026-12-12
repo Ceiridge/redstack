@@ -150,6 +150,7 @@ Work, in this order:
 - [x] **Survey first** (AGENTS.md §3 step 0), first brief: [designs/sugar-cane.md](designs/sugar-cane.md). For every farm, a design brief in `docs/designs/<farm>.md`. It lists
   the known designs per axis (harvest, collection, trigger, layout pattern) with their best known numbers, sources
   and the best design to beat.
+- [ ] Raid farm: brief [designs/raid-farm.md](designs/raid-farm.md) and candidates in `examples/src/raid-farm.ts` (spawn strip over the bed, 105-block drop, bulb-divided omen clock, drop sorter; model 17.6 raids/h, 141 totems/h, 442 blocks). Next: the Fabric scenarios S1–S5 in the brief, the sorter on mc-tick first.
 - [x] **`redstack compare <a.js> <b.js#export> …`** (profit, build cost, payback, blocks, hand steps, box, Pareto front; still open: value per chunk of simulation area, entities): candidates side by side, computed statically in seconds. Columns:
   output value per hour (game mechanic × measured efficiency), build cost from the market sheet, cost per
   production unit, payback time, blocks to place (build effort), footprint and volume, value per hour per chunk
