@@ -206,7 +206,7 @@ Work:
 - [x] `sculk-crosstalk` check: tells how close two stations may stand, and where wool lets them stand closer
 - [x] Palettes and material roles, behaviour-preserving by check (`--palette`)
 - [x] Decoration near what a person sees (`--decor`): framed floor and lanterns, at most 10 % more blocks, inside the dug-out box
-- [ ] Viewpoints in the remaining components (sugar cane, name tag hub), and more decoration kinds (trim on the front face)
+- [x] Viewpoints in the remaining components (sugar cane, name tag hub), and more decoration kinds (trim on the front face)
 - [x] Hand steps (containers to fill, data to set) beside the blocks to place in the viewer
 - [x] Build effort in `compare`: blocks, hand steps and the box beside profit and payback
 - [x] What makes a build big: the `extent` check names the outer layers that hold few blocks but much of the box (the carving station went from 630 to 432 cells with it)

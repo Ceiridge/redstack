@@ -161,6 +161,9 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil 
     f.note("Start: flip both clock levers (west and east). Stop: flip them back; the machines finish their trip and stay docked.", [-5, CLOCK_Y + 1, 0]);
     f.note("East clock lever: flip it together with the west one.", [end + 4, CLOCK_Y + 1, 0]);
     f.note("Empty the paper chests; when they are full the crafter stops and the cane waits in the buffer chest (1,728).", [HUB_X, -12, 0]);
+    // Where the operator looks: the paper chests and the three levers
+    f.viewpoint([HUB_X, -12, 0], "operator");
+    for (const at of levers(lines)) f.viewpoint(at, "operator");
   });
 }
 

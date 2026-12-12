@@ -99,10 +99,16 @@ for (const core of [a, b]) for (const side of ["West", "East"])
 
 The info finding `palette` says how many blocks changed and why others kept their id. Every example farm is checked in every palette (`examples/src/palettes.test.ts`): the same errors and warnings, and only swaps within one class.
 
-**Decoration: a few blocks where people look.** `--palette deepslate --decor` (or `resolve({ palette, decor: true })`) adds a framed floor around the AFK player in the palette's floor and frame blocks, and a lantern near each place people look. The light also stops mobs spawning there. Components mark those places with `c.viewpoint(cell, "player" | "operator")`: `AfkClicker` and `PlayerPickup` the player's cell, the chests the operator opens.
+**Decoration: a few blocks where people look.** `--palette deepslate --decor` (or `resolve({ palette, decor: true })`) adds three things in the palette's blocks:
 
-- **Small:** at most 10 % more blocks (at least 4), and only inside the box that is dug out anyway. The farm does not get bigger.
-- **Safe:** only empty cells that are not kept clear, not a port, not powered, not next to a redstone component, sculk sensor or copper bulb, and not right above a container or hopper. Lanterns and the palette's floors do not occlude vibrations.
+- a framed floor around the AFK player (floor and frame blocks);
+- a lantern near each place people look. The light also stops mobs spawning there. A lantern stands on a block, or on the ground under the build's lowest layer; where neither is near (a hub that hangs in the air), it hangs under a full block;
+- a trim on the front face. The front is the side of the build's box that the places people look are nearest to. The trim runs along that face's edges, in the frame block, with the accent block on the corners. It goes on edge by edge: first the bottom, then the two sides, then the top. Each edge goes on whole or not at all, so the trim never stops halfway. In the dug-out room it lines the floor, the corners and the ceiling of that wall.
+
+Components and farms mark those places with `c.viewpoint(cell, "player" | "operator")`: `AfkClicker` and `PlayerPickup` the player's cell, the chests the operator opens (`Chest`, `SupplyChest`, `MeteredInput`, …), and in the farms the paper and name tag chests and the levers that switch them on.
+
+- **Small:** at most 10 % more blocks (at least 4), and only inside the box that is dug out anyway. The farm does not get bigger. The lanterns come first, then the floor, then the trim. For example, with the deepslate palette the name tag hub gets 4 lanterns and a 76-block trim on its north face (80 of 97 allowed). The carving station uses 16 of its 18 blocks for lanterns and the floor, so it gets no trim.
+- **Safe:** only empty cells that are not kept clear, not a port, not powered, not next to a redstone component, sculk sensor, copper bulb, slime or honey block (a flying machine would drag it along), and not right above a container or hopper. Lanterns and the palette's floors do not occlude vibrations.
 - **Tested:** every example farm keeps its errors and warnings with decoration (`examples/src/palettes.test.ts`). Confirm a decorated farm with its game test, as `pumpkin-carving-station-deepslate` does: 4,478 carved pumpkins/h, the same as without.
 
 **Environments.** Rates depend on the game version and server settings (random tick speed, Spigot/Paper hopper and growth settings, simulation distance). Presets: `vanilla`, `paperDefaults`, `donutGuess` – guesses are labelled as such. Test backends refuse environments they cannot reproduce instead of measuring the wrong thing.
