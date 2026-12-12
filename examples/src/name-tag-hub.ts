@@ -40,6 +40,8 @@ const XS = -4;
 const CLOCK_X = -8;
 /** Output stream: its last taps put the name tags into double chests at the floor */
 const OUTPUT_CHESTS = 4;
+/** Where the player stands: on the operating floor, away from every loose item */
+const AFK: Vec3 = [1, FLOOR + 1, 1];
 
 const stone = () => M.support;
 
@@ -250,6 +252,12 @@ export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
   f.note("Copper nuggets go into these chests.", nuggetChests[0]);
   f.note("Name tags arrive in these double chests, the eastern ones first.", outputs.at(-2)!);
   f.note("The crafters' clock: switch it on once after seeding (step 3).", [CLOCK_X, 1, -5]);
+  f.note("Stand here while it runs (AFK): no loose items within reach.", AFK);
+  // Where people look: the player's spot, the name tag chests and the crafters' lever (the input chests mark
+  // themselves: MeteredInput)
+  f.viewpoint(AFK, "player");
+  f.viewpoint(outputs.at(-2)!, "operator");
+  f.viewpoint([CLOCK_X, 1, -5], "operator");
   f.delivers("minecraft:name_tag", TAGS_PER_CELL * cells, "measured", "4,500 per cell: name-tag-hub-2 on Fabric 8,999/h; 1 and 4 cells on Horizon");
   f.needs("minecraft:paper", TAGS_PER_CELL * cells, "game-mechanic", "one per name tag");
   f.needs("minecraft:copper_nugget", TAGS_PER_CELL * cells, "game-mechanic", "one per name tag; 1 copper ingot crafts into 9");
@@ -270,7 +278,7 @@ export function hubScenario(cells: number, hours = 1): Scenario {
     requires: ["items", "redstone", "block-updates"],
     // Away from every loose item: at (-6,-6,-1), beside the paper lift's foot, the fake player picked up all the paper
     // (name-tag-hub-2 on Fabric: 0/h)
-    world: { afkSpot: [1, FLOOR + 1, 1] },
+    world: { afkSpot: AFK },
     durationTicks: 24_000 + 72_000 * hours,
     warmupTicks: 24_000,
     sampleEveryTicks: 2_400,

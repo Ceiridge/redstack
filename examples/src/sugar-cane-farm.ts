@@ -155,6 +155,9 @@ export function sugarCaneFarm(modules = 5, layers = 3, outputChests = 2, startHe
     f.note("Place the water first (both ends of every lane, and beside the mud next to each gate), then the cane: cane breaks at once without water beside its mud. After a Litematica paste, replant cane that broke.", [0, 1, -1]);
     f.note("Empty the paper chests while the farm runs; when they are full the crafter stops and the cane waits in the buffer chest above it (1,728).", [GATE, -11, -6]);
     f.note("Start: flip this lever (piston clock) and the crafter's lever. The pistons fire twice per 15 s.", [TOWER[0] - 3, CLOCK_Y + 1, TOWER[2]]);
+    // Where the operator looks: the paper chests and the two levers
+    f.viewpoint([GATE, -11, zTap], "operator");
+    for (const at of LEVERS) f.viewpoint(at, "operator");
   });
 }
 

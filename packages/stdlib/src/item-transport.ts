@@ -193,6 +193,7 @@ export const MeteredInput = component(
     const perHour = droppers * (72_000 / torchClockPeriod(12));
     c.passes("in", "out", perHour, "game-mechanic", `${droppers} dropper(s), one item per clock pulse each, fed by one hopper each`);
     c.note(`Empty inventories of ${item.replace("minecraft:", "").replace(/_/g, " ")} into these chests: up to ${perHour.toLocaleString("en-US")} per hour go on.`, chests[0]);
+    c.viewpoint(chests[0]!, "operator");
     c.note("Switch this lever on once to start the droppers.", [-5, 2, 0]);
   },
 );
