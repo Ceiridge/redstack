@@ -43,6 +43,9 @@
     },
     {
       "path": "../../packages/market-donut"
+    },
+    {
+      "path": "../../packages/mechanics"
     }
   ]
 }

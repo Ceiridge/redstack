@@ -11,6 +11,7 @@ export * from "./component.js";
 export * from "./assembly.js";
 export * from "./diagnostics.js";
 export * from "./checks.js";
+export * from "./mechanics-checks.js";
 export * from "./routing.js";
 export * from "./layout.js";
 export * from "./export.js";

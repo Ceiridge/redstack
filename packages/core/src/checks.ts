@@ -10,10 +10,13 @@ import { type CrosstalkWorld, describeCrosstalk, findCrosstalk } from "./crossta
 import { dustConnections, isContainer } from "./routing.js";
 import { checkExtent } from "./extent.js";
 import { checkStyle } from "./style-checks.js";
+import { type CheckMechanics, checkPistons, checkPulses } from "./mechanics-checks.js";
 
 export interface CheckOptions {
   /** Enables block-state and material checks */
   readonly registry?: BlockRegistry;
+  /** Enables the piston and pulse checks (mechanics-checks.ts): the game tables, e.g. `mechanicsFor(a.env.minecraft)` from @redstack/mechanics */
+  readonly mechanics?: CheckMechanics;
 }
 
 export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diagnostic[] {
@@ -41,6 +44,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkBuildByHand(a),
     ...checkStyle(a),
     ...(options.registry ? [...checkBlockStates(a, options.registry), ...checkMaterials(a, options.registry)] : []),
+    ...(options.mechanics ? [...checkPistons(a, options.mechanics), ...checkPulses(a, options.mechanics)] : []),
   ].map(judged);
 }
 

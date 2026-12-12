@@ -57,7 +57,7 @@ import { compareCommand } from "./compare-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { exitCode, releaseCommand } from "./release-command.js";
 import { testCommand } from "./test-command.js";
-import { loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
+import { checkOptions, loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 
 /** A module's `settleContext` export: the whole build that the exported slice is cut from (see `settled`) */
 async function settleContext(path: string): Promise<ResolvedAssembly | undefined> {
@@ -255,7 +255,7 @@ async function main(): Promise<void> {
     const Imported = schematicComponent({ name, bytes: new Uint8Array(readFileSync(target)), format: formatOf(target) });
     const resolved = toAssembly(Imported, name).resolve();
     const { min, max } = bounds(resolved);
-    const diags = [...runChecks(resolved, { registry }).filter((d) => d.code !== "possible-crosstalk"), ...testDiags];
+    const diags = [...runChecks(resolved, checkOptions(resolved)).filter((d) => d.code !== "possible-crosstalk"), ...testDiags];
     const bom = billOfMaterials(resolved);
     if (values.json) console.log(JSON.stringify({ size: [0, 1, 2].map((k) => max[k]! - min[k]! + 1), blocks: resolved.blocks.size, bom, diagnostics: diags }, null, 2));
     else {
@@ -275,7 +275,7 @@ async function main(): Promise<void> {
 
   const palette = values.palette === undefined ? undefined : values.palette === "none" ? null : values.palette;
   const assembly = (await loadAssembly(target)).resolve({ ...(palette === undefined ? {} : { palette }), ...(values.decor ? { decor: true } : {}) });
-  const diags = runChecks(assembly, { registry });
+  const diags = runChecks(assembly, checkOptions(assembly));
   const flow = analyzeFlow(assembly);
   const allDiags = [...diags, ...flow.diagnostics];
   const model = () => toVizModel(assembly, flow, [...allDiags, ...testDiags], { registry, ...(test ? { test } : {}) });

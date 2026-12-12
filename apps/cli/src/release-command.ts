@@ -24,7 +24,7 @@ import { analyzeFlow } from "@redstack/flow";
 import { nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
 import { type Scenario, type TestReport, reportDiagnostics } from "@redstack/testing";
 import { toVizModel } from "@redstack/viz";
-import { loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
+import { checkOptions, loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 import { type BuildFigures, buildFigures } from "./compare-command.js";
 import { type ScenarioOutcome, loadScenarios, makeBackend, reportFileName, runScenario } from "./test-command.js";
 
@@ -221,7 +221,7 @@ function staticChecks(design: Assembly, decor: boolean): ReleaseStep[] {
   return variants.map(({ name, look }) => {
     try {
       const a = design.resolve(look);
-      return checkStep(name, [...runChecks(a, { registry }), ...analyzeFlow(a).diagnostics]);
+      return checkStep(name, [...runChecks(a, checkOptions(a)), ...analyzeFlow(a).diagnostics]);
     } catch (e) {
       return { kind: "check" as const, name, status: "fail" as const, detail: "does not resolve", errors: [e instanceof Error ? e.message : String(e)], warnings: [] };
     }
@@ -307,7 +307,7 @@ export async function releaseCommand(target: string, names: readonly string[], o
   // 3. Schematic for the target client, read back
   const dataVersion = o.dataVersion ?? nativeDataVersion();
   const flow = analyzeFlow(published);
-  const diags = [...runChecks(published, { registry }), ...flow.diagnostics];
+  const diags = [...runChecks(published, checkOptions(published)), ...flow.diagnostics];
   const schematic = join(outDir, `${base}.litematic`);
   let exported: ReleaseStep;
   if (diags.some((d) => d.severity === "error")) {

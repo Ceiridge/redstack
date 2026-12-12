@@ -24,7 +24,8 @@
     "@redstack/planning": "workspace:*",
     "@redstack/backend-mctick": "workspace:*",
     "@redstack/recipes": "workspace:*",
-    "@redstack/market-donut": "workspace:*"
+    "@redstack/market-donut": "workspace:*",
+    "@redstack/mechanics": "workspace:*"
   },
   "license": "MIT"
 }

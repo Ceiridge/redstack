@@ -38,6 +38,9 @@ importers:
       '@redstack/market-static':
         specifier: workspace:*
         version: link:../../packages/market-static
+      '@redstack/mechanics':
+        specifier: workspace:*
+        version: link:../../packages/mechanics
       '@redstack/nucleation':
         specifier: workspace:*
         version: link:../../packages/nucleation

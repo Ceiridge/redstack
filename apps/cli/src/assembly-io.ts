@@ -6,8 +6,9 @@
 import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Assembly, type ComponentSpec, type ComponentType, type ResolvedAssembly } from "@redstack/core";
-import { defaultResourcePackPath, loadThreeSources, meshGlb } from "@redstack/nucleation";
+import { Assembly, type CheckOptions, type ComponentSpec, type ComponentType, type ResolvedAssembly } from "@redstack/core";
+import { MECHANICS_VERSIONS, mechanicsFor } from "@redstack/mechanics";
+import { defaultResourcePackPath, loadThreeSources, meshGlb, registry } from "@redstack/nucleation";
 import type { TestReport } from "@redstack/testing";
 import { type TestSummary, toHtml, type toVizModel } from "@redstack/viz";
 
@@ -51,4 +52,13 @@ export function testSummary(r: TestReport): TestSummary {
     ticks: r.runs[0]?.ticks ?? 0,
     runs: r.runs.length,
   };
+}
+
+/** Block registry and the game tables of the design's version (piston and pulse checks); without tables those checks are left out. */
+export function checkOptions(a: ResolvedAssembly): CheckOptions {
+  if (!MECHANICS_VERSIONS.includes(a.env.minecraft)) {
+    console.error(`No mechanics tables for Minecraft ${a.env.minecraft} (have: ${MECHANICS_VERSIONS.join(", ")}): piston and pulse checks skipped. Generate them: docs/MECHANICS.md.`);
+    return { registry };
+  }
+  return { registry, mechanics: mechanicsFor(a.env.minecraft) };
 }

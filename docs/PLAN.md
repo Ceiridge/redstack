@@ -177,6 +177,8 @@ Work, in this order:
 - [ ] Mechanism catalogue: ways the game produces items, with references to the (unobfuscated since 26.1) source code
   - [x] Mechanics tables generated from the running game: per-block push reaction, conduction, vibration occlusion, physics; item stack sizes and durability; vibration frequencies; timing constants with their source in the game code (`@redstack/mechanics`, [MECHANICS.md](MECHANICS.md))
   - [ ] Use them in the checks and components that still hard-code these facts
+  - [x] Mechanics-based checks: what each piston pushes, breaks or cannot move (push reactions, slime and honey, the push limit), and pulses too short for a sticky piston or a hopper lock (observer, button and sensor lengths through dust and repeaters); `piston-*`, `sticky-piston-drops`, `short-hopper-lock` in [COMPONENTS.md](COMPONENTS.md)
+  - [ ] Pulse checks from declared timing: a signal port that states its pulse or period (crafters and dispensers miss a rising edge closer than their trigger delay), comparators and torches in the trace, quasi-connectivity, and what a sticky piston pulls back
 - [ ] Experiment mode: small isolated tests of single mechanics (see `docs/experiments/`)
 - [ ] Exploit/dupe flagging, excluded by default
 
