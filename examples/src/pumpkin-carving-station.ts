@@ -124,6 +124,8 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
 }
 
 export const carvingStation = pumpkinCarvingStation();
+/** The variant with chest towers: smaller, full after about 46 minutes */
+export const carvingStationChests = pumpkinCarvingStation("chests");
 
 /**
  * A Carpet fake player holds right-click (every 4 game ticks) with shears in the main hand and pumpkins in the

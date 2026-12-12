@@ -148,7 +148,7 @@ Work, in this order:
 - [x] **Survey first** (AGENTS.md §3 step 0), first brief: [designs/sugar-cane.md](designs/sugar-cane.md). For every farm, a design brief in `docs/designs/<farm>.md`. It lists
   the known designs per axis (harvest, collection, trigger, layout pattern) with their best known numbers, sources
   and the best design to beat.
-- [ ] **`redstack compare <a.js> <b.js> …`**: candidates side by side, computed statically in seconds. Columns:
+- [x] **`redstack compare <a.js> <b.js#export> …`** (profit, build cost, payback, blocks, hand steps, box, Pareto front; still open: value per chunk of simulation area, entities): candidates side by side, computed statically in seconds. Columns:
   output value per hour (game mechanic × measured efficiency), build cost from the market sheet, cost per
   production unit, payback time, blocks to place (build effort), footprint and volume, value per hour per chunk
   of simulation area, and entities (minecarts). The Pareto front is marked.
@@ -203,7 +203,7 @@ Work:
 - [x] Decoration near what a person sees (`--decor`): framed floor and lanterns, at most 10 % more blocks, inside the dug-out box
 - [ ] Viewpoints in the remaining components (sugar cane, name tag hub), and more decoration kinds (trim on the front face)
 - [x] Hand steps (containers to fill, data to set) beside the blocks to place in the viewer
-- [ ] Build effort in `compare`: profit per hour of build time
+- [x] Build effort in `compare`: blocks, hand steps and the box beside profit and payback
 - [x] What makes a build big: the `extent` check names the outer layers that hold few blocks but much of the box (the carving station went from 630 to 432 cells with it)
 - [ ] Squeeze: move docked components closer while checks and the game test pass (only where parts are not pinned by their ports)
 - [ ] Layout search that keeps hoppers and mechanisms away from foreign redstone (it put a stock hopper beside the carving station's sensor dust)

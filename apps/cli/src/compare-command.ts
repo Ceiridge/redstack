@@ -1,0 +1,102 @@
+/**
+ * `redstack compare <a.js> <b.js[#export]> …` – candidates side by side, computed statically in seconds: what each
+ * earns per hour, what it costs to build, and how much work it is to build (blocks, hand steps, the box to dig
+ * out). The candidates that no other beats on profit, blocks and box at once form the Pareto front (marked *).
+ *
+ * Prices as for `economy`: --market sheet.csv (default out/donut-market.csv) or --prices file.json; without prices
+ * the table shows output, inputs and build effort only.
+ */
+
+import { existsSync } from "node:fs";
+import { type ResolvedAssembly, extentReport } from "@redstack/core";
+import { type Quote, evaluatePlan } from "@redstack/economy";
+import { analyzeFlow } from "@redstack/flow";
+import { StaticPriceSource } from "@redstack/market-static";
+import { processFromAssembly } from "@redstack/planning";
+import { DEFAULT_SHEET, sheetQuotes } from "./economy-command.js";
+
+export interface CompareRow {
+  readonly name: string;
+  readonly outputs: Readonly<Record<string, number>>;
+  readonly profitPerHour?: number;
+  readonly buildCost?: number;
+  readonly paybackHours?: number;
+  readonly blocks: number;
+  /** Containers to fill and block data to set by hand */
+  readonly handSteps: number;
+  readonly box: readonly [number, number, number];
+  readonly volume: number;
+  /** No other candidate is at least as good on profit, blocks and volume and better on one */
+  readonly pareto: boolean;
+}
+
+export interface CompareOptions {
+  readonly json: boolean;
+  readonly prices?: string;
+  readonly market?: string;
+  readonly top?: boolean;
+  readonly fee?: number;
+}
+
+/** Candidates no other one dominates: higher profit is better, fewer blocks and a smaller box are better */
+export function paretoFront<T extends { readonly profitPerHour?: number; readonly blocks: number; readonly volume: number }>(rows: readonly T[]): boolean[] {
+  const p = (r: T) => r.profitPerHour ?? 0;
+  return rows.map((r) => !rows.some((o) => o !== r && p(o) >= p(r) && o.blocks <= r.blocks && o.volume <= r.volume && (p(o) > p(r) || o.blocks < r.blocks || o.volume < r.volume)));
+}
+
+export async function compareCommand(candidates: ReadonlyArray<{ readonly name: string; readonly assembly: ResolvedAssembly }>, o: CompareOptions): Promise<CompareRow[]> {
+  const evaluated = candidates.map((c) => {
+    const flow = analyzeFlow(c.assembly);
+    return { ...c, process: processFromAssembly(c.assembly, { flow }), flow };
+  });
+  const items = [...new Set(evaluated.flatMap((e) => [...Object.keys(e.process.inputsPerHour), ...Object.keys(e.process.outputsPerHour), ...Object.keys(e.process.buildCost ?? {})]))];
+  const sheet = o.market ?? (!o.prices && existsSync(DEFAULT_SHEET) ? DEFAULT_SHEET : undefined);
+  let quotes: ReadonlyMap<string, Quote> | undefined;
+  if (sheet) quotes = sheetQuotes(sheet, items, o.top ?? false).quotes;
+  else if (o.prices) quotes = await StaticPriceSource.fromPath(o.prices, o.fee ?? 0).quotes(items);
+
+  const rows = evaluated.map((e) => {
+    const extent = extentReport(e.assembly);
+    const box = [0, 1, 2].map((i) => extent.max[i]! - extent.min[i]! + 1) as unknown as [number, number, number];
+    const handSteps = [...e.assembly.blocks.values()].filter((b) => b.block.items?.length || Object.keys(b.block.data ?? {}).length).length;
+    const money = quotes
+      ? evaluatePlan(
+          { entries: [{ processId: e.process.id, siteId: "here", count: 1 }] },
+          { processes: new Map([[e.process.id, e.process]]), sites: new Map([["here", { id: "here", name: "AFK spot", kind: "afk", needsAccount: true }]]), quotes, accounts: 1 },
+        )
+      : undefined;
+    return {
+      name: e.name,
+      outputs: e.process.outputsPerHour,
+      ...(money ? { profitPerHour: money.profitPerHour, buildCost: money.buildCostValue, paybackHours: money.paybackHours } : {}),
+      blocks: e.assembly.blocks.size,
+      handSteps,
+      box,
+      volume: extent.volume,
+    };
+  });
+  const front = paretoFront(rows);
+  const result: CompareRow[] = rows.map((r, i) => ({ ...r, pareto: front[i]! }));
+  if (o.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return result;
+  }
+  const n = (x: number) => (Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "never");
+  const head = ["", "candidate", "output per hour", ...(quotes ? ["profit/h", "build cost", "payback"] : []), "blocks", "by hand", "box"];
+  const lines = result.map((r) => [
+    r.pareto ? "*" : "",
+    r.name,
+    Object.entries(r.outputs).map(([item, v]) => `${n(v)} ${item.replace(/^minecraft:/, "")}`).join(", "),
+    ...(quotes ? [n(r.profitPerHour ?? 0), n(r.buildCost ?? 0), Number.isFinite(r.paybackHours ?? Infinity) ? `${(r.paybackHours ?? 0).toFixed(1)} h` : "never"] : []),
+    n(r.blocks),
+    String(r.handSteps),
+    `${r.box.join(" × ")} = ${n(r.volume)}`,
+  ]);
+  const widths = head.map((h, i) => Math.max(h.length, ...lines.map((l) => l[i]!.length)));
+  const fmt = (cells: readonly string[]) => cells.map((c, i) => c.padEnd(widths[i]!)).join("  ").trimEnd();
+  console.log(fmt(head));
+  for (const l of lines) console.log(fmt(l));
+  console.log("* Pareto front: no other candidate earns as much with as few blocks and as small a box.");
+  if (!quotes) console.log("No prices (--market sheet.csv or --prices file.json): profit not shown.");
+  return result;
+}

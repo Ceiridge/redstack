@@ -14,6 +14,7 @@
  *                                              in and out per hour, build cost, break-even, profit
  *   redstack probe   <scenarios.js> <name...> [--at t1,t2]   a mechanism experiment in seconds: blocks and items after n ticks
  *   redstack shrink  <scenarios.js> <name> [--ticks n] [--tolerance x] [--all]   removes blocks the test does not need
+ *   redstack compare <a.js[#export]> <b.js[#export]> … [--market sheet.csv]   candidates side by side: profit, build cost, blocks, box
  *   redstack market <sheet|values|crafts|item> [--market sheet.csv] [--top] [--automatic] [--all]   item values through every recipe (see market-command.ts)
  *   redstack optimize <plan.json>              which farms how often at which AFK spot (see optimize-command.ts)
  *
@@ -52,6 +53,7 @@ import { economyCommand } from "./economy-command.js";
 import { marketCommand } from "./market-command.js";
 import { probeCommand } from "./probe-command.js";
 import { shrinkCommand } from "./shrink-command.js";
+import { compareCommand } from "./compare-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { testCommand } from "./test-command.js";
 
@@ -64,14 +66,17 @@ function toAssembly(x: Exported, name: string): Assembly {
   return a;
 }
 
-async function loadAssembly(path: string): Promise<Assembly> {
-  const mod = (await import(pathToFileURL(resolve(path)).href)) as { default?: unknown };
-  let d = mod.default;
+/** A module's default export, or a named one with `module.js#name` (a design, a component, or a function that makes one) */
+async function loadAssembly(target: string): Promise<Assembly> {
+  const [path, name] = target.split("#") as [string, string | undefined];
+  const mod = (await import(pathToFileURL(resolve(path)).href)) as Record<string, unknown>;
+  if (name !== undefined && !(name in mod)) throw new Error(`${path} has no export "${name}". Exports: ${Object.keys(mod).join(", ")}.`);
+  let d = name !== undefined ? mod[name] : mod["default"];
   if (typeof d === "function" && !("componentName" in d)) d = (d as () => unknown)();
   if (d instanceof Assembly || (typeof d === "function" && "componentName" in d) || (typeof d === "object" && d !== null && "type" in d)) {
-    return toAssembly(d as Exported, basename(path).replace(/\.[^.]+$/, ""));
+    return toAssembly(d as Exported, basename(path).replace(/\.[^.]+$/, "") + (name ? `#${name}` : ""));
   }
-  throw new Error(`${path} does not export an Assembly or a component as default.`);
+  throw new Error(`${target} is not an Assembly or a component.`);
 }
 
 /** A module's `settleContext` export: the whole build that the exported slice is cut from (see `settled`) */
@@ -82,7 +87,7 @@ async function settleContext(path: string): Promise<ResolvedAssembly | undefined
 
 function usage(): never {
   console.error(
-    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n]",
+    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|compare> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n]",
   );
   process.exit(2);
 }
@@ -182,7 +187,7 @@ async function main(): Promise<void> {
     },
   });
   const [cmd, target, ...rest] = positionals;
-  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink"];
+  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "compare"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
   const with3d = !values["no-3d"];
   // Findings of an in-game test, shown where they happened
@@ -209,6 +214,23 @@ async function main(): Promise<void> {
       converge: values.converge ?? false,
     });
     process.exit(passed ? 0 : 1);
+  }
+
+  if (cmd === "compare") {
+    const palette = values.palette === undefined ? undefined : values.palette === "none" ? null : values.palette;
+    const candidates = [];
+    for (const t of [target, ...rest]) {
+      const a = (await loadAssembly(t)).resolve({ ...(palette === undefined ? {} : { palette }), ...(values.decor ? { decor: true } : {}) });
+      candidates.push({ name: t.replace(/^.*[\\/]/, "").replace(/\.js(?=#|$)/, ""), assembly: a });
+    }
+    await compareCommand(candidates, {
+      json: values.json ?? false,
+      ...(values.prices ? { prices: values.prices } : {}),
+      ...(values.market ? { market: values.market } : {}),
+      top: values.top ?? false,
+      ...(values.fee ? { fee: Number(values.fee) } : {}),
+    });
+    return;
   }
 
   if (cmd === "shrink") {

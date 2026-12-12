@@ -30,7 +30,7 @@ export interface EconomyOptions {
   readonly msPerTick?: number;
 }
 
-const DEFAULT_SHEET = "out/donut-market.csv";
+export const DEFAULT_SHEET = "out/donut-market.csv";
 
 function routeText(r: Route | undefined): string {
   if (!r) return "";
@@ -40,7 +40,7 @@ function routeText(r: Route | undefined): string {
 }
 
 /** Quotes from the market sheet: what each item brings at best and costs at least */
-function sheetQuotes(path: string, items: readonly string[], top: boolean): { quotes: Map<string, Quote>; routes: string[]; source: string } {
+export function sheetQuotes(path: string, items: readonly string[], top: boolean): { quotes: Map<string, Quote>; routes: string[]; source: string } {
   const game = loadGameData(findGameJar(process.env, process.cwd()));
   // Without villager trades: they need a player and loop at base prices (see market-command.ts)
   const v = valueItems(game.conversions, FUELS, marketFromRows(loadMarketSheet(path)), { mode: top ? "top" : "bulk", excludeKinds: ["trading"], sellerFloor: true });
