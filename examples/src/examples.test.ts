@@ -8,6 +8,7 @@ import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { compactMossFarm } from "./compact-moss.js";
 import carvingStation from "./pumpkin-carving-station.js";
+import { barrelsFor, kelpSmokerStation, stackShape, stationFigures } from "./kelp-smoker-station.js";
 import { containerSignal } from "@redstack/stdlib";
 
 describe("example farms", () => {
@@ -74,5 +75,33 @@ describe("example farms", () => {
       const items = (b.block.items ?? []).reduce((n, x) => n + x.count, 0);
       assert.equal(containerSignal([[items, 64]], 27), 6);
     }
+  });
+});
+
+describe("kelp smoker station", () => {
+  for (const [packing, smokers] of [["stack", 20], ["stack", 80], ["bank", 20], ["bank", 80]] as const) {
+    it(`${packing}, ${smokers} smokers: no errors; 70 stacks of kelp per smoker; every smoker under two barrels`, () => {
+      const o = { packing, smokers };
+      const r = kelpSmokerStation(o).resolve();
+      assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
+      const f = stationFigures(o);
+      assert.equal(f.smokers, smokers);
+      assert.equal(f.barrels, 2);
+      assert.equal(f.stockStacks, smokers * 70);
+      assert.equal(f.dropStacks, Math.floor(smokers * (5 + 750 / 64)));
+      const blocks = [...r.blocks.values()];
+      const smokerCells = blocks.filter((b) => b.block.id === "minecraft:smoker");
+      assert.equal(smokerCells.length, smokers);
+      for (const s of smokerCells) assert.equal(r.blocks.get(`${s.pos[0]},${s.pos[1] + 2},${s.pos[2]}`)?.block.id, "minecraft:barrel");
+    });
+  }
+
+  it("rounds a stack up to whole odd layers of at most 12 cells", () => {
+    assert.deepEqual(stackShape(20), { layers: 1, cells: 10 });
+    assert.deepEqual(stackShape(40), { layers: 3, cells: 7 });
+    assert.deepEqual(stackShape(80), { layers: 5, cells: 8 });
+    assert.equal(barrelsFor(5), 2);
+    assert.equal(barrelsFor(3), 1);
+    assert.equal(barrelsFor(24), 9);
   });
 });
