@@ -14,7 +14,8 @@ export const ComparatorClock = component(
   (c, { delay }) => {
     if (![1, 2, 3, 4].includes(delay)) throw new Error("ComparatorClock: use a repeater delay from 1 to 4.");
     const solid = M.support;
-    const input = c.block(solid).at([-1, 0, 0]);
+    // The switch's block is the accent: the operator finds the lever by its colour
+    const input = c.block(M.accent).at([-1, 0, 0]);
     c.block(B.of("minecraft:lever", { face: "floor", powered: false })).above(input);
     const comparator = c.block(B.comparator("subtract").signalTowards("east")).at([0, 0, 0]);
     c.block(solid).below(comparator);
@@ -34,7 +35,7 @@ export const HopperClock = component({ name: "HopperClock", status: "game-tested
   const solid = M.support;
   c.block(B.hopper().outputTo("east")).at([0, 0, 0]);
   c.block(B.hopper().outputTo("west").containing(["minecraft:cobblestone", 1])).at([1, 0, 0]);
-  const hold = c.block(solid).at([2, 0, 0]);
+  const hold = c.block(M.accent).at([2, 0, 0]);
   c.block(B.of("minecraft:lever", { face: "floor", powered: true })).above(hold);
   const read = c.block(B.comparator("compare").signalTowards("north")).at([0, 0, -1]);
   c.block(solid).below(read);
@@ -97,7 +98,7 @@ export const TorchClock = component(
     const delays = Array.from({ length: 2 * m }, (_, i) => Math.floor(delay / (2 * m)) + (i < delay % (2 * m) ? 1 : 0)) as Array<1 | 2 | 3 | 4>;
     const actual = 4 + 4 * delay;
 
-    c.block(solid()).at([0, 0, 0]);
+    c.block(M.accent).at([0, 0, 0]);
     c.block(B.of("minecraft:lever", { face: "floor", facing: "east", powered: !on })).at([0, 1, 0]);
     c.block(B.of("minecraft:redstone_wall_torch", { facing: "east", lit: on })).at([1, 0, 0]);
     // Output repeater, then the loop north and back into the block

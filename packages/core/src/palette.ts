@@ -182,7 +182,7 @@ export function applyPalette(a: ResolvedAssembly, palette: Palette): ResolvedAss
   const info: Diagnostic = {
     severity: "info",
     code: "palette",
-    message: `Palette "${palette.name}": ${restyled} blocks restyled${notes.length ? `; ${notes.join("; ")}` : ""}.`,
+    message: `Palette "${palette.name}": ${restyled} blocks restyled, none added${notes.length ? `; ${notes.join("; ")}` : ""}.`,
   };
   return { ...a, blocks, diagnostics: [...a.diagnostics, info] };
 }
