@@ -15,6 +15,8 @@
  *   redstack probe   <scenarios.js> <name...> [--at t1,t2]   a mechanism experiment in seconds: blocks and items after n ticks
  *   redstack shrink  <scenarios.js> <name> [--ticks n] [--tolerance x] [--all]   removes blocks the test does not need
  *   redstack compare <a.js[#export]> <b.js[#export]> … [--market sheet.csv]   candidates side by side: profit, build cost, blocks, box
+ *   redstack release <module.js[#export]> [scenario...] -o <dir> [--backend fabric|mc-tick] [--data-version n] [--palette name] [--decor]
+ *                    [--scenarios file.js] [--ticks n]   ready to publish? checks, game tests, schematic round trip, viewer (see release-command.ts)
  *   redstack market <sheet|values|crafts|item> [--market sheet.csv] [--top] [--automatic] [--all]   item values through every recipe (see market-command.ts)
  *   redstack optimize <plan.json>              which farms how often at which AFK spot (see optimize-command.ts)
  *
@@ -53,6 +55,7 @@ import { probeCommand } from "./probe-command.js";
 import { shrinkCommand } from "./shrink-command.js";
 import { compareCommand } from "./compare-command.js";
 import { optimizeCommand } from "./optimize-command.js";
+import { exitCode, releaseCommand } from "./release-command.js";
 import { testCommand } from "./test-command.js";
 import { loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 
@@ -64,7 +67,7 @@ async function settleContext(path: string): Promise<ResolvedAssembly | undefined
 
 function usage(): never {
   console.error(
-    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|compare> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n]",
+    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|compare|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n]",
   );
   process.exit(2);
 }
@@ -153,10 +156,11 @@ async function main(): Promise<void> {
       tolerance: { type: "string" },
       palette: { type: "string" },
       decor: { type: "boolean", default: false },
+      scenarios: { type: "string" },
     },
   });
   const [cmd, target, ...rest] = positionals;
-  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "compare"];
+  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "compare", "release"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
   const with3d = !values["no-3d"];
   // Findings of an in-game test, shown where they happened
@@ -191,6 +195,24 @@ async function main(): Promise<void> {
       ...(values.fee ? { fee: Number(values.fee) } : {}),
     });
     return;
+  }
+
+  if (cmd === "release") {
+    if (values.palette === "none") throw new Error("release: --palette none is the default build; leave --palette out.");
+    const dataVersion = values["data-version"] === undefined ? undefined : Number(values["data-version"]);
+    if (dataVersion !== undefined && !Number.isInteger(dataVersion)) throw new Error("--data-version: a whole number, e.g. 4790 for Minecraft 26.1.2.");
+    const result = await releaseCommand(target, rest, {
+      outDir: values.out ?? "out/release",
+      ...(values.backend ? { backend: values.backend } : {}),
+      ...(dataVersion !== undefined ? { dataVersion } : {}),
+      ...(values.palette ? { palette: values.palette } : {}),
+      decor: values.decor ?? false,
+      ...(values.scenarios ? { scenarios: values.scenarios } : {}),
+      ...(values.ticks ? { ticks: Number(values.ticks) } : {}),
+      with3d,
+      json: values.json ?? false,
+    });
+    process.exit(exitCode(result.status));
   }
 
   if (cmd === "shrink") {
