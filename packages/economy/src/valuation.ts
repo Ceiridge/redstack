@@ -46,7 +46,7 @@ export interface Conversion {
   /** "crafting", "smelting", "stonecutting", … */
   readonly kind: string;
   readonly inputs: readonly ConversionInput[];
-  /** Items produced per run, remainders (an empty bucket) included */
+  /** Items produced per run, remainders (an empty bucket) included. The first is the product, the others are remainders */
   readonly outputs: ItemRates;
   /** Fuel needed per run, in smelt operations (1 for a furnace recipe) */
   readonly smelts?: number;
@@ -163,6 +163,16 @@ export function sellerFloor(conversions: readonly Conversion[], fuels: readonly 
   return out;
 }
 
+/**
+ * What a conversion makes: its first output. The others are remainders, counted at their cost. Not the largest:
+ * a cake gives back three buckets, and a honey block four empty bottles.
+ */
+export function mainOutput(c: Conversion): readonly [item: string, count: number] {
+  const first = Object.entries(c.outputs)[0];
+  if (!first) throw new Error(`Conversion ${c.id} has no outputs.`);
+  return first;
+}
+
 /** The sell tier a mode uses: bulk = best unlimited channel, top = best channel */
 export function sellTier(m: ItemMarket | undefined, mode: SellMode): SellTier | undefined {
   let best: SellTier | undefined;
@@ -276,9 +286,8 @@ export function valueItems(
       // Cost: make the main output from the cheapest inputs; remainders count at their cost
       if (!c.mixed && f !== undefined && slots.every((s) => s !== undefined)) {
         let total = f + slots.reduce((t, s, k) => t + s!.cost * c.inputs[k]!.count, 0);
-        const outs = Object.entries(c.outputs);
-        const main = outs.reduce((a, b) => (b[1] > a[1] ? b : a));
-        for (const [item, n] of outs) if (item !== main[0]) total -= (cost.get(item) ?? 0) * n;
+        const main = mainOutput(c);
+        for (const [item, n] of Object.entries(c.outputs)) if (item !== main[0]) total -= (cost.get(item) ?? 0) * n;
         const unit = Math.max(0, total) / main[1];
         const was = cost.get(main[0]);
         if (was === undefined || unit < was - EPS * Math.max(1, was)) {

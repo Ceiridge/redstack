@@ -171,3 +171,27 @@ test("outputValue: an output built on the input counts only as sold directly", (
   assert.ok(Math.abs(v.outputValue("honey_block", "glass_bottle")! - (4 * 960 - 4 * 153)) < 1e-6);
   assert.equal(v.outputValue("honey_bottle", "honey_bottle"), 960);
 });
+
+test("a conversion makes its first output, also when a remainder comes back in larger numbers (cake)", () => {
+  const cake: Conversion = {
+    id: "cake",
+    kind: "crafting",
+    inputs: [{ options: ["milk_bucket"], count: 3 }, { options: ["sugar"], count: 2 }, { options: ["egg"], count: 1 }, { options: ["wheat"], count: 3 }],
+    outputs: { cake: 1, bucket: 3 },
+    automatic: true,
+  };
+  const bucket: Conversion = { id: "bucket", kind: "crafting", inputs: [{ options: ["iron_ingot"], count: 3 }], outputs: { bucket: 1 }, automatic: true };
+  const m = new Map<string, ItemMarket>([
+    ["milk_bucket", { buy: 400 }],
+    ["sugar", { buy: 10 }],
+    ["egg", { buy: 20 }],
+    ["wheat", { buy: 30 }],
+    ["iron_ingot", { buy: 100 }],
+  ]);
+  const v = valueItems([cake, bucket], [], m, { mode: "bulk" });
+  // A bucket is made from iron, not by baking a cake
+  assert.deepEqual(v.items.get("bucket")!.costRoute, { kind: "convert", conversion: "bucket" });
+  assert.equal(v.items.get("bucket")!.cost, 300);
+  // The cake gets the three buckets back at their cost
+  assert.equal(v.items.get("cake")!.cost, 3 * 400 + 2 * 10 + 20 + 3 * 30 - 3 * 300);
+});
