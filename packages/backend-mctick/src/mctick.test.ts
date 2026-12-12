@@ -39,6 +39,14 @@ describe("signal states", () => {
   });
 });
 
+describe("mc-tick binary path", () => {
+  it("names the Windows binary with .exe, so the tests find it there", () => {
+    if (process.env["REDSTACK_MCTICK"]) return;
+    assert.match(defaultBinary("win32"), /redstack-mctick\.exe$/);
+    assert.match(defaultBinary("linux"), /redstack-mctick$/);
+  });
+});
+
 describe("mc-tick backend", { skip: !existsSync(defaultBinary()) && "native tool not built (pnpm mctick:build)" }, () => {
   it("moves items through a routed hopper chain at hopper speed", async () => {
     const s = scenario(farm(), {

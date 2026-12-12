@@ -79,8 +79,10 @@ function runNative(binary: string, request: unknown): Promise<NativeResponse> {
   });
 }
 
-export function defaultBinary(): string {
-  return process.env["REDSTACK_MCTICK"] ?? resolve(dirname(fileURLToPath(import.meta.url)), "../native/target/release/redstack-mctick");
+export function defaultBinary(platform: NodeJS.Platform = process.platform): string {
+  // Cargo names the binary with ".exe" on Windows; without it the tests' existsSync check skipped them silently
+  const name = platform === "win32" ? "redstack-mctick.exe" : "redstack-mctick";
+  return process.env["REDSTACK_MCTICK"] ?? resolve(dirname(fileURLToPath(import.meta.url)), "../native/target/release", name);
 }
 
 const snbtString = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
