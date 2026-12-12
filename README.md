@@ -63,7 +63,7 @@ PASS water-composter (fabric-carpet, 3 run(s))
 | **A model that is checked against reality** | The flow model predicts items/h at every port, bottlenecks and fill times. Scenarios run the same design on a headless Fabric + Carpet server (or in milliseconds in the mc-tick engine) and compare. |
 | **A debugger that shows where it breaks** | Static checks (block states, overlaps, kept-clear space, crosstalk) and test findings – backed-up hoppers, lost items – drawn where they happen. |
 | **A library of measured parts** | Shulker loaders (18,000 items/h), a crafter for *any* recipe that can never craft the wrong thing, item filters, smelters, clocks with clean on/off switches, kelp and cactus modules. Every one passed an in-game test. [All components](docs/COMPONENTS.md) |
-| **Logic in code, with timing** | Gates written as TypeScript (`xor(a, b)`, `fullAdder(a, b, cin)`, `rippleAdder(4)`) become measured cells – torch inverters and ANDs, comparator XORs, repeater-lock latches – wired by the router. `redstack check` says when each output settles ("s3 settles after 54 game ticks") and where paths reconverge; a testbench checks every input against a TypeScript reference, tick by tick. `compactAdder(8)` tiles hand-made bit slices on a 2-block pitch with a 2-tick comparator carry (8 bits settle after 34 ticks); tiles connect whole buses with one `connect`. [Logic](docs/LOGIC.md) |
+| **Logic in code, with timing** | Gates written as TypeScript (`xor(a, b)`, `fullAdder(a, b, cin)`, `rippleAdder(4)`) become measured cells – torch inverters and ANDs, comparator XORs, repeater-lock latches – wired by the router. `redstack check` says when each output settles ("s3 settles after 54 game ticks") and where paths reconverge; a testbench checks every input against a TypeScript reference, tick by tick. `compactAdder(8)` tiles hand-made bit slices on a 2-block pitch with a 2-tick comparator carry (8 bits settle after 34 ticks); tiles connect whole buses with one `connect`. `register(n)` (write enable, 2-block pitch), `barrelRom(words)` (fill levels read by comparators, the formula taken from the game code) and `importYosys(json)` (Yosys netlists, flip-flops included) build on the same cells. [Logic](docs/LOGIC.md) |
 | **Other people's farms, measured** | Import any `.litematic`/`.schem` (contents and crafter slots included), run it, find its limit. |
 | **Economy** | A farm as a process: in, out, build cost, break-even; an optimizer picks the most profitable farms per AFK spot. |
 
@@ -96,6 +96,7 @@ PASS water-composter (fabric-carpet, 3 run(s))
 - **Parts whose position does not matter**: `.free({ within, rotations })` and let the layout search place them. Give it a tight box; it tells you if the result is proven optimal.
 - **A mirrored copy**: `mirrored(Type)`. **Other blocks**: material roles (`c.block(M.wall)`, `M.support`, `M.window`) instead of fixed ids; `--palette deepslate|timber|quartz` restyles them on export without changing how the farm works.
 - **Turning things on and off**: every farm gets a switch, saved off – use `TorchClock` (lever, lock input) instead of a raw observer clock.
+- **Logic**: write gates as code (`xor`, `fullAdder`, `compactAdder(8)`, `register(4)`) or import a Yosys netlist; `redstack check` reports when each output settles, a testbench (`benches` export) checks every input against a TypeScript function.
 - **Is it right?** `redstack check` → `flow` → `render` → a scenario on mc-tick for fast iteration → the Fabric server for the real number.
 
 Concepts in depth: [docs/CONCEPTS.md](docs/CONCEPTS.md) · rules for contributors and AIs: [AGENTS.md](AGENTS.md)
@@ -121,7 +122,7 @@ redstack build   <module.js> -o farm.litematic [--data-version n] [--settle]   #
 redstack render  <module.js> -o farm.html     # viewer (3D if assets exist) – or .svg; --palette deepslate|timber|quartz for a styled look
 redstack all     <module.js> -o farm.litematic
 redstack inspect farm.litematic [-o farm.html|.svg] [--report r.json]  # analyse any schematic; a test report adds its findings in place
-redstack test    <scenarios.js> [name...]      # in-game tests
+redstack test    <scenarios.js> [name...]      # in-game tests; a module's `benches` export runs logic testbenches
 redstack probe   <scenarios.js> <name> [--at 0,100]   # a mechanism experiment in seconds: every block and item after n ticks
 redstack shrink  <scenarios.js> <name> [--ticks n]   # remove blocks the game test does not need; output must stay the same
 redstack squeeze <scenarios.js> <name> [name...] [--static] [--fixed id,id]   # move parts closer while checks and game tests pass; prints the new .at offsets
@@ -132,7 +133,7 @@ redstack release <module.js> -o out/dir [--backend fabric|mc-tick] [--data-versi
 #   --backend horizon --parallel 4 --converge  # on a pool of Horizon servers, each run stopped once its rate is steady
 redstack economy <module.js> [--prices p.json] # in/out per hour, build cost, break-even, profit
 redstack optimize <plan.json>                  # which farms how often at which AFK spot
-redstack market <sheet|values|crafts|item>     # item values through every recipe and game mechanic (docs/ECONOMY.md)
+redstack market <sheet|values|crafts|chains|item|import>  # item values through every recipe; buy → craft → sell chains; prices from captures (docs/ECONOMY.md)
 ```
 
 `redstack` is `node apps/cli/dist/main.js`. A module's default export is an assembly or a component. See [`examples/src`](examples/src).
