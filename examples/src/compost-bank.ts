@@ -1,4 +1,4 @@
-import { assembly } from "@redstack/core";
+import { type ResolveOptions, assembly } from "@redstack/core";
 import { Chest, CompostCell, DeepWaterDistributor, SupplyChest, mossCompost } from "@redstack/stdlib";
 import { scenario } from "@redstack/testing";
 
@@ -18,8 +18,9 @@ export function compostBank(segments = 2, recipe = mossCompost.block, feedPerHou
   });
 }
 
-export function compostBankScenario() {
-  const r = compostBank().resolve();
+/** `v`: a design variant (`redstack squeeze`) */
+export function compostBankScenario(v: ResolveOptions = {}) {
+  const r = compostBank().resolve(v);
   return scenario(r, {
     requires: ["items", "block-updates", "composting"], durationTicks: 40_000, warmupTicks: 24_000, sampleEveryTicks: 2_000, repeats: 3,
     feeds: [{ at: [0, 0, 0], item: mossCompost.block.item, perHour: 30_000, everyTicks: 80 }],

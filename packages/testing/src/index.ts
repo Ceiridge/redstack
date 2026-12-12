@@ -477,3 +477,4 @@ export function storagePositions(a: ResolvedAssembly): Vec3[] {
 }
 
 export * from "./shrink.js";
+export * from "./squeeze.js";

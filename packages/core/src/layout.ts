@@ -7,7 +7,7 @@
  * inside a box). Hard constraints: no block on another block or on a cell
  * someone keeps clear; "touch" links (an output's target cell lies on an
  * input); whatever the caller's `admissible` refuses (crosstalk with the
- * parts placed so far). Soft part, the objective: bounding-box volume and the
+ * parts placed so far); an optional `box` that items and routes stay in. Soft part, the objective: bounding-box volume and the
  * number of hoppers the router needs for "route" links.
  *
  * Solver: depth-first branch and bound. Items are placed in link order –
@@ -84,6 +84,11 @@ export interface LayoutProblem {
    * each pair is checked when its later item is placed.
    */
   readonly admissible?: (item: string, placements: ReadonlyMap<string, LayoutPlacement>) => boolean;
+  /**
+   * A hard limit (inclusive): the items' blocks and kept-clear cells and the cells `evaluate` reports stay inside.
+   * The fixed parts are not checked; they are where the design puts them.
+   */
+  readonly box?: { readonly min: Vec3; readonly max: Vec3 };
 }
 
 export interface LayoutFailure {
@@ -108,6 +113,7 @@ interface Candidate {
   readonly placement: LayoutPlacement;
   readonly blocks: readonly Vec3[];
   readonly blockKeys: readonly string[];
+  readonly clear: readonly Vec3[];
   readonly clearKeys: readonly string[];
   readonly ports: ReadonlyMap<string, readonly Vec3[]>;
 }
@@ -141,6 +147,7 @@ function candidate(item: FreeItem, option: FreeItem["options"][number], origin: 
     placement: { origin, rotation: option.rotation },
     blocks,
     blockKeys: blocks.map(key),
+    clear: option.shape.clear.map(tr),
     clearKeys: option.shape.clear.map((c) => key(tr(c))),
     ports,
   };
@@ -182,8 +189,14 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
   const endCells = (e: LayoutEnd): readonly Vec3[] | undefined => ("cells" in e ? e.cells : placed.get(e.item)?.ports.get(e.port));
   const itemOf = (e: LayoutEnd) => ("item" in e ? e.item : undefined);
 
+  const inside = (cells: readonly Vec3[]) => !p.box || cells.every((c) => c.every((v, i) => v >= p.box!.min[i]! && v <= p.box!.max[i]!));
   const fits = (c: Candidate) =>
-    c.blockKeys.every((k) => !blocked.has(k) && !reserved.has(k)) && c.clearKeys.every((k) => !blocked.has(k));
+    c.blockKeys.every((k) => !blocked.has(k) && !reserved.has(k)) && c.clearKeys.every((k) => !blocked.has(k)) && inside(c.blocks) && inside(c.clear);
+  /** The caller's routing, refused when it leaves the box */
+  const evaluate = (placements: ReadonlyMap<string, LayoutPlacement>) => {
+    const r = p.evaluate(placements);
+    return r && inside(r.cells) ? r : undefined;
+  };
 
   /** Links between `item` and what is placed (or fixed), checked/scored for a candidate. */
   const linkCheck = (c: Candidate): number | undefined => {
@@ -315,7 +328,7 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
         continue;
       }
       nodes++;
-      const routed = p.evaluate(placements);
+      const routed = evaluate(placements);
       if (routed) {
         // Exact cost of the routed links so far
         const v = volume(grow(x.box, routed.cells));
@@ -381,7 +394,7 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
           const placements = new Map([...placed].map(([id, c]) => [id, c.placement]));
           const allowed = !p.admissible || p.admissible(it.id, placements);
           if (allowed) nodes++;
-          const routed = allowed ? p.evaluate(placements) : undefined;
+          const routed = allowed ? evaluate(placements) : undefined;
           placed.delete(it.id);
           if (!routed) continue;
           const v = volume(grow(x.b, routed.cells));

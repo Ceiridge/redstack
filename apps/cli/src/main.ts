@@ -14,6 +14,7 @@
  *                                              in and out per hour, build cost, break-even, profit
  *   redstack probe   <scenarios.js> <name...> [--at t1,t2]   a mechanism experiment in seconds: blocks and items after n ticks
  *   redstack shrink  <scenarios.js> <name> [--ticks n] [--tolerance x] [--all]   removes blocks the test does not need
+ *   redstack squeeze <scenarios.js> <name> [name...] [--fixed id,id] [--static] [--tolerance x]   moves parts closer while checks and tests pass
  *   redstack compare <a.js[#export]> <b.js[#export]> … [--market sheet.csv]   candidates side by side: profit, build cost, blocks, box
  *   redstack release <module.js[#export]> [scenario...] -o <dir> [--backend fabric|mc-tick] [--data-version n] [--palette name] [--decor]
  *                    [--scenarios file.js] [--ticks n]   ready to publish? checks, game tests, schematic round trip, viewer (see release-command.ts)
@@ -53,6 +54,7 @@ import { economyCommand } from "./economy-command.js";
 import { marketCommand } from "./market-command.js";
 import { probeCommand } from "./probe-command.js";
 import { shrinkCommand } from "./shrink-command.js";
+import { squeezeCommand } from "./squeeze-command.js";
 import { compareCommand } from "./compare-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { exitCode, releaseCommand } from "./release-command.js";
@@ -67,7 +69,7 @@ async function settleContext(path: string): Promise<ResolvedAssembly | undefined
 
 function usage(): never {
   console.error(
-    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|compare|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n]",
+    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|squeeze|compare|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n] [--fixed id,id] [--static]",
   );
   process.exit(2);
 }
@@ -157,10 +159,12 @@ async function main(): Promise<void> {
       palette: { type: "string" },
       decor: { type: "boolean", default: false },
       scenarios: { type: "string" },
+      fixed: { type: "string" },
+      static: { type: "boolean", default: false },
     },
   });
   const [cmd, target, ...rest] = positionals;
-  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "compare", "release"];
+  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "squeeze", "compare", "release"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
   const with3d = !values["no-3d"];
   // Findings of an in-game test, shown where they happened
@@ -222,6 +226,17 @@ async function main(): Promise<void> {
       ...(values.ticks ? { ticks: Number(values.ticks) } : {}),
       ...(values.tolerance ? { tolerance: Number(values.tolerance) } : {}),
       all: values.all ?? false,
+    });
+    process.exit(passed ? 0 : 1);
+  }
+
+  if (cmd === "squeeze") {
+    const passed = await squeezeCommand(target, rest, {
+      outDir: values.out ?? "out/reports",
+      ...(values.backend ? { backend: values.backend } : {}),
+      ...(values.tolerance ? { tolerance: Number(values.tolerance) } : {}),
+      ...(values.fixed ? { fixed: values.fixed.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
+      staticOnly: values.static ?? false,
     });
     process.exit(passed ? 0 : 1);
   }

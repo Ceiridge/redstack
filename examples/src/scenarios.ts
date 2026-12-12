@@ -3,7 +3,7 @@
  * Run with: pnpm test:game [name...]
  */
 
-import { B, type Vec3, add, assembly } from "@redstack/core";
+import { B, type ResolveOptions, type Vec3, add, assembly } from "@redstack/core";
 import {
   BatchHopper,
   Chest,
@@ -603,11 +603,12 @@ export const scenarios: Record<string, () => Scenario> = {
   "kelp-farm-mirrored": () => kelpFarmScenario(true),
   "kelp-twin": kelpTwinScenario,
   "settle-chute-idle": settleChuteIdleScenario,
-  "pumpkin-carving-station": () => carvingStationScenario(),
+  // These take a design variant (`redstack squeeze`) and pass it on to resolve()
+  "pumpkin-carving-station": (v: ResolveOptions = {}) => carvingStationScenario(undefined, 6_000, v),
   // A palette restyles 25 blocks and decoration adds 9; the station must work the same
-  "pumpkin-carving-station-deepslate": () => ({ ...carvingStationScenario(undefined, 6_000, { palette: "deepslate", decor: true }), name: "pumpkin-carving-station-deepslate" }),
+  "pumpkin-carving-station-deepslate": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 6_000, { ...v, palette: "deepslate", decor: true }), name: "pumpkin-carving-station-deepslate" }),
   // One hour: worn-out shears alone take 18.9 an hour; a spare that lies too long despawns and adds to it
-  "pumpkin-carving-station-shears": () => ({ ...carvingStationScenario(undefined, 72_000, {}, 20), name: "pumpkin-carving-station-shears", repeats: 1, sampleEveryTicks: 6_000 }),
+  "pumpkin-carving-station-shears": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 72_000, v, 20), name: "pumpkin-carving-station-shears", repeats: 1, sampleEveryTicks: 6_000 }),
   "cactus-row-fence": () => cactusSurvival("row", "fence"),
   "cactus-row-glass": () => cactusSurvival("row", "glass"),
   "cactus-ring-fence": () => cactusSurvival("ring", "fence"),

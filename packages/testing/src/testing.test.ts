@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { B, assembly, component } from "@redstack/core";
-import { DEFAULT_CONVERGE, type TestBackend, evaluateExpectations, ratesFromSamples, reportDiagnostics, scenario, shrink, steadyFrom, summarize } from "./index.js";
+import { B, type DesignVariant, assembly, component } from "@redstack/core";
+import { DEFAULT_CONVERGE, type TestBackend, evaluateExpectations, ratesFromSamples, reportDiagnostics, scenario, shrink, squeeze, steadyFrom, summarize, worseThan } from "./index.js";
 
 describe("measurement maths", () => {
   it("computes hourly rates after the warm-up", () => {
@@ -185,5 +185,63 @@ describe("shrink", () => {
     assert.equal(r.blocksAfter, 6);
     assert.ok(r.kept.some((x) => x.pos.join(",") === "6,0,0" && x.why.startsWith("static check")), "the support stays without a game run");
     assert.equal(runs, 1 + 3 + 1, "baseline, one trial per plain block that passes the checks, confirmation");
+  });
+});
+
+describe("squeeze", () => {
+  const Source = component({ name: "Source" }, (c) => {
+    const chest = c.block(B.chest());
+    c.output("out", chest.down, { item: "minecraft:cobblestone", rate: { perHour: 9_000, basis: "estimate" } });
+  });
+  const Store = component({ name: "Store" }, (c) => {
+    c.input("in", c.block(B.chest()));
+    c.stores("in", 27 * 64, "game-mechanic");
+  });
+  const design = assembly("far", (f) => {
+    const src = f.add(Source, {}, "src").at([0, 3, 0]);
+    f.route(src.port("out"), f.add(Store, {}, "dst").at([6, 0, 0]).port("in"));
+  });
+  const make = (name: string) => (v: DesignVariant) => ({ ...scenario(design.resolve(v), { durationTicks: 100, warmupTicks: 0, sampleEveryTicks: 100 }), name });
+  /** Delivers 100/h unless the store is closer than `minX` */
+  const backend = (minX: number): TestBackend & { runs: string[] } => {
+    const runs: string[] = [];
+    return {
+      id: "fake",
+      capabilities: new Set(),
+      unsupported: () => [],
+      runs,
+      async run(sc) {
+        const x = sc.assembly.instances.get("dst")!.origin[0];
+        runs.push(`${sc.name}@${x}`);
+        return { schemaVersion: 1, scenario: sc.name, backend: "fake", startedAt: "", runs: [], summary: { "minecraft:cobblestone": { mean: x >= minX ? 100 : 50, stdev: 0 } }, expectations: [], passed: true };
+      },
+    };
+  };
+
+  it("tests the smallest box first and falls back to a larger one that keeps the output", async () => {
+    const b = backend(3);
+    const r = await squeeze(b, [make("main"), make("confirm")]);
+    assert.ok(r.plan.checkpoints.length >= 2);
+    assert.ok(r.chosen, "a larger checkpoint passes");
+    assert.equal(r.trials[0]!.passed, false, "the smallest box delivered less");
+    assert.match(r.trials[0]!.why!, /^main: minecraft:cobblestone: 50\/h instead of 100\/h/);
+    assert.equal(r.chosen.step, r.trials.at(-1)!.step);
+    assert.match(r.chosen.edits[0]!, /^dst: \.at\(\[6, 0, 0\]\) → \.at\(\[[3-5], /);
+    assert.deepEqual(b.runs.slice(0, 2), ["main@6", "confirm@6"], "the baseline runs every scenario on the design as written");
+  });
+
+  it("plans without game runs when asked, and refuses a factory that ignores the variant", async () => {
+    const r = await squeeze(undefined, [make("main")], { staticOnly: true });
+    assert.equal(r.trials.length, 0);
+    assert.ok(r.plan.checkpoints.length > 0);
+    const fixed = () => scenario(design.resolve(), { durationTicks: 100, warmupTicks: 0, sampleEveryTicks: 100 });
+    await assert.rejects(squeeze(backend(0), [fixed]), /ignores its argument/);
+  });
+
+  it("compares outputs with the baseline within the tolerance", () => {
+    const rep = (mean: number, passed = true) => ({ schemaVersion: 1 as const, scenario: "s", backend: "fake", startedAt: "", runs: [], summary: { a: { mean, stdev: 0 } }, expectations: [], passed });
+    assert.equal(worseThan(rep(100), rep(98.5), 0.02), undefined);
+    assert.match(worseThan(rep(100), rep(97), 0.02)!, /a: 97\/h instead of 100\/h/);
+    assert.equal(worseThan(rep(100), rep(100, false), 0.02), "failed");
   });
 });
