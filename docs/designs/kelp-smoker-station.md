@@ -38,8 +38,10 @@ point).
 
 - **Income:** a dried kelp block sells for 750 (shop, any amount): 83.3 per kelp.
 - **Kelp:** bought at 47 × 1.02 = 47.9.
-- **Coal blocks:** the brief assumed 925 per block, 11.8 per kelp. The model prices them at about 1,080: a seller gets
-  9 × 120 for the coal, so orders below that do not fill. That is 13.5 per kelp.
+- **Coal blocks:** 925 per block (orders fill at that price, user 2026-12-12), 943.50 with the maker's tax: 11.8 per
+  kelp. The model's seller floor would raise them to 1,080 (a seller gets 9 × 120 for the coal); the sheet's
+  `order_fills` column marks the observed price so the floor does not apply ([ECONOMY.md](../ECONOMY.md)). The
+  tables below before "Compact packing" still show the floor price (315,264 $/h for 20 smokers instead of 339,834).
 - **Profit:** about **21.9 per kelp, 15,800 $/h per smoker** (compare: 315,264 $/h for 20 smokers). At the brief's
   925 per coal block it is 23.6 per kelp, 17,000 $/h.
 - **Per 5 hours, per smoker:** 56 stacks of kelp, 45 coal blocks, 400 dried kelp blocks (0.23 boxes).
@@ -171,6 +173,10 @@ probably stays plain water, where items float up at most 0.06. On Fabric the lif
 
 ## Recommendation
 
+**Superseded by the [compact packing](#compact-packing) below, if Fabric confirms its pocket and its intake rounds:** the same
+profit in a quarter of the room, one operating place, a 5-hour refill in 3 rounds. The recommendation below compared
+`stack` and `bank` only.
+
 **`bank` packing, 2 barrels per smoker (6.2 hours), N as the user wants: 20, 40 or 80.** It is on the Pareto front
 at every size: the same profit as the stack, 25–45 % lower build cost, 20–30 % fewer blocks and a smaller box. It is
 flat, one level of repeated cells, which is the quickest to build. Dimensions (X × Y × Z, the room to dig):
@@ -214,6 +220,138 @@ spawns the whole delivery at once (open question 1).
 4. The lift speed on Fabric (how long a carousel lap takes at N = 80) and how many stacks per second the pocket's
    trapdoor joint passes in a burst of 300 stacks.
 5. A real player's drop into the hole (Q while looking down): do the stacks land in the run?
+
+## Compact packing
+
+The user's requirements after the Fabric results: many smokers, compact (target 20–25 blocks of volume per smoker
+for the whole station), quick to build, **one operating place** (kelp, coal blocks and empty boxes dropped there,
+full boxes taken out there), a 5-hour refill in **at most 3 rounds** of dropping, and a lever that stops it cleanly.
+The Fabric probe set the intake limit: a tap takes **one stack per carousel lap**. So a smoker needs more taps and a
+shorter lap: with t intake hoppers per smoker and a lap of T game ticks, a round takes about t × 6,000 / T stacks
+per smoker.
+
+### Shape (`SmokerPair`, `packing: "compact"`)
+
+One module is 4 wide; a pair is two mirrored modules that share the column between them (9 wide). Per cell along z,
+module A (B is its mirror):
+
+| Row | x = 0 | x = 1 / 2 | x = 3 |
+|---|---|---|---|
+| tier k lane, y = −2k | wall (k = 0) / hopper down (drains the barrel above) | pane lane, +z on even tiers, −z on odd | wall / hopper down |
+| tier k intake, y = −2k−1 | barrel | hopper → west / hopper → east | barrel |
+| S0 | hopper down | solid (a hopper here would pull from the intake hoppers) | hopper down |
+| S1 | input hopper | fuel line (a U: +z at x = 1, back at x = 2) | input hopper |
+| S2 | smoker | fuel branch → smoker | smoker |
+| S3 | output line → −z | free | output line → −z |
+
+Two tiers (5 hours or less): **80 stacks per smoker (7.1 h), 2 intake hoppers per smoker**; 4 tiers give 154 stacks
+(13.7 h). The tiers must be even: the last one leaves at the head, next to the lift.
+
+**Tier transitions.** A tier's exit and the next tier's inlet share the end slice (z = cells) or the head slice
+(z = −1): gates on the lane row, a stream one row lower that runs east over the next inlet's chest and trapdoor and
+ends in an open fence gate at x = 3; the kelp falls through it into the pocket cell (3, y, z) and slides west under
+the trapdoor to the chest, onto the seam. The spec planned a one-cell pocket inside the 4-wide footprint. **A pocket
+cell alone has no current** (`FlowingFluid.getFlow`): a source with no lower neighbour pushes nothing, and water
+falling into the cell (from the stream above it) pushes down only, so the kelp would stay in the pocket. The current
+comes from a source beside it: x = 4, the column between the modules, one source feeding both modules' pockets (the
+items cannot reach it from above: a wall over it). The stream must not run over the pocket either, or its water
+would fall in; the open gate at x = 3 ends it one cell before.
+
+**Head (z < 0), everything the operator touches** (operator floor at y = 1, standing at y = 2):
+
+| What | Where | How |
+|---|---|---|
+| Kelp | a hole per module in the lift's run roof (3, 2, −2) and (5, 2, −2) | `BubbleLift` from the return stream (front entry, the joint under the run) up to y = 1; its gate drops into the head pocket. Lap per module: inlet, 2 lanes, a transition, the return stream, a 5-block lift. |
+| Coal blocks | a hopper per module at (0, 1, −1) and (8, 1, −1) | a hopper column down to S1, then the U of fuel lines; one hopper takes 16.7 stacks per 5 minutes |
+| Empty boxes | a hole at (4, 1, −5) | a dry shaft between the kelp lifts onto a hopper over the loader's box chest |
+| Full boxes | a chest in a pit of the floor at (5, 0, −6) | the loader (under the head, box at (4, S3, −4)) drops each full box through its gap into a 2-cell stream, a `BubbleLift` up to a run in the floor, its hopper passes the box west into the chest |
+| Switch | the lever at (0, 2, −7) | a torch clock (32 game ticks) in the floor; an observer line carries each edge down to the dust lying on the crafters (2-tick pulse every 16 game ticks). On (as saved) holds the clock. N = 80: a repeater carries the pulse to the second pair's dust |
+
+The crafters at the head face −z into a collection line (z = −2, y = S3) that meets at x = 4 and runs into the
+loader's south hopper; the second pair (N = 80) is routed into the west hopper.
+
+### Lap model
+
+`LAP_TICKS_PER_WATER_CELL` = 17.5: the `stack` station's measured lap (about 600 game ticks, 20 stacks per lap) over
+its 33 water cells (pocket 3, lane 10, exit stream 7, return stream 10, lift run 3); lifts at 0.5 blocks per game tick
+(an estimate below the column's 0.7 maximum). Per module: water = tiers × (cells + 2) + (tiers − 1) × 3 + 7, lift =
+2 × tiers + 3. Basis: calibrated on one Fabric probe, to be checked by the intake scenarios (the samples every 50
+game ticks show one step per lap).
+
+| | cells per module | lap (game ticks) | stacks per smoker per round | rounds for 5 h (56 stacks) |
+|---|---:|---:|---:|---:|
+| compact-20 | 5 | 434 | 27.6 | 3 (2 rounds take 55) |
+| compact-40, -80 | 10 | 609 | 19.7 | 3 |
+| stack, bank (Fabric) | – | ~600 | ~10 | 6 |
+
+The spec's chain of modules (one carousel through several modules) would give a lap of about 1,000 game ticks at
+N = 80; here **every module has its own carousel**, so the lap does not grow with N. The price: one kelp hole per
+module (2 at N = 20 and 40, 4 at N = 80), side by side at the operating place; drop the same amount into each.
+
+### Comparison (`redstack compare`, coal blocks at 925, 2026-12-12)
+
+| Candidate | Profit/h | Build cost | Payback | Blocks | Per smoker | Box | Volume per smoker | Hoppers per smoker | Intake hoppers per smoker | Stock | Full-box chest |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| stack-20 | 339,834 | 476k | 1.4 h | 765 | 38.3 | 23 × 25 × 17 | 489 | 8.4 | 1 | 6.2 h | 29 h |
+| bank-20 | 339,834 | 309k | 0.9 h | 652 | 32.6 | 18 × 19 × 22 | 376 | 7.8 | 1 | 6.2 h | 58 h |
+| **compact-20** | 339,834 | 426k | 1.3 h | 662 | 33.1 | 9 × 13 × 14 | **82** | 9.6 | 2 | 7.1 h | 29 h |
+| stack-42 | 713,651 | 994k | 1.4 h | 1,505 | 35.8 | 23 × 41 × 14 | 314 | 9.4 | 1 | 6.2 h | 14 h |
+| bank-40 | 679,668 | 499k | 0.7 h | 1,049 | 26.2 | 18 × 19 × 32 | 274 | 6.9 | 1 | 6.2 h | 29 h |
+| **compact-40** | 679,668 | 662k | 1.0 h | 946 | 23.6 | 9 × 13 × 19 | **56** | 8.8 | 2 | 7.1 h | 15 h |
+| stack-80 | 1,359,336 | 1,661k | 1.2 h | 2,455 | 30.7 | 23 × 57 × 15 | 246 | 8.9 | 1 | 6.2 h | 7.3 h |
+| bank-80 | 1,359,336 | 880k | 0.6 h | 1,845 | 23.1 | 18 × 19 × 52 | 222 | 6.5 | 1 | 6.2 h | 15 h |
+| **compact-80** | 1,359,336 | 1,254k | 0.9 h | 1,792 | 22.4 | 19 × 13 × 19 | **59** | 8.9 | 2 | 7.1 h | 7.3 h |
+
+`redstack compare` marks bank and compact as the Pareto front at every size: the compact station needs **4–5 times
+less room** than the bank, about as many blocks, and 33–42 % more build cost (more hoppers: two intake hoppers per
+smoker, the drain, separator and input hoppers). Profit is the same (it is set by the smokers). Basis: outputs and
+inputs are game mechanics; prices from the sheet of 2026-12-11/12 with coal blocks at the observed 925.
+
+**The 20–25 target is not reached.** Where compact-40's 2,223 cells go: the modules with their end slices (9 × 9 ×
+12 = 972, **24 per smoker**: the target is met by the smoker part), the head (7 slices × 9 × 13 = 819: lifts, loader,
+box lift, clock) and the rows above and below the modules that the head needs (1 above, 3 below: 432). What would
+close the gap: more smokers per head (the head is the same for 20 and 40; only 12 cells per module and the lap limit
+the length), and a loader that fits in the modules' rows. The first fill of coal is high, as in every hopper-fed
+design: the U lines and the column hold about 9,600 coal blocks per module of 10 smokers (~960 per smoker, 0.9 M $);
+on mc-tick ten rounds of 16 stacks per hole filled every fuel slot of compact-20.
+
+### Deterministic paths on mc-tick (compact)
+
+Stand-ins as above. All pass:
+
+| Scenario | Result |
+|---|---|
+| `kelp-station-clock-compact-20`, `-40`, `-80` (crafters replaced by droppers facing their collection hoppers) | lever off: −18,042 sticks/h at 20 and 40 (4 droppers × 4,500), −36,085 at 80 (8, across the repeater) |
+| `kelp-station-clock-compact-20-held` | lever as saved: nothing moves |
+| `kelp-station-blocks-compact-20`, `-40`, `-80` | every block from the hoppers in front of the crafters reaches the box being filled |
+| `kelp-station-coal-compact-20`, `-40`, `-80` | 15 stacks per coal hopper at once (60 at N = 80) all taken within 6,100 game ticks, none despawned |
+| `kelp-station-fuel-compact-20` | ten rounds of 16 stacks per coal hopper, 6,000 game ticks apart: every smoker stand-in holds 64 coal blocks |
+| `kelp-station-box-lift-compact-20`, `kelp-station-box-shaft-compact-20` | 6 boxes up into the pit chest; 10 boxes down the shaft into the loader's chest |
+| `kelp-station-return-compact-20`, `-40`, `-80` | 20 stacks dropped under the last tier's gates ride the return stream and the lift into the head pocket (3, 0, −1) |
+| `kelp-station-intake-compact-20`, `kelp-station-pocket-compact-20` | **not testable on mc-tick:** the kelp stops in the pockets, before the trapdoor joint, as with every lane. In the pocket probe the stacks crossed the shared source into the other module's pocket: on Fabric the wall over the source should stop their eastward drift (they leave the stream gate at the water's surface and hit the wall at x = 4 before they fall below it); if not, they still end in a lane (the other module's). |
+
+### Operating the compact station
+
+1. Coal: drop the coal blocks onto the two (N = 80: four) hoppers at the outer columns; one hopper takes about 16
+   stacks per 5 minutes. The first fill takes several rounds (about 150 stacks per module of 10 smokers).
+2. Kelp: per round, drop at most 20 stacks per smoker, split evenly over the kelp holes (N = 20: 200 per hole,
+   N = 40: 400 per hole); the next round 5 minutes later. 5 hours = 56 stacks per smoker in 3 rounds.
+3. Empty boxes into the box hole, full boxes out of the chest in the pit beside it.
+4. Lever off to run, on to stop (saved on).
+
+### What Fabric must measure (compact)
+
+1. `kelp-station-pocket-compact-20`: 100 stacks into the end slice's transition stream; all in the columns after 6,100
+   game ticks (the one-cell pocket with the shared source).
+2. `kelp-station-intake-compact-20`: one round, 20 stacks per smoker (400); all in the columns after 6,100 game ticks,
+   none on the ground; the samples every 50 game ticks give the lap time. Then `kelp-station-intake-compact-20-last`
+   (every column full but the last taps; the drop must reach them).
+3. `kelp-station-production-compact-20`: 2 hours with prefilled barrels and fuel, 1,600 blocks/h; then
+   `kelp-station-stop-compact-20` (1 h on, lever on, then at most 10 blocks/h, nothing spilt).
+4. `kelp-station-coal-compact-80`: 60 stacks onto the four coal hoppers at once, all taken in 5 minutes.
+5. `kelp-station-box-lift-compact-20`, `kelp-station-box-shaft-compact-20` in their new places.
+6. `kelp-station-intake-compact-40`, `kelp-station-intake-compact-80` (one round each) and
+   `kelp-station-production-compact-40`, `kelp-station-production-compact-80` (1 hour each).
 
 ## Fabric results (2026-12-12, `stack` packing, 20 smokers, 2 barrels per smoker)
 
