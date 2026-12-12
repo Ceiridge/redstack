@@ -21,9 +21,7 @@ export async function testCommand(
   names: readonly string[],
   opts: { json: boolean; outDir: string; backend?: string; parallel?: number; converge?: boolean },
 ): Promise<boolean> {
-  const mod = (await import(pathToFileURL(resolve(modulePath)).href)) as { scenarios?: Record<string, () => Scenario> };
-  const all = mod.scenarios;
-  if (!all) throw new Error(`${modulePath} does not export "scenarios".`);
+  const all = await loadScenarios(modulePath);
   const selected = names.length ? names : Object.keys(all);
   for (const n of selected) if (!all[n]) throw new Error(`Unknown scenario "${n}". Available: ${Object.keys(all).join(", ")}`);
 
@@ -40,22 +38,42 @@ export async function testCommand(
   const worker = async (backend: TestBackend) => {
     for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
       const base = all[n]!();
-      const scenario = opts.converge && !base.converge ? { ...base, converge: DEFAULT_CONVERGE } : base;
-      const lacking = missingCapabilities(backend, scenario);
-      const why = [...(lacking.length ? [`needs ${lacking.join(", ")}`] : []), ...backend.unsupported(scenario)];
-      if (why.length) {
-        console.log(`SKIP ${n} (${backend.id}): ${why.join("; ")}`);
+      const outcome = await runScenario(backend, opts.converge && !base.converge ? { ...base, converge: DEFAULT_CONVERGE } : base);
+      if (!outcome.report) {
+        console.log(`SKIP ${n} (${backend.id}): ${outcome.why.join("; ")}`);
         continue;
       }
-      const report = await backend.run(scenario);
-      const suffix = backend.id === "fabric-carpet" ? "" : `.${backend.id}`;
-      writeFileSync(resolve(opts.outDir, `${n}${suffix}.report.json`), JSON.stringify(report, null, 2));
-      console.log(opts.json ? JSON.stringify(report, null, 2) : formatReport(report));
-      allPassed &&= report.passed;
+      writeFileSync(resolve(opts.outDir, reportFileName(n, backend.id)), JSON.stringify(outcome.report, null, 2));
+      console.log(opts.json ? JSON.stringify(outcome.report, null, 2) : formatReport(outcome.report));
+      allPassed &&= outcome.report.passed;
     }
   };
   await Promise.all(backends.map(worker));
   return allPassed;
+}
+
+/** A scenario run, or why the backend cannot run it (a capability it lacks, a mechanism it does not model) */
+export type ScenarioOutcome =
+  | { readonly scenario: string; readonly backend: string; readonly report: TestReport }
+  | { readonly scenario: string; readonly backend: string; readonly report?: undefined; readonly why: readonly string[] };
+
+export async function runScenario(backend: TestBackend, scenario: Scenario): Promise<ScenarioOutcome> {
+  const lacking = missingCapabilities(backend, scenario);
+  const why = [...(lacking.length ? [`needs ${lacking.join(", ")}`] : []), ...backend.unsupported(scenario)];
+  if (why.length) return { scenario: scenario.name, backend: backend.id, why };
+  return { scenario: scenario.name, backend: backend.id, report: await backend.run(scenario) };
+}
+
+/** Fabric reports keep the plain name (the viewer's --report default), other backends add theirs */
+export function reportFileName(scenario: string, backendId: string): string {
+  return `${scenario}${backendId === "fabric-carpet" ? "" : `.${backendId}`}.report.json`;
+}
+
+/** The module's `scenarios` export: factories by name */
+export async function loadScenarios(modulePath: string): Promise<Record<string, () => Scenario>> {
+  const mod = (await import(pathToFileURL(resolve(modulePath)).href)) as { scenarios?: Record<string, () => Scenario> };
+  if (!mod.scenarios) throw new Error(`${modulePath} does not export "scenarios".`);
+  return mod.scenarios;
 }
 
 export function makeBackend(id: string, index = 0, prefix = "", quiet = false): TestBackend {

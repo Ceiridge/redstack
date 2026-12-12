@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import { type ResolvedAssembly, extentReport } from "@redstack/core";
 import { type Quote, evaluatePlan } from "@redstack/economy";
-import { analyzeFlow } from "@redstack/flow";
+import { type FlowAnalysis, analyzeFlow } from "@redstack/flow";
 import { StaticPriceSource } from "@redstack/market-static";
 import { processFromAssembly } from "@redstack/planning";
 import { DEFAULT_SHEET, sheetQuotes } from "./economy-command.js";
@@ -52,11 +52,37 @@ export function paretoFront<T extends { readonly profitPerHour?: number; readonl
   return rows.map((r) => !rows.some((o) => o !== r && atLeast(o, r) && better(o, r)));
 }
 
+/** What a design delivers and needs per hour (flow model) and how much work it is to build */
+export interface BuildFigures {
+  readonly outputs: Readonly<Record<string, number>>;
+  readonly inputs: Readonly<Record<string, number>>;
+  readonly blocks: number;
+  /** Containers to fill and block data to set by hand */
+  readonly handSteps: number;
+  /** The box to dig out: blocks and cells kept clear */
+  readonly box: readonly [number, number, number];
+  readonly volume: number;
+  /** Hours until the first storage is full */
+  readonly unattendedHours: number;
+}
+
+export function buildFigures(assembly: ResolvedAssembly, flow: FlowAnalysis = analyzeFlow(assembly)): BuildFigures & { readonly process: ReturnType<typeof processFromAssembly> } {
+  const process = processFromAssembly(assembly, { flow });
+  const extent = extentReport(assembly);
+  return {
+    process,
+    outputs: process.outputsPerHour,
+    inputs: process.inputsPerHour,
+    blocks: assembly.blocks.size,
+    handSteps: [...assembly.blocks.values()].filter((b) => b.block.items?.length || Object.keys(b.block.data ?? {}).length).length,
+    box: [0, 1, 2].map((i) => extent.max[i]! - extent.min[i]! + 1) as unknown as [number, number, number],
+    volume: extent.volume,
+    unattendedHours: Math.min(Infinity, ...flow.sinks.map((x) => x.hoursToFull)),
+  };
+}
+
 export async function compareCommand(candidates: ReadonlyArray<{ readonly name: string; readonly assembly: ResolvedAssembly }>, o: CompareOptions): Promise<CompareRow[]> {
-  const evaluated = candidates.map((c) => {
-    const flow = analyzeFlow(c.assembly);
-    return { ...c, process: processFromAssembly(c.assembly, { flow }), flow };
-  });
+  const evaluated = candidates.map((c) => ({ ...c, ...buildFigures(c.assembly) }));
   const items = [...new Set(evaluated.flatMap((e) => [...Object.keys(e.process.inputsPerHour), ...Object.keys(e.process.outputsPerHour), ...Object.keys(e.process.buildCost ?? {})]))];
   const sheet = o.market ?? (!o.prices && existsSync(DEFAULT_SHEET) ? DEFAULT_SHEET : undefined);
   let quotes: ReadonlyMap<string, Quote> | undefined;
@@ -64,9 +90,6 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
   else if (o.prices) quotes = await StaticPriceSource.fromPath(o.prices, o.fee ?? 0).quotes(items);
 
   const rows = evaluated.map((e) => {
-    const extent = extentReport(e.assembly);
-    const box = [0, 1, 2].map((i) => extent.max[i]! - extent.min[i]! + 1) as unknown as [number, number, number];
-    const handSteps = [...e.assembly.blocks.values()].filter((b) => b.block.items?.length || Object.keys(b.block.data ?? {}).length).length;
     const money = quotes
       ? evaluatePlan(
           { entries: [{ processId: e.process.id, siteId: "here", count: 1 }] },
@@ -75,13 +98,13 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
       : undefined;
     return {
       name: e.name,
-      outputs: e.process.outputsPerHour,
+      outputs: e.outputs,
       ...(money ? { profitPerHour: money.profitPerHour, buildCost: money.buildCostValue, paybackHours: money.paybackHours } : {}),
-      blocks: e.assembly.blocks.size,
-      handSteps,
-      box,
-      volume: extent.volume,
-      unattendedHours: Math.min(Infinity, ...e.flow.sinks.map((x) => x.hoursToFull)),
+      blocks: e.blocks,
+      handSteps: e.handSteps,
+      box: e.box,
+      volume: e.volume,
+      unattendedHours: e.unattendedHours,
     };
   });
   const front = paretoFront(rows);

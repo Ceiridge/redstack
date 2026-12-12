@@ -26,14 +26,12 @@
  * function returning one of those.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
   Assembly,
-  type ComponentSpec,
-  type ComponentType,
   type ResolvedAssembly,
   type SchematicFormat,
   type Vec3,
@@ -46,9 +44,9 @@ import {
 } from "@redstack/core";
 import { FabricCarpetBackend } from "@redstack/backend-fabric";
 import { analyzeFlow, formatFlowReport } from "@redstack/flow";
-import { defaultResourcePackPath, formatOf, loadThreeSources, meshGlb, nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
+import { formatOf, nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
 import { type TestReport, reportDiagnostics } from "@redstack/testing";
-import { toHtml, toSvg, toVizModel } from "@redstack/viz";
+import { toSvg, toVizModel } from "@redstack/viz";
 import { economyCommand } from "./economy-command.js";
 import { marketCommand } from "./market-command.js";
 import { probeCommand } from "./probe-command.js";
@@ -56,28 +54,7 @@ import { shrinkCommand } from "./shrink-command.js";
 import { compareCommand } from "./compare-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { testCommand } from "./test-command.js";
-
-type Exported = Assembly | ComponentType<object> | ComponentSpec<object>;
-
-function toAssembly(x: Exported, name: string): Assembly {
-  if (x instanceof Assembly) return x;
-  const a = new Assembly(name);
-  a.add(x as ComponentType<object>);
-  return a;
-}
-
-/** A module's default export, or a named one with `module.js#name` (a design, a component, or a function that makes one) */
-async function loadAssembly(target: string): Promise<Assembly> {
-  const [path, name] = target.split("#") as [string, string | undefined];
-  const mod = (await import(pathToFileURL(resolve(path)).href)) as Record<string, unknown>;
-  if (name !== undefined && !(name in mod)) throw new Error(`${path} has no export "${name}". Exports: ${Object.keys(mod).join(", ")}.`);
-  let d = name !== undefined ? mod[name] : mod["default"];
-  if (typeof d === "function" && !("componentName" in d)) d = (d as () => unknown)();
-  if (d instanceof Assembly || (typeof d === "function" && "componentName" in d) || (typeof d === "object" && d !== null && "type" in d)) {
-    return toAssembly(d as Exported, basename(path).replace(/\.[^.]+$/, "") + (name ? `#${name}` : ""));
-  }
-  throw new Error(`${target} is not an Assembly or a component.`);
-}
+import { loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 
 /** A module's `settleContext` export: the whole build that the exported slice is cut from (see `settled`) */
 async function settleContext(path: string): Promise<ResolvedAssembly | undefined> {
@@ -146,14 +123,6 @@ async function settled(a: ResolvedAssembly, context?: ResolvedAssembly): Promise
   return { ...a, blocks };
 }
 
-/** Viewer HTML, with a textured 3D tab when the resource pack is available. */
-function viewer(resolved: ResolvedAssembly, model: ReturnType<typeof toVizModel>, with3d: boolean): string {
-  if (!with3d || !existsSync(defaultResourcePackPath())) return toHtml(model);
-  const three = loadThreeSources();
-  if (!three) console.warn('three.js is not in the cache: the 3D tab will load it from jsDelivr. Run "pnpm assets" to embed it.');
-  return toHtml(model, { glb: meshGlb(resolved), ...(three ? { three } : {}) });
-}
-
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -194,16 +163,7 @@ async function main(): Promise<void> {
   const testReport = values.report ? (JSON.parse(readFileSync(resolve(values.report), "utf8")) as TestReport) : undefined;
   const testDiags = testReport ? reportDiagnostics(testReport) : [];
   // The report's result for the viewer's headline
-  const test = testReport
-    ? {
-        scenario: testReport.scenario,
-        backend: testReport.backend,
-        passed: testReport.passed,
-        measuredPerHour: Object.fromEntries(Object.entries(testReport.summary).map(([item, s]) => [item, s.mean])),
-        ticks: testReport.runs[0]?.ticks ?? 0,
-        runs: testReport.runs.length,
-      }
-    : undefined;
+  const test = testReport ? testSummary(testReport) : undefined;
 
   if (cmd === "test") {
     const passed = await testCommand(target, rest, {
