@@ -6,31 +6,38 @@
  * 17 seconds per block (docs/experiments/pumpkin-carving.md).
  */
 
-import { B, M, type Vec3, component } from "@redstack/core";
+import { B, M, component } from "@redstack/core";
 
 /**
- * Keeps one or two items lying on a pressure plate at the origin, e.g. spare tools beside an AFK player. When the
- * player takes one, the plate changes, an observer fires the dropper above, and the next item sinks through a cobweb
- * onto the plate. Walls close the plate's west and south sides; the player stands on the north side.
+ * Keeps exactly one item lying on a pressure plate at the origin, e.g. a spare tool beside an AFK player. When the
+ * player takes it, the plate releases and a torch beside the dropper above lights: the dropper drops the next item,
+ * which sinks through a cobweb onto the plate and switches the torch off again. Walls close the plate's west and
+ * south sides; the player stands on the north side.
  *
- * Ports: `out` (items): the plate. Fill the chest on top with the items.
+ * Only the release fires the dropper, so a second item never lies there to despawn (an observer on the plate fired
+ * on both edges and kept one or two; the second one often despawned: docs/experiments/pumpkin-carving.md).
+ *
+ * Ports: `out` (items): the plate. Fill the chest on top with the items and put the first one on the plate.
  */
 export const SettleChute = component(
   {
     name: "SettleChute",
-    description: "Dropper, cobweb and pressure plate: keeps one or two items lying on the plate. Out: the plate.",
+    description: "Dropper, cobweb and pressure plate: keeps exactly one item lying on the plate. Out: the plate.",
     status: "game-tested",
     params: { item: "minecraft:shears", perHour: 19, double: false },
   },
   (c, { item, perHour, double }) => {
-    const dust = (p: Vec3) => c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     c.block(M.floor).below(plate);
     const walls = [c.block(M.wall).nextTo(plate, "west"), c.block(M.wall).nextTo(plate, "south")];
-    // The observer fires on every change of the plate, pressed and released
-    c.block(B.observer().watching("west")).nextTo(plate, "east");
-    dust([2, 1, 0]);
-    dust([1, 2, 0]);
+    // Pressed plate → repeater → block → dust → the torch's block: the torch is lit only while the plate is empty
+    const repeater = c.block(B.repeater(1).signalTowards("east")).nextTo(plate, "east");
+    c.block(M.support).below(repeater);
+    c.block(M.support).nextTo(repeater, "east");
+    // It connects to nothing: a cross by hand, so set it, or a paste leaves a dot that powers only the block below
+    c.block(B.of("minecraft:redstone_wire", { north: "side", east: "side", south: "side", west: "side", power: 0 })).at([2, 1, 0]);
+    const torchBlock = c.block(M.support).at([1, 1, 0]);
+    c.block(B.of("minecraft:redstone_torch", { lit: true })).above(torchBlock);
     const web = c.block(B.of("minecraft:cobweb")).above(plate);
     // Without them a spare now and then lands beside the plate, and the plate never fires the next one: after a
     // few swaps the player has no tool. A short test rarely shows it.
@@ -41,7 +48,7 @@ export const SettleChute = component(
     // Facing east, a left half joins the half south of it
     const chest = c.block(B.chest().with({ facing: "east", type: double ? "left" : "single" })).above(hopper);
     if (double) c.block(B.chest().with({ facing: "east", type: "right" })).nextTo(chest, "south");
-    c.note(`Fill this chest with ${item}. One or two lie on the plate below.`, chest);
+    c.note(`Fill this chest with ${item}, then put one on the plate below. The plate always holds exactly one.`, chest);
     c.viewpoint(chest, "operator");
     c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
   },

@@ -173,12 +173,66 @@ DonutSMP's /sell takes full shulker boxes, and pumpkins arrive as loose stacks. 
 **Wrong turns:**
 - **The layout search put a stock hopper next to the sensors' lone dust.** It minimises volume and does not know crosstalk. The stock is now placed by hand on the west side.
 - **The router accepted a wire whose last support landed on its own dust.** Routes are now accepted only when elements, supports and stair cells do not overlap.
-- **Spare shears despawn.** The chute keeps one or two spares on the plate, and the second one often lies longer than five minutes and despawns. The station uses about 25 shears an hour instead of 19. Economically it does not matter (about 1,350 $/h), and the shears stock is sized for it. A chute that keeps exactly one spare would end the waste.
+- **Spare shears despawn.** The chute keeps one or two spares on the plate, and the second one often lies longer than five minutes and despawns. The station uses about 25 shears an hour instead of 19. Economically it does not matter (about 1,350 $/h), and the shears stock is sized for it. A chute that keeps exactly one spare would end the waste (done: see "One spare instead of two").
 
 **Limits from the model (`redstack flow`):**
 - **Binding, both at 4,500/h:** the cycle (16 game ticks: P is free 12 game ticks after the carving, then the next click places and the one after carves) and the two seed hoppers.
 - **Not binding:** the clicks, at 9,000/h.
 - **Measured at other click intervals:** the formula ceil(12/k)·k + k predicts 20 and 21 game ticks for clicks every 5 and 7 game ticks; measured 20.0 and 21.2.
+
+## One spare instead of two (2026-12-12)
+
+**Question:** Can the SettleChute keep exactly one spare on the plate, so that no spare despawns, without losing the refill or the guards against a spare that lands beside the plate?
+
+**Why the old chute kept two:** An observer on the plate fired the dropper on every change of the plate.
+- The player takes the spare: the plate releases, the observer fires, and a new spare sinks onto the plate.
+- The new spare lands: the plate is pressed, the observer fires again, and a second spare sinks onto the plate.
+- Shears break every 238 × 16 = 3,808 game ticks. Every second spare waits two breaks (7,616 game ticks) and despawns at 6,000.
+
+**Hypothesis:** If only the release fires the dropper, exactly one spare lies on the plate. It lies about one break interval (3,808 game ticks), less than the 6,000 game ticks before it despawns. The station then uses 4,500 / 238 = 18.9 shears/h.
+
+**Candidates (trigger only; the web, the walls, the dropper and its chest stay):**
+
+| Candidate | How it works | Spares | Trigger blocks | Verdict |
+|---|---|---|---|---|
+| Observer on the plate (before) | fires on both edges | 1 or 2 | 5 | wastes about 6 shears/h |
+| Plate level, inverted (chosen) | plate → repeater → block → dust → block under a torch beside the dropper. The torch is lit while the plate is empty, and the dropper fires on the torch's rising edge. | exactly 1 | 6 | built |
+| Weighted plate and comparator | a light weighted plate gives the number of item entities (1 or 2) | 1 if it drops at 0 | at least 6 | "drop at 0" is the same release as above, and the plate costs gold |
+| Torch hung on the block under the plate | the plate powers this block strongly, so one torch inverts it | exactly 1 | fewer | the torch would lock the seed hopper H1 next to it, and its block still needs a lift of two blocks to the dropper |
+| Refresh before despawn | keep two and drop them again in time | 2 | a clock | wastes as much as before |
+
+**Design (`SettleChute`, plate at the origin):**
+- A repeater east of the plate reads the plate and powers the block east of it.
+- The dust on that block powers the block at (1, 1, 0). The dust connects to nothing, so its sides are set to a cross.
+- The torch on that block stands beside the dropper.
+- The chute has 1 block more than before: the repeater needs a support, and the observer did not.
+- **Start:** as before, throw one pair onto the plate. A torch that lights while the dropper is empty fires it empty, and refilling the chest does not fire it again.
+
+**Tests:**
+
+| Test | Before (observer) | After (inverted level) |
+|---|---|---|
+| Fabric, `pumpkin-carving-station-shears`, 72,000 game ticks | 4,500 carved/h. Stock 108 → 83 (25 taken). 18 breaks; 1 spare at the start and 2 at the end, so **6 despawned**. The window from tick 400 reads −26.2 shears/h. A second run: 24 taken. | 4,500 carved/h. Stock 81 → 63 (18 taken). 18 breaks; 1 spare at the start and 1 at the end, so **0 despawned**. −18.5 shears/h. |
+| mc-tick, `settle-chute-idle` (chute alone, nobody takes the spare), 30,000 game ticks | 10 dropped, 2 on the plate at the end | 5 dropped (one every 6,000 game ticks, as each despawns), 1 on the plate at the end |
+| Fabric, `pumpkin-carving-station` and `-deepslate`, 2 × 6,000 game ticks | 4,507 carved/h, 17,971 seeds/h | the same, 1 spare on the plate |
+| Fabric, 288,000 game ticks (4 h) with the new stock | – | 17,312 carved: 4,500/h until the pumpkins ran out after 3 h 50 min. 72 shears for 72 breaks in that time, then 2 more while the player stood idle. 7 shears left. |
+
+The unit test `SettleChute` in `packages/stdlib/src/stdlib.test.ts` fails if an observer comes back or if anything other than the torch powers the dropper. CI runs `settle-chute-idle` on mc-tick.
+
+**Stock:** At 18.9 shears/h the shears need 72 for the 3 h 50 min of the pumpkin stock. The chute's double chest and one more chest hold 81 shears, 4.3 hours. One chest half and its hopper replace the stock double chest: 2 blocks fewer. The station has 177 blocks (was 178), and its box is still 600 cells.
+
+**Value:** about 7 shears/h × 204 $ ≈ 1,400 $/h less cost, and the operator refills fewer shears.
+
+**Crosstalk into the pumpkin dropper (checked on request).** The shears dropper (0, 2, 1) stands beside the pumpkin dropper (0, 2, 0), and droppers conduct.
+- **Hypothesis:** the old chute's last dust points into the shears dropper and powers it. This could also fire the pumpkin dropper. That could explain the ten extra pumpkins of version 2.
+- **Bare test:** two droppers side by side and a dust that points into one of them. Both a held signal and a 2-tick pulse fired both droppers.
+- **In the station with the old chute:** taking the spare off the plate (by command) released the plate. In the same game tick, both droppers became triggered, and one more pumpkin reached the offhand. This happened each time, also while the player was carving.
+- **Not explained:** in the hour-long runs the pumpkins taken from the stock equal the carvings (4,500 and 4,500, offhand 32 at the start and at the end), although the old chute fired 24 times. The extra pumpkins of single events do not show in the long ledger. The cause is not known.
+- **New chute:** the torch powers only the dropper beside it, not through it: a torch powers a block strongly only above itself. In the same test (4 releases, the player idle), the shears dropper stayed triggered for the whole time the plate was empty. The pumpkin dropper was never triggered with it. It fired once, before one of the releases, for a reason not found. The hour-long run took 4,499 pumpkins for 4,500 carvings.
+
+**Wrong turns and limits:**
+- **An idle player still loses spares.** When nobody takes it, the spare despawns after 6,000 game ticks. The plate releases and the chute drops the next one. This is 12 shears/h while the player stands there without carving: 2 shears in the last 12,000 game ticks of the 4-hour run, after the pumpkins ran out. The old chute lost two per 6,000 game ticks. A player who logs out loses none, because the chunks unload.
+- **A spare taken from the web is not replaced.** If two breaks come less than about 340 game ticks apart, the player takes the sinking spare before it reaches the plate. The plate stays empty and the dropper does not fire again. The old chute had the same limit. Real breaks are 3,808 game ticks apart.
 
 ## Open
 

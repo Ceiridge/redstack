@@ -207,7 +207,7 @@ Work:
 - [x] What makes a build big: the `extent` check names the outer layers that hold few blocks but much of the box (the carving station went from 630 to 432 cells with it)
 - [ ] Squeeze: move docked components closer while checks and the game test pass (only where parts are not pinned by their ports)
 - [ ] Layout search that keeps hoppers and mechanisms away from foreign redstone (it put a stock hopper beside the carving station's sensor dust)
-- [ ] A spare-tool chute that keeps exactly one spare (the second one despawns: about 25 shears/h instead of 19)
+- [x] A spare-tool chute that keeps exactly one spare: the plate's inverted level fires the dropper, so only a release drops the next one (carving station: 18.5 shears/h instead of 26, none despawned; `settle-chute-idle` on mc-tick)
 - [ ] A long confirmation run after `shrink`, and a release check (all scenarios, a palette render, the schematic for the target client)
 
 ## Open decisions
