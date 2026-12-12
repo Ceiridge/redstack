@@ -80,3 +80,16 @@ describe("mc-tick backend", { skip: !existsSync(defaultBinary()) && "native tool
     assert.deepEqual(samples!.map((s) => s.powered), [[true, true], [true, true], [false, false], [false, false]]);
   });
 });
+
+describe("mc-tick limits", () => {
+  const withBox = (items: boolean) =>
+    scenario(assembly("box", (f) => {
+      const box = B.of("minecraft:shulker_box", { facing: "up" });
+      f.block(items ? box.containing(["minecraft:stone", 64]) : box).at([0, 0, 0]);
+    }).resolve(), { durationTicks: 20, warmupTicks: 0, sampleEveryTicks: 20, actions: [] });
+  it("runs designs with empty shulker boxes and refuses boxes with contents", () => {
+    const b = new McTickBackend();
+    assert.ok(!b.unsupported(withBox(false)).some((w) => /shulker/.test(w)));
+    assert.ok(b.unsupported(withBox(true)).some((w) => /shulker/.test(w)));
+  });
+});

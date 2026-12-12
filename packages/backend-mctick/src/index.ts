@@ -177,7 +177,10 @@ export class McTickBackend implements TestBackend, SignalTracer {
     const ids = new Set([...s.assembly.blocks.values()].map((b) => b.block.id));
     const crafting = ["minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker", "minecraft:crafter"].filter((id) => ids.has(id));
     if (crafting.length) out.push(`the engine does not execute recipes (${crafting.join(", ")})`);
-    const boxes = [...ids].some((id) => /shulker_box$/.test(id)) || s.actions.some((a) => a.type === "insert" && /shulker_box/.test(a.item));
+    // Empty boxes are fine (a piston breaks one and it drops, the one DESTROY drop the engine models); boxes with
+    // contents are not
+    const boxes = [...s.assembly.blocks.values()].some((b) => /shulker_box$/.test(b.block.id) && (b.block.items?.length ?? 0) > 0)
+      || s.actions.some((a) => a.type === "insert" && (/shulker_box/.test(a.item) || /shulker_box$/.test(s.assembly.blocks.get(a.at.join(","))?.block.id ?? "")));
     if (boxes) out.push("filled shulker boxes stack and lose their contents in the engine");
     const env = s.assembly.env;
     if (env.hopperTransferTicks !== 8 || env.hopperAmount !== 1 || Object.keys(env.growthModifiers).length) {
