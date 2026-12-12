@@ -7,7 +7,7 @@ import { REDSTONE_RELEVANT } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { DIR_VECTORS, type Dir, type Rotation, type Vec3, add, key, rotateVec, sub } from "./geometry.js";
 import { type BlockRegistry, accepts } from "./registry.js";
-import { dustPoints, isContainer } from "./routing.js";
+import { dustConnections, dustPoints, isContainer } from "./routing.js";
 import { checkExtent } from "./extent.js";
 import { checkStyle } from "./style-checks.js";
 
@@ -35,6 +35,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkChestPairs(a),
     ...checkVibrations(a, options.registry),
     ...checkExtent(a),
+    ...checkLoneDust(a),
     ...checkWaterTightness(a),
     ...checkBuffers(a),
     ...checkBuildByHand(a),
@@ -632,6 +633,34 @@ export function checkVibrations(a: ResolvedAssembly, registry?: BlockRegistry): 
           : `${i.id} hears frequency ${l.frequency} from ${where.length} places: ${where.join("; ")}. Keep the sources more than ${l.radius} blocks apart, or put wool on the line between them.`,
       });
     }
+  }
+  return out;
+}
+
+/**
+ * A dust that connects to nothing is a cross when a player places it (it powers all four sides), but pasted or set
+ * by command it keeps the default state, a dot that powers only the block under it. The same design then works by
+ * hand and fails in a test or a printed build, or the other way round (pumpkin carving station, 2026-12-12). Set its
+ * sides explicitly: all "side" for a cross, all "none" for a dot.
+ */
+export function checkLoneDust(a: ResolvedAssembly): Diagnostic[] {
+  const lookup = (p: Vec3) => {
+    const b = a.blocks.get(key(p))?.block;
+    if (!b) return undefined;
+    const f = b.props["facing"];
+    return typeof f === "string" ? { id: b.id, facing: f } : { id: b.id };
+  };
+  const out: Diagnostic[] = [];
+  for (const b of a.blocks.values()) {
+    if (b.block.id !== "minecraft:redstone_wire" || dustConnections(b.pos, lookup).length > 0) continue;
+    const sides = ["north", "east", "south", "west"].map((d) => b.block.props[d]);
+    if (sides.every((x) => x === "side") || sides.every((x) => x === "none")) continue;
+    out.push({
+      severity: "warning",
+      code: "lone-dust",
+      at: b.pos,
+      message: `${b.instanceId}: a dust that connects to nothing is a cross when placed by hand but a dot when pasted. Set its sides: all "side" (powers four sides) or all "none" (only the block below).`,
+    });
   }
   return out;
 }

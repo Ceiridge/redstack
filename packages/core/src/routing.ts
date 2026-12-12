@@ -360,6 +360,14 @@ const DUST_CONNECTS = /^(redstone_torch|redstone_wall_torch|lever|.*_button|reds
  * line and points both ways along it.
  */
 export function dustPoints(pos: Vec3, blockAt: (p: Vec3) => { readonly id: string; readonly facing?: string } | undefined): Dir[] {
+  const connected = dustConnections(pos, blockAt);
+  if (connected.length === 0) return [...HORIZONTAL];
+  if (connected.length === 1) return [connected[0]!, OPPOSITE_DIR[connected[0]!]];
+  return connected;
+}
+
+/** The sides a dust connects to (other dust, components, dust a step up or down). None: a lone dust. */
+export function dustConnections(pos: Vec3, blockAt: (p: Vec3) => { readonly id: string; readonly facing?: string } | undefined): Dir[] {
   const idAt = (p: Vec3) => (blockAt(p)?.id ?? "minecraft:air").replace("minecraft:", "");
   const solid = (p: Vec3) => conductsRedstone(`minecraft:${idAt(p)}`) && idAt(p) !== "redstone_wire";
   const roofed = solid(add(pos, [0, 1, 0]));
@@ -376,8 +384,6 @@ export function dustPoints(pos: Vec3, blockAt: (p: Vec3) => { readonly id: strin
     if (!solid(n) && idAt(add(n, [0, -1, 0])) === "redstone_wire") return true;
     return false;
   });
-  if (connected.length === 0) return [...HORIZONTAL];
-  if (connected.length === 1) return [connected[0]!, OPPOSITE_DIR[connected[0]!]];
   return connected;
 }
 

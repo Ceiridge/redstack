@@ -148,6 +148,18 @@ describe("components", () => {
     assert.equal(crosstalk(20, false).length, 0, "more than 16 blocks apart");
   });
 
+  it("reports a lone dust whose shape is left to chance", () => {
+    const lone = (props: Record<string, string>) =>
+      runChecks(assembly("t", (f) => void f.block(B.stone()).below(f.block(B.of("minecraft:redstone_wire", props)).at([0, 1, 0]))).resolve()).filter((d) => d.code === "lone-dust");
+    assert.equal(lone({}).length, 1, "default state: a dot when pasted, a cross by hand");
+    assert.equal(lone({ north: "side", east: "side", south: "side", west: "side" }).length, 0);
+    assert.equal(lone({ north: "none", east: "none", south: "none", west: "none" }).length, 0);
+    const line = assembly("t", (f) => {
+      for (const x of [0, 1]) f.block(B.stone()).below(f.block(B.of("minecraft:redstone_wire")).at([x, 1, 0]));
+    }).resolve();
+    assert.equal(runChecks(line).filter((d) => d.code === "lone-dust").length, 0, "connected dust takes its shape from its neighbours");
+  });
+
   it("reports double chest halves that do not join", () => {
     const chest = (facing: string, type: string) => B.of("minecraft:chest", { facing, type, waterlogged: false });
     const Pairs = component({ name: "Pairs" }, (c) => {
