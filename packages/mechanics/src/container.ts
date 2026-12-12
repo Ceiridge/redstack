@@ -50,13 +50,13 @@ export function stacksOf(total: number, maxStackSize: number): SlotFill[] {
  * The fewest items of one kind (stack size `maxStackSize`) that make a container with `slots` slots read `signal`:
  * 0 for 0, 1 for 1, and for 15 a full container.
  */
-export function itemsForSignal(signal: number, slots: number, maxStackSize: number): number {
-  if (!Number.isInteger(signal) || signal < 0 || signal > 15) throw new Error(`itemsForSignal: signal ${signal} is not 0–15.`);
+export function minItemsForSignal(signal: number, slots: number, maxStackSize: number): number {
+  if (!Number.isInteger(signal) || signal < 0 || signal > 15) throw new Error(`minItemsForSignal: signal ${signal} is not 0–15.`);
   const capacity = slots * maxStackSize;
   // The signal grows with the count, so a binary search finds the first count that reaches it
   let lo = 0;
   let hi = capacity;
-  if (containerSignal(stacksOf(capacity, maxStackSize), slots) < signal) throw new Error(`itemsForSignal: ${slots} slots cannot reach ${signal}.`);
+  if (containerSignal(stacksOf(capacity, maxStackSize), slots) < signal) throw new Error(`minItemsForSignal: ${slots} slots cannot reach ${signal}.`);
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
     if (containerSignal(stacksOf(mid, maxStackSize), slots) >= signal) hi = mid;

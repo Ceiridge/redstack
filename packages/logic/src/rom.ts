@@ -23,7 +23,7 @@
  */
 
 import { B, type BlockSpec, type ComponentType, type Dir, M, type Vec3, component } from "@redstack/core";
-import { CONTAINER_SLOTS, itemFacts, itemsForSignal, stacksOf } from "@redstack/mechanics";
+import { CONTAINER_SLOTS, itemFacts, minItemsForSignal, stacksOf } from "@redstack/mechanics";
 import { COMPARATOR_TICKS, TORCH_TICKS, repeaterTicks } from "./cells.js";
 
 const R = repeaterTicks(1);
@@ -35,7 +35,7 @@ export const ROM_ITEM = "minecraft:cobblestone";
 
 /** Items in a barrel that reads `value` */
 export function barrelFill(value: number, item = ROM_ITEM): number {
-  return itemsForSignal(value, CONTAINER_SLOTS["minecraft:barrel"]!, itemFacts(item).maxStackSize);
+  return minItemsForSignal(value, CONTAINER_SLOTS["minecraft:barrel"]!, itemFacts(item).maxStackSize);
 }
 
 /** The note that tells a builder what to put into a barrel */

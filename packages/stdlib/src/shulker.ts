@@ -1,16 +1,15 @@
 import { B, M, component, hopperItemsPerHour } from "@redstack/core";
+import { containerSignal as mechanicsContainerSignal, stacksOf } from "@redstack/mechanics";
 import { referenceSetup } from "./hand-setup.js";
 
 const SHULKER_SLOTS = 27;
 
 /**
- * Comparator signal of a container (vanilla `getRedstoneSignalFromContainer`):
- * fullness = Σ count / maxStack over the slots / slot count;
- * signal = floor(fullness × 14) + (fullness > 0 ? 1 : 0).
+ * Comparator signal of a container holding `count` items of each stack size, filled slot by slot: the game's
+ * formula (`containerSignal` in @redstack/mechanics, float steps included).
  */
 export function containerSignal(itemsByMaxStack: ReadonlyArray<readonly [count: number, maxStack: number]>, slots: number): number {
-  const fullness = itemsByMaxStack.reduce((s, [n, max]) => s + n / max, 0) / slots;
-  return Math.floor(fullness * 14) + (fullness > 0 ? 1 : 0);
+  return mechanicsContainerSignal(itemsByMaxStack.flatMap(([n, max]) => stacksOf(n, max)), slots);
 }
 
 /** Items (of a 64-stack kind) in a container of `slots` slots that give exactly `signal`, with the most margin. */
