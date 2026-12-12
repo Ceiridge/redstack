@@ -1229,11 +1229,12 @@ export class ComponentBuilder {
         diagnostics.push({ severity: "error", code: "wire-failed", message: `${label}: an end is not placed (unplaced child?).` });
         continue;
       }
-      // The source: a diode next to the start cell pointing into it gives the direction
+      // The source: a diode or an observer next to the start cell pointing into it gives the direction (an observer
+      // faces what it watches and outputs at its back, so it points into the start cell like a diode)
       let sourceDir: "north" | "east" | "south" | "west" | undefined;
       for (const d of ["north", "east", "south", "west"] as const) {
         const b = blocks.get(key(add(start, DIR_VECTORS[OPPOSITE[d]])));
-        if (b && ["minecraft:repeater", "minecraft:comparator"].includes(b.block.id) && b.block.props["facing"] === OPPOSITE[d]) sourceDir = d;
+        if (b && ["minecraft:repeater", "minecraft:comparator", "minecraft:observer"].includes(b.block.id) && b.block.props["facing"] === OPPOSITE[d]) sourceDir = d;
       }
       const powered = poweredCells(blocks.values(), { pulses: w.opts.via === "observers" });
       const m = w.opts.margin ?? 6;
