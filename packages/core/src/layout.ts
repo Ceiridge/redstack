@@ -6,8 +6,9 @@
  * Model: every free item has candidate placements (a rotation and an origin
  * inside a box). Hard constraints: no block on another block or on a cell
  * someone keeps clear; "touch" links (an output's target cell lies on an
- * input). Soft part, the objective: bounding-box volume and the number of
- * hoppers the router needs for "route" links.
+ * input); whatever the caller's `admissible` refuses (crosstalk with the
+ * parts placed so far). Soft part, the objective: bounding-box volume and the
+ * number of hoppers the router needs for "route" links.
  *
  * Solver: depth-first branch and bound. Items are placed in link order –
  * first what touches a fixed part, then what touches a placed item, then
@@ -76,6 +77,13 @@ export interface LayoutProblem {
    * so dead ends are cut early and the bound is exact for routed links.
    */
   readonly evaluate: (placements: ReadonlyMap<string, LayoutPlacement>) => { readonly hoppers: number; readonly cells: readonly Vec3[] } | undefined;
+  /**
+   * A hard constraint between an item and what is placed: may `item` go where `placements` puts it, beside the
+   * fixed parts and the items placed before it? Asked before `evaluate`, for every candidate the search would
+   * descend into; a refused candidate costs no search node. Checking the item against the others is enough:
+   * each pair is checked when its later item is placed.
+   */
+  readonly admissible?: (item: string, placements: ReadonlyMap<string, LayoutPlacement>) => boolean;
 }
 
 export interface LayoutFailure {
@@ -300,9 +308,13 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
         exhausted = false;
         break;
       }
-      nodes++;
       placed.set(item.id, x.c);
       const placements = new Map([...placed].map(([id, c]) => [id, c.placement]));
+      if (p.admissible && !p.admissible(item.id, placements)) {
+        placed.delete(item.id);
+        continue;
+      }
+      nodes++;
       const routed = p.evaluate(placements);
       if (routed) {
         // Exact cost of the routed links so far
@@ -365,10 +377,11 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
         let chosen = mine;
         for (const x of cands) {
           if (x.bound >= best.cost) break;
-          nodes++;
           placed.set(it.id, x.c);
           const placements = new Map([...placed].map(([id, c]) => [id, c.placement]));
-          const routed = p.evaluate(placements);
+          const allowed = !p.admissible || p.admissible(it.id, placements);
+          if (allowed) nodes++;
+          const routed = allowed ? p.evaluate(placements) : undefined;
           placed.delete(it.id);
           if (!routed) continue;
           const v = volume(grow(x.b, routed.cells));

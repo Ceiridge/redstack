@@ -3,11 +3,11 @@
  */
 
 import type { ResolvedAssembly } from "./assembly.js";
-import { REDSTONE_RELEVANT } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { DIR_VECTORS, type Dir, type Rotation, type Vec3, add, key, rotateVec, sub } from "./geometry.js";
+import { DIR_VECTORS, type Dir, type Rotation, type Vec3, add, key, rotateVec } from "./geometry.js";
 import { type BlockRegistry, accepts } from "./registry.js";
-import { dustConnections, dustPoints, isContainer } from "./routing.js";
+import { type CrosstalkWorld, describeCrosstalk, findCrosstalk } from "./crosstalk.js";
+import { dustConnections, isContainer } from "./routing.js";
 import { checkExtent } from "./extent.js";
 import { checkStyle } from "./style-checks.js";
 
@@ -446,65 +446,11 @@ export function checkUnconnected(a: ResolvedAssembly): Diagnostic[] {
   return out;
 }
 
-/** Blocks that give off a signal (or move blocks) in every direction. */
-const EMITS_ALL = new Set(
-  [
-    "redstone_wire",
-    "redstone_torch",
-    "redstone_wall_torch",
-    "redstone_block",
-    "lever",
-    "stone_button",
-    "target",
-    "daylight_detector",
-    "tripwire_hook",
-    "sculk_sensor",
-    "calibrated_sculk_sensor",
-    "detector_rail",
-  ].map((id) => `minecraft:${id}`),
-);
-
-/** Can block `b` act on the cell `other` next to it (power it, watch it, push it)? */
-function acts(
-  b: { pos: Vec3; block: { id: string; props: Readonly<Record<string, unknown>> } },
-  other: Vec3,
-  blockAt: (p: Vec3) => { readonly id: string; readonly facing?: string } | undefined,
-): boolean {
-  const id = b.block.id;
-  // Dust powers the block below and the sides it points to
-  if (id === "minecraft:redstone_wire") {
-    const o = key(other);
-    return o === key(add(b.pos, [0, -1, 0])) || dustPoints(b.pos, blockAt).some((d) => key(add(b.pos, DIR_VECTORS[d])) === o);
-  }
-  if (EMITS_ALL.has(id) || id.endsWith("_button") || id.endsWith("_pressure_plate")) return true;
-  const facing = b.block.props["facing"];
-  if (typeof facing !== "string" || !(facing in DIR_VECTORS)) return false;
-  const front = key(add(b.pos, DIR_VECTORS[facing as Dir]));
-  const back = key(sub(b.pos, DIR_VECTORS[facing as Dir]));
-  const o = key(other);
-  // Observers watch the front and pulse out of the back; repeaters and comparators take input
-  // at the front and output at the back; pistons push to the front.
-  if (id === "minecraft:observer" || id === "minecraft:repeater" || id === "minecraft:comparator") return o === front || o === back;
-  if (id === "minecraft:piston" || id === "minecraft:sticky_piston") return o === front;
-  return false;
-}
-
 /**
- * Crosstalk heuristic: redstone-relevant blocks of different instances that
- * touch each other. Warnings, not errors, since not every contact is a
- * problem. Quasi-connectivity and update chains across several blocks are not
- * detected – that is what the tests are for.
+ * Crosstalk (rules in crosstalk.ts, shared with the layout search): redstone of one part acting on a block of
+ * another that it is not wired to. Warnings, not errors, since not every contact is a problem.
  */
 export function checkCrosstalk(a: ResolvedAssembly): Diagnostic[] {
-  const out: Diagnostic[] = [];
-  const seen = new Set<string>();
-  // Instances connected through ports touch on purpose (a hopper route ending in its dispenser)
-  const blockAt = (p: Vec3) => {
-    const x = a.blocks.get(key(p));
-    if (!x) return undefined;
-    const f = x.block.props["facing"];
-    return typeof f === "string" ? { id: x.block.id, facing: f } : { id: x.block.id };
-  };
   // Signal ports declare intended contact: a block on another instance's signal port cell is wired there on purpose
   const signalCells = new Map<string, Set<string>>();
   for (const inst of a.instances.values()) {
@@ -512,51 +458,17 @@ export function checkCrosstalk(a: ResolvedAssembly): Diagnostic[] {
     for (const p of inst.ports.values()) if (p.kind === "signal") for (const c of p.absCells) cells.add(key(c));
     if (cells.size) signalCells.set(inst.id, cells);
   }
-  const onSignalPort = (b: { instanceId: string }, pos: Vec3) => signalCells.get(b.instanceId)?.has(key(pos)) ?? false;
-  const linked = new Set(a.connections.flatMap((c) => [`${c.from.instanceId}|${c.to.instanceId}`, `${c.to.instanceId}|${c.from.instanceId}`]));
-  for (const b of a.blocks.values()) {
-    if (!REDSTONE_RELEVANT.has(b.block.id)) continue;
-    for (const v of Object.values(DIR_VECTORS)) {
-      const n = a.blocks.get(key(add(b.pos, v)));
-      if (!n || n.instanceId === b.instanceId || !REDSTONE_RELEVANT.has(n.block.id)) continue;
-      const pair = [key(b.pos), key(n.pos)].sort().join("|");
-      if (seen.has(pair)) continue;
-      seen.add(pair);
-      // hopper next to hopper across connected components is the normal case
-      if (b.block.id === "minecraft:hopper" && n.block.id === "minecraft:hopper") continue;
-      if (linked.has(`${b.instanceId}|${n.instanceId}`) && isContainer(b.block.id) && isContainer(n.block.id)) continue;
-      if (onSignalPort(b, n.pos) || onSignalPort(n, b.pos)) continue;
-      // Two blocks that only react to signals cannot disturb each other
-      if (!acts(b, n.pos, blockAt) && !acts(n, b.pos, blockAt)) continue;
-      out.push({
-        severity: "warning",
-        code: "possible-crosstalk",
-        message: `${b.instanceId} (${b.block.id}) touches ${n.instanceId} (${n.block.id}). Check for crosstalk.`,
-        at: b.pos,
-        instances: [b.instanceId, n.instanceId],
-      });
-    }
-    // Dust also joins dust one block higher or lower beside it, unless a block sits over the lower one
-    // (name-tag-compact-2: one cell's threshold dust joined its neighbour's and held it "not ready")
-    if (b.block.id !== "minecraft:redstone_wire") continue;
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const up: Vec3 = [b.pos[0] + dx, b.pos[1] + 1, b.pos[2] + dz];
-      const n = a.blocks.get(key(up));
-      if (!n || n.block.id !== "minecraft:redstone_wire" || n.instanceId === b.instanceId) continue;
-      if (a.blocks.has(key([b.pos[0], b.pos[1] + 1, b.pos[2]]))) continue;
-      const pair = [key(b.pos), key(up)].sort().join("|");
-      if (seen.has(pair) || onSignalPort(b, up) || onSignalPort(n, b.pos)) continue;
-      seen.add(pair);
-      out.push({
-        severity: "warning",
-        code: "possible-crosstalk",
-        message: `${b.instanceId} (dust) joins ${n.instanceId}'s dust one block higher at (${up.join(",")}): nothing sits over it to part them.`,
-        at: b.pos,
-        instances: [b.instanceId, n.instanceId],
-      });
-    }
-  }
-  return out;
+  const world: CrosstalkWorld = {
+    at: (p) => a.blocks.get(key(p)),
+    onSignalPort: (id, cell) => signalCells.get(id)?.has(key(cell)) ?? false,
+  };
+  return findCrosstalk(world, a.blocks.values()).map((c) => ({
+    severity: "warning",
+    code: "possible-crosstalk",
+    message: describeCrosstalk(c),
+    at: c.a.pos,
+    instances: [c.a.instanceId, c.b.instanceId],
+  }));
 }
 
 /**

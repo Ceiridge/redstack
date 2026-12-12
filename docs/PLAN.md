@@ -206,7 +206,7 @@ Work:
 - [x] Build effort in `compare`: blocks, hand steps and the box beside profit and payback
 - [x] What makes a build big: the `extent` check names the outer layers that hold few blocks but much of the box (the carving station went from 630 to 432 cells with it)
 - [ ] Squeeze: move docked components closer while checks and the game test pass (only where parts are not pinned by their ports)
-- [ ] Layout search that keeps hoppers and mechanisms away from foreign redstone (it put a stock hopper beside the carving station's sensor dust)
+- [x] Layout search that keeps hoppers and mechanisms away from foreign redstone (it put a stock hopper beside the carving station's sensor dust): the `possible-crosstalk` rules plus power through a block in between are hard constraints; 12 TNT-farm shulker loaders went from 10 crosstalk warnings to none
 - [ ] A spare-tool chute that keeps exactly one spare (the second one despawns: about 25 shears/h instead of 19)
 - [ ] A long confirmation run after `shrink`, and a release check (all scenarios, a palette render, the schematic for the target client)
 

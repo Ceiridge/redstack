@@ -119,6 +119,64 @@ describe("free instances in components", () => {
     }).resolve();
     assert.ok(runChecks(r).some((d) => d.code === "layout-failed"));
   });
+
+  // The pumpkin carving station's incident: the search put a stock hopper beside the sensors' lone dust, which
+  // powers all four sides, so the hopper was locked.
+  const LoneDust = component({ name: "LoneDust" }, (c) => {
+    c.block(B.of("minecraft:glass")).at([0, 0, 0]); // does not conduct: only the dust's sides matter
+    c.block(B.of("minecraft:redstone_wire")).at([0, 1, 0]);
+  });
+  /** A chest over its own hopper, the hopper passing down */
+  const Stock = component({ name: "Stock" }, (c) => {
+    c.block(B.hopper().outputTo("down")).at([0, 0, 0]);
+    c.block(B.chest()).at([0, 1, 0]);
+    c.output("out", [0, -1, 0], { item: "minecraft:pumpkin", rate: { perHour: 4_500, basis: "estimate" } });
+  });
+  const crosstalk = (r: ReturnType<ReturnType<typeof assembly>["resolve"]>) => runChecks(r).filter((d) => d.code === "possible-crosstalk");
+
+  it("keeps a free component's hopper away from foreign dust, even where that spot is the cheapest", () => {
+    const r = assembly("stock", (f) => {
+      const store = f.add(Store).at([0, 0, 0]);
+      f.add(LoneDust).at([1, 1, 0]); // its dust at (1,2,0) points west into (0,2,0), the stock hopper's cheapest cell
+      const stock = f.add(Stock).free({ rotations: [0], within: { min: [-3, 0, -3], max: [3, 4, 3] } });
+      f.route(stock.port("out"), store.port("in"));
+    }).resolve();
+    assert.deepEqual(runChecks(r).filter((d) => d.severity === "error"), []);
+    assert.deepEqual(crosstalk(r).map((d) => d.message), []);
+    const hoppers = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper");
+    assert.equal(hoppers.length, 2, "the stock's hopper and one routed hopper: the detour costs volume, not hoppers");
+  });
+
+  it("keeps a free component's hopper away from a block that foreign redstone powers", () => {
+    const r = assembly("stock", (f) => {
+      const store = f.add(Store).at([0, 0, 0]);
+      // A repeater powers the stone at (1,2,0), right beside the stock hopper's cheapest cell (0,2,0); the stone
+      // above the repeater makes that spot cost no volume at all
+      f.block(B.of("minecraft:glass")).at([2, 1, 0]);
+      f.block(B.of("minecraft:repeater", { facing: "east", delay: 1, locked: false, powered: false })).at([2, 2, 0]);
+      f.block(B.stone()).at([1, 2, 0]);
+      f.block(B.stone()).at([2, 3, 0]);
+      const stock = f.add(Stock).free({ rotations: [0], within: { min: [-3, 0, -3], max: [3, 4, 3] } });
+      f.route(stock.port("out"), store.port("in"));
+    }).resolve();
+    assert.deepEqual(runChecks(r).filter((d) => d.severity === "error"), []);
+    const hopper = [...r.blocks.values()].find((b) => b.instanceId === "Stock#1" && b.block.id === "minecraft:hopper")!;
+    const [dx, dy, dz] = [0, 1, 2].map((i) => Math.abs(hopper.pos[i]! - [1, 2, 0][i]!));
+    assert.notEqual(dx! + dy! + dz!, 1, `the stock hopper at (${hopper.pos.join(",")}) sits beside the powered stone`);
+  });
+
+  it("keeps a free component's dust away from a foreign hopper", () => {
+    const Hop = component({ name: "Hop" }, (c) => {
+      c.input("in", c.block(B.hopper().outputTo("down")));
+    });
+    const r = assembly("dust", (f) => {
+      f.add(Hop).at([0, 0, 0]);
+      // Cheapest: right beside the hopper, inside the box the hopper already spans
+      f.add(LoneDust).free({ within: { min: [-2, -1, -2], max: [2, 0, 2] } });
+    }).resolve();
+    assert.deepEqual(runChecks(r).filter((d) => d.severity === "error"), []);
+    assert.deepEqual(crosstalk(r).map((d) => d.message), []);
+  });
 });
 
 describe("mirroring", () => {
