@@ -84,7 +84,7 @@ The sheet columns are `item`, `worth`, `order_price`, `order_per_day` and `ah_pr
 
 Both values are computed by fixed-point iteration over all conversions:
 
-- **Cost:** The cheapest of buying the item and making it from its cheapest inputs. Smelting adds the cheapest fuel per item. A lava bucket gives its bucket back.
+- **Cost:** The cheapest of buying the item and making it from its cheapest inputs. Smelting adds the cheapest fuel per item. A lava bucket gives its bucket back. A conversion makes its first output; the others are remainders (a cake gives back three buckets). A remainder counts at its cost, but never above what it brings: it saves buying one only if one is needed again. On the 2026-12-11 sheet a bucket costs 6,700 (holders fill it for water bucket orders) but brings 150 in bulk; counted at its cost, three buckets made cakes free.
 - **Value:** The best of selling the item and putting it into a conversion and selling what comes out.
 
 The other inputs of that conversion count at what they give up: their price, or more if they bring more elsewhere. An input therefore gets only what it adds. Honeycomb on a copper block that is worth as much unwaxed adds nothing. The exception is the value an input has through the same conversion. Paper and a nugget in a name tag would otherwise each charge the other the name tag's margin. For that case, the second-best value from another source is used.

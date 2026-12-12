@@ -187,6 +187,7 @@ test("a conversion makes its first output, also when a remainder comes back in l
     ["egg", { buy: 20 }],
     ["wheat", { buy: 30 }],
     ["iron_ingot", { buy: 100 }],
+    ["bucket", { sell: [{ price: 500, channel: "shop" }] }],
   ]);
   const v = valueItems([cake, bucket], [], m, { mode: "bulk" });
   // A bucket is made from iron, not by baking a cake
@@ -194,4 +195,7 @@ test("a conversion makes its first output, also when a remainder comes back in l
   assert.equal(v.items.get("bucket")!.cost, 300);
   // The cake gets the three buckets back at their cost
   assert.equal(v.items.get("cake")!.cost, 3 * 400 + 2 * 10 + 20 + 3 * 30 - 3 * 300);
+  // …but never above what they bring: a bucket that sells for 50 saves only 50 when none is needed
+  const cheap = new Map(m).set("bucket", { sell: [{ price: 50, channel: "shop" }] });
+  assert.equal(valueItems([cake, bucket], [], cheap, { mode: "bulk" }).items.get("cake")!.cost, 3 * 400 + 2 * 10 + 20 + 3 * 30 - 3 * 50);
 });

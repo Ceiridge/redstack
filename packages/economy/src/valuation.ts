@@ -267,6 +267,12 @@ export function valueItems(
     }
     return best;
   };
+  /**
+   * A remainder (the buckets a cake gives back) saves buying one, but only if one is needed again; otherwise it is
+   * sold. So it counts at its cost, but never above what it brings: three buckets at their 6,700 cost (holders fill
+   * them for water bucket orders) made cakes free, though in bulk a bucket brings 150.
+   */
+  const remainderCredit = (item: string) => Math.min(cost.get(item) ?? 0, value.get(item) ?? 0);
   const fuelCost = (c: Conversion): number | undefined => {
     if (!c.smelts) return 0;
     return fuel ? fuel.costPerSmelt * c.smelts : undefined;
@@ -283,11 +289,11 @@ export function valueItems(
       const f = fuelCost(c);
       const slots = c.inputs.map(slotCost);
 
-      // Cost: make the main output from the cheapest inputs; remainders count at their cost
+      // Cost: make the main output from the cheapest inputs; remainders count at what they save or bring
       if (!c.mixed && f !== undefined && slots.every((s) => s !== undefined)) {
         let total = f + slots.reduce((t, s, k) => t + s!.cost * c.inputs[k]!.count, 0);
         const main = mainOutput(c);
-        for (const [item, n] of Object.entries(c.outputs)) if (item !== main[0]) total -= (cost.get(item) ?? 0) * n;
+        for (const [item, n] of Object.entries(c.outputs)) if (item !== main[0]) total -= remainderCredit(item) * n;
         const unit = Math.max(0, total) / main[1];
         const was = cost.get(main[0]);
         if (was === undefined || unit < was - EPS * Math.max(1, was)) {
