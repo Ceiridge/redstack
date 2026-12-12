@@ -10,10 +10,10 @@ apps/cli ─┬─> nucleation ──> core           (+ nucleation, third-party
           └─> planning ──> core, flow, economy
 
 stdlib ──> core, mechanics             (tests also use flow, nucleation)
-examples ──> core, stdlib, testing, viz, nucleation
+examples ──> core, stdlib, logic, testing, viz, nucleation
 
 testing ──> core, flow
-backend-fabric ──> testing           (later: backend-paper, backend-mc-tick)
+backend-fabric, backend-mctick ──> testing   (SignalTracer: levels tick by tick for logic testbenches)
 
 economy                               (standalone: knows nothing about blocks)
 market-static ──> economy
@@ -23,7 +23,7 @@ recipes ──> economy                       (game jar → conversions; game me
 mechanics                                 (standalone: block, item, game event and timing tables
                                            generated from the running game, one module per version)
 
-logic (planned) ──> core              (redstone logic, CPUs)
+logic ──> core, mechanics, testing    (redstone logic: cells, gates in code, testbenches; CPUs later)
 ```
 
 ## Rules

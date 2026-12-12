@@ -7,7 +7,8 @@
  *   diode or strongly powered block.
  * - Every input → output path declares its delay in game ticks (`c.delay`), from the game tables
  *   (@redstack/mechanics: torch toggle, comparator and repeater delays), and a testbench measures it
- *   (testbench.ts, docs/LOGIC.md).
+ *   (testbench.ts, docs/LOGIC.md). Every cell's bench passes on mc-tick and Fabric 26.3 with measured = declared
+ *   (docs/experiments/logic-cells.md).
  * - Redstone sits on `M.support` blocks; input blocks are `M.support` too (they must conduct).
  */
 
@@ -36,7 +37,7 @@ function on(c: ComponentBuilder, b: BlockSpec, at: Vec3): void {
  * Delay: one torch toggle.
  */
 export const Not = component(
-  { name: "Not", description: "Torch inverter; wired-OR inputs make it a NOR. In: in (block). Out: out, outN, outS.", status: "draft" },
+  { name: "Not", description: "Torch inverter; wired-OR inputs make it a NOR. In: in (block). Out: out, outN, outS.", status: "game-tested" },
   (c) => {
     c.block(M.support).at([0, 0, 0]);
     c.block(wallTorch("east", true)).at([1, 0, 0]);
@@ -52,7 +53,7 @@ export const Not = component(
  * Buffer and OR: a repeater reading the input block; every wire into the block is ORed. Delay: one repeater.
  */
 export const Or = component(
-  { name: "Or", description: "Repeater from a block: a diode, and with several wires into the block an OR. In: in. Out: out.", status: "draft" },
+  { name: "Or", description: "Repeater from a block: a diode, and with several wires into the block an OR. In: in. Out: out.", status: "game-tested" },
   (c) => {
     c.block(M.support).at([0, 0, 0]);
     on(c, B.repeater(1).signalTowards("east"), [1, 0, 0]);
@@ -67,7 +68,7 @@ export const Or = component(
  * Delay: one repeater.
  */
 export const Fanout = component(
-  { name: "Fanout", description: "One block read by repeaters on three sides. In: in. Out: out (east), outN, outS.", status: "draft" },
+  { name: "Fanout", description: "One block read by repeaters on three sides. In: in. Out: out (east), outN, outS.", status: "game-tested" },
   (c) => {
     c.block(M.support).at([0, 0, 0]);
     on(c, B.repeater(1).signalTowards("east"), [1, 0, 0]);
@@ -86,7 +87,7 @@ export const Fanout = component(
  * 2-block pitch. Delay: two torch toggles on every path.
  */
 export const And = component(
-  { name: "And", description: "Torch AND: two inverters into a NOR. In: a, b (2 apart). Out: out, outN, outS.", status: "draft" },
+  { name: "And", description: "Torch AND: two inverters into a NOR. In: a, b (2 apart). Out: out, outN, outS.", status: "game-tested" },
   (c) => {
     for (const z of [0, 2]) {
       c.block(M.support).at([0, 0, z]);
@@ -111,7 +112,7 @@ export const And = component(
  * from unequal paths. The output is dust on top of the middle block.
  */
 export const Xor = component(
-  { name: "Xor", description: "Comparator XOR: a − b and b − a into one block. In: a, b (2 apart). Out: out (on top of the middle block).", status: "draft" },
+  { name: "Xor", description: "Comparator XOR: a − b and b − a into one block. In: a, b (2 apart). Out: out (on top of the middle block).", status: "game-tested" },
   (c) => {
     // a: block, a delay-2 repeater into C1's back, a repeater north to C2's side
     c.block(M.support).at([0, 0, 0]);
@@ -146,7 +147,7 @@ export const Xor = component(
  * switching off, then the data repeater.
  */
 export const Latch = component(
-  { name: "Latch", description: "Repeater-lock D latch: out follows d while hold is off, keeps its level while hold is on. In: d, hold. Out: out.", status: "draft" },
+  { name: "Latch", description: "Repeater-lock D latch: out follows d while hold is off, keeps its level while hold is on. In: d, hold. Out: out.", status: "game-tested" },
   (c) => {
     c.block(M.support).at([0, 0, 0]);
     on(c, B.repeater(1).signalTowards("east"), [1, 0, 0]);
@@ -165,7 +166,7 @@ export const Latch = component(
  * three sides for fan-out. Saved off. No delay.
  */
 export const InputPin = component(
-  { name: "InputPin", description: "A lever on a block: a primary input. Out: out (east), outN, outS.", status: "draft" },
+  { name: "InputPin", description: "A lever on a block: a primary input. Out: out (east), outN, outS.", status: "game-tested" },
   (c) => {
     c.block(M.accent).at([0, 0, 0]);
     c.block(B.of("minecraft:lever", { face: "floor", facing: "east", powered: false })).at([0, 1, 0]);
@@ -180,7 +181,7 @@ export const InputPin = component(
  * Probe: an iron trapdoor that shows whether a wire powers it (its `powered` state changes in the same tick).
  * Testbenches read it; in a build it shows the bit (open = 1).
  */
-export const Probe = component({ name: "Probe", description: "Iron trapdoor showing a bit. In: in.", status: "draft" }, (c) => {
+export const Probe = component({ name: "Probe", description: "Iron trapdoor showing a bit. In: in.", status: "game-tested" }, (c) => {
   c.block(B.of("minecraft:iron_trapdoor", { facing: "north", half: "bottom", open: false, powered: false, waterlogged: false })).at([0, 0, 0]);
   c.input("in", [0, 0, 0], { kind: "signal", description: "open while powered" });
 });

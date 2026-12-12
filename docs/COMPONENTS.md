@@ -50,6 +50,22 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `route` / `collect` / `distribute` | game-tested | three chests merged past a wall and a decoy chest: 9,000/h = model, nothing drained from the decoy |
 | `wire` | game-tested | a TorchClock wired over a wall to a pulse counter two blocks up, past a hopper line: every pulse arrives (3,600/h), the hopper line keeps 9,000/h; the PatternCrafter's clock line, now routed, 8 elements instead of 14, same rates |
 
+### Logic ([`packages/logic`](../packages/logic), [logic](LOGIC.md))
+
+Delays in game ticks, declared from the game tables and measured tick by tick by each cell's testbench, every input change against a TypeScript reference, on mc-tick and Fabric. [Measurements and wrong turns](experiments/logic-cells.md)
+
+| Component | Status | Evidence |
+|---|---|---|
+| `Not` | game-tested | torch on the input block; several wires into the block make a NOR. in → out 2 (measured 2) |
+| `Or` | game-tested | repeater from a wired-OR block, two pins into one block: 2 (2) |
+| `Fanout` | game-tested | repeaters on three sides of a block: 2 on every output (2) |
+| `And` | game-tested | torch form, inputs 2 blocks apart: 4 (4) |
+| `Xor` | game-tested | two subtracting comparators into one block, inputs through repeaters: 6 on every path (6), no glitch |
+| `Latch` | game-tested | repeater lock: d → out 2 (2), hold released → out 4 (4); a 12-step sequence |
+| `InputPin`, `Probe` | game-tested | lever on a block, iron trapdoor: the frame of every bench, no delay |
+| `circuit(...).component()` | draft | gates placed by logic level and wired; half adder 8, full adder 18, decoder 14, ROM 4×2 16 ticks: analysis = measured on both backends. Each circuit is tested by its own bench |
+| `rippleAdder(n)` | draft | full-adder slices on a staircase; 4 bits: all 512 vectors, s3 settles after 54 ticks (analysis 54) on mc-tick and Fabric |
+
 *game-tested* = passes on the Fabric test server with Minecraft 26.3; not yet confirmed on a production server.
 
 `CompostCell({ recipe: mossCompost.carpet })` models a moss-carpet feed. Use `inletHopper: false` directly under a downward tap.
@@ -91,6 +107,7 @@ One redstack core delivered 16,631 ± 318 raw kelp/h to a player. Two cores deli
 | `piston-blocked`, `piston-push-limit` | a piston that cannot extend: a block in its path, or one a slime or honey block drags along, does not move (obsidian, containers and other block entities, extended pistons), or the push takes more blocks than the limit (12). Push reactions, stickiness and the limit come from `@redstack/mechanics` | the compact moss lanes, saved full of stone up to the obsidian: each push ends where moss grew, so the lane accepts it; a flying machine's dock |
 | `piston-breaks`, `piston-harvest` (info), `piston-into-fluid` (info) | a piston that breaks a machine part (dust, repeater, torch, rail) when it extends; what else it breaks drops as an item (cane, kelp, shulker boxes); water and lava in its path are removed | a rule from the game code (`PistonStructureResolver`); no game test has failed on it yet |
 | `piston-into-clear` | a piston head or a pushed block that enters a cell another component keeps clear | a rule from the game code; no game test has failed on it yet |
+| `timing` (info), `timing-glitch`, `timing-loop` (info) | when each output of a design with declared delays (`c.delay`) settles and its slowest path; an input that reaches an output along paths of different delay (it may glitch); feedback loops the analysis skips | a ripple adder's sum bits drop for 6 ticks when a0 falls in 1111 + 1111 + 1, as its paths of 24 and 30 ticks predict |
 | `sticky-piston-drops` | a sticky piston powered no longer than it takes to extend (`piston.extendTicks`, 2 game ticks): it retracts while its block is still moving and leaves it behind. Traced from observers, buttons and sculk sensors through dust, repeaters (a pulse shorter than the delay leaves as long as the delay) and powered blocks; comparators, torches and quasi-connectivity are not followed | every flying machine engine (`HoneyShuttle` accepts it: that is how it moves) |
 | `short-hopper-lock` (info) | a hopper locked by a pulse shorter than its move cooldown (`hopperTransferTicks`): it keeps most of its speed and may not hold back a single item | the kelp tower's stock hoppers, on purpose |
 

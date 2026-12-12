@@ -187,9 +187,11 @@ Work, in this order:
 - [x] Clocks and edge detection in the stdlib (`TorchClock` with switch and lock, `EdgeDetector`), `PulseCounter` for tests; measured on Fabric and mc-tick
 - [x] Wire router `wire(from, to)`: dust, repeaters, stairs; no crosstalk; delay in game ticks
 - [x] Observer chains (pulses through conducting walls and up without stairs), comparator and hopper clocks, repeater pulse extenders
-- [ ] Package `logic`: gates, registers, buses on top of `signal`/`bus` ports
+- [x] Package `logic`, first increment ([LOGIC.md](LOGIC.md)): cells with declared and measured delays (torch NOT/NOR, OR, fan-out, torch AND, comparator XOR, repeater-lock latch); gates in code (`xor`, `fullAdder`, `decoder`, `rom`) placed by logic level and wired by the router; `rippleAdder(n)` from tiled full-adder slices; testbenches against a TypeScript reference, tick by tick on mc-tick and Fabric ([experiment](experiments/logic-cells.md))
+- [ ] Compact cells on the community's 2-block pitch: a hand-made full-adder slice (2–4 ticks per bit instead of 12), registers and buses on `bus` ports, a barrel ROM
 - [x] Limits with reasons (`c.limit`) and byproducts in the flow model; AfkClicker derives its cycle from game data (matches 16, 20.0, 21.2 game ticks at clicks every 4, 5, 7)
-- [ ] Timing model (redstone ticks) as the counterpart of the flow model, for loops beyond one component
+- [x] Timing model as the counterpart of the flow model: `c.delay` per component, wire delays, `analyzeTiming` (settle time, slowest path, reconvergent paths) in `redstack check`
+- [ ] Timing through feedback loops (registers, clocks) and traced from blocks where no delay is declared
 - [ ] Verilog import via Yosys instead of own logic synthesis
 - [ ] Simulation via Nucleation/redpiler
 

@@ -63,6 +63,7 @@ PASS water-composter (fabric-carpet, 3 run(s))
 | **A model that is checked against reality** | The flow model predicts items/h at every port, bottlenecks and fill times. Scenarios run the same design on a headless Fabric + Carpet server (or in milliseconds in the mc-tick engine) and compare. |
 | **A debugger that shows where it breaks** | Static checks (block states, overlaps, kept-clear space, crosstalk) and test findings – backed-up hoppers, lost items – drawn where they happen. |
 | **A library of measured parts** | Shulker loaders (18,000 items/h), a crafter for *any* recipe that can never craft the wrong thing, item filters, smelters, clocks with clean on/off switches, kelp and cactus modules. Every one passed an in-game test. [All components](docs/COMPONENTS.md) |
+| **Logic in code, with timing** | Gates written as TypeScript (`xor(a, b)`, `fullAdder(a, b, cin)`, `rippleAdder(4)`) become measured cells – torch inverters and ANDs, comparator XORs, repeater-lock latches – wired by the router. `redstack check` says when each output settles ("s3 settles after 54 game ticks") and where paths reconverge; a testbench checks every input against a TypeScript reference, tick by tick. [Logic](docs/LOGIC.md) |
 | **Other people's farms, measured** | Import any `.litematic`/`.schem` (contents and crafter slots included), run it, find its limit. |
 | **Economy** | A farm as a process: in, out, build cost, break-even; an optimizer picks the most profitable farms per AFK spot. |
 
@@ -158,12 +159,13 @@ Four in-game hours take about 25 seconds. Details: [packages/backend-fabric](pac
 | [`viz`](packages/viz) | viewer: 3D, isometric debug view, SVG |
 | [`testing`](packages/testing), [`backend-fabric`](packages/backend-fabric), [`backend-mctick`](packages/backend-mctick) | scenarios, reports, model comparison; Fabric + Carpet server over RCON; Nucleation's tick engine |
 | [`economy`](packages/economy), [`market-static`](packages/market-static), [`market-donut`](packages/market-donut) | processes, AFK spots, markets, plan evaluation, item valuation over conversions |
+| [`logic`](packages/logic) | logic cells with measured delays, gates in code, placement, testbenches ([logic](docs/LOGIC.md)) |
 | [`mechanics`](packages/mechanics) | block, item, vibration and timing facts generated from the running game ([how](docs/MECHANICS.md)) |
 | [`recipes`](packages/recipes) | the game's recipes and item tags read from the server jar, plus mechanics the data does not hold (composting, bartering, …) |
 | [`planning`](packages/planning) | a farm's flow model as an economic process (inputs, outputs, build cost, break-even) |
 | [`apps/cli`](apps/cli) | the `redstack` command |
 
-More: [economy](docs/ECONOMY.md) · [concepts](docs/CONCEPTS.md) · [components](docs/COMPONENTS.md) · [architecture](docs/ARCHITECTURE.md) · [game mechanics](docs/MECHANICS.md) · [roadmap](docs/PLAN.md) · [experiments](docs/experiments) · [supply-chain policy](docs/SECURITY.md)
+More: [economy](docs/ECONOMY.md) · [concepts](docs/CONCEPTS.md) · [logic](docs/LOGIC.md) · [components](docs/COMPONENTS.md) · [architecture](docs/ARCHITECTURE.md) · [game mechanics](docs/MECHANICS.md) · [roadmap](docs/PLAN.md) · [experiments](docs/experiments) · [supply-chain policy](docs/SECURITY.md)
 
 ## Contributing
 
