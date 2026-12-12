@@ -151,6 +151,35 @@ The extent check (`extent`) showed that each of the six outer layers of the box 
 - **How it failed:** with the bulb built lit, both sensors heard the first carving and went into cooldown together. The next carving was lost and the station stopped.
 - **The fix:** the dust's sides are now set explicitly (a cross). The new check `lone-dust` reports any dust that connects to nothing and leaves its shape to chance.
 
+## Shulker storage and stock for four hours (2026-12-12)
+
+DonutSMP's /sell takes full shulker boxes, and pumpkins arrive as loose stacks. So the outputs go into shulker loaders and the inputs get chest stock.
+
+**Design:**
+- **Seeds:** a FastShulkerLoader takes both seed paths (one port per filling hopper, 2 × 9,000/h).
+- **Carved pumpkins:** a ShulkerLoader takes them.
+- **Placement:** the layout search places both loaders under the station, and the router lays the hoppers to them. Full boxes collect in a double chest per loader.
+- **Stock:** a double chest of empty boxes for the seeds; pumpkins in the feeder chest plus four double chests west of it; shears in two double chests.
+- **Size:** the box is 10 × 10 × 6 (600 cells), 178 blocks.
+
+**Results (Fabric):**
+
+| Test | Result |
+|---|---|
+| Scenario, 2 × 6,000 game ticks | 4,507 carved/h, 17,971 seeds/h, model matches |
+| 288,000 game ticks (4 h) with full stock | exactly 4,500 carved/h and 18,000 seeds/h for 3 h 50 min, then the pumpkin stock was empty (as computed: 270 stacks) |
+| At the end | 40 full seed boxes and 10 full pumpkin boxes in the collecting chests |
+
+**Wrong turns:**
+- **The layout search put a stock hopper next to the sensors' lone dust.** It minimises volume and does not know crosstalk. The stock is now placed by hand on the west side.
+- **The router accepted a wire whose last support landed on its own dust.** Routes are now accepted only when elements, supports and stair cells do not overlap.
+- **Spare shears despawn.** The chute keeps one or two spares on the plate, and the second one often lies longer than five minutes and despawns. The station uses about 25 shears an hour instead of 19. Economically it does not matter (about 1,350 $/h), and the shears stock is sized for it. A chute that keeps exactly one spare would end the waste.
+
+**Limits from the model (`redstack flow`):**
+- **Binding, both at 4,500/h:** the cycle (16 game ticks: P is free 12 game ticks after the carving, then the next click places and the one after carves) and the two seed hoppers.
+- **Not binding:** the clicks, at 9,000/h.
+- **Measured at other click intervals:** the formula ceil(12/k)·k + k predicts 20 and 21 game ticks for clicks every 5 and 7 game ticks; measured 20.0 and 21.2.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
