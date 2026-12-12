@@ -7,8 +7,8 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-5b8731)
 
 <p align="center">
-  <img src="docs/images/pumpkin-carving-3d.png" alt="A compact pumpkin carving station in the deepslate palette. A carved pumpkin sits under a piston. Two calibrated sculk sensors and a copper bulb sit next to the piston, a barrel on the right, the pumpkin chest above the player's spot on the left and chest towers below." width="720">
-  <br><sub>An AFK player holds right-click; the redstone does the rest. Two sculk sensors take turns hearing the shears, so the station carves <b>4,500 pumpkins/h</b>, measured over 45 minutes on a Fabric server. Shown with <code>--palette deepslate</code>, which restyles blocks without changing how it works. <a href="examples/src/pumpkin-carving-station.ts">Build this station</a> · <a href="docs/experiments/pumpkin-carving.md">How it was tested</a>.</sub>
+  <img src="docs/images/pumpkin-carving-3d.png" alt="A pumpkin carving station in the deepslate palette: stock chests on top, the carving spot with two calibrated sculk sensors and a copper bulb in the middle, and two shulker loaders with their redstone below." width="720">
+  <br><sub>An AFK player holds right-click; the redstone does the rest. Two sculk sensors take turns hearing the shears, so the station carves <b>4,500 pumpkins/h</b> and packs carved pumpkins and seeds into shulker boxes. On a Fabric server it ran for 3 h 50 min without anyone touching it, until the pumpkin stock was used up. The layout search placed the shulker loaders; <code>--palette deepslate --decor</code> gives the look without changing how it works. <a href="examples/src/pumpkin-carving-station.ts">Build this station</a> · <a href="docs/experiments/pumpkin-carving.md">How it was tested</a>.</sub>
 </p>
 
 A farm is code: parts with ports and rates. The solvers lay the hoppers, the water and the wires, the flow model predicts the output, and an in-game test checks the prediction. The example below feeds one composter. Move the composter and the water channel follows it.
