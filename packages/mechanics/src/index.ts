@@ -173,3 +173,4 @@ export const canStickTo = latest.canStickTo;
 export const blockIds = latest.blockIds;
 export const itemIds = latest.itemIds;
 export const gameEventIds = latest.gameEventIds;
+export * from "./container.js";
