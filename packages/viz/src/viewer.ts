@@ -113,7 +113,7 @@ function headline(model: VizModel): string {
   if (model.build) {
     const b = model.build;
     cards.push(
-      `<section class="card size"><h2>Size</h2><div class="fig big"><span class="val">${b.size.join(" × ")}</span></div><p class="sub">X × Y × Z blocks (width × height × length)</p><p class="sub">${b.blocks.toLocaleString("en-US")} blocks to place · room to dig out: ${b.dig.toLocaleString("en-US")} (${Math.round((100 * b.blocks) / Math.max(1, b.dig))} % of it built)</p></section>`,
+      `<section class="card size"><h2>Size</h2><div class="fig big"><span class="val">${b.size.join(" × ")}</span></div><p class="sub">X × Y × Z blocks (width × height × length)</p><p class="sub">${b.blocks.toLocaleString("en-US")} blocks to place${b.handSteps ? ` · ${b.handSteps} to fill or set by hand` : ""} · room to dig out: ${b.dig.toLocaleString("en-US")} (${Math.round((100 * b.blocks) / Math.max(1, b.dig))} % of it built)</p></section>`,
     );
   }
   // Static checks only: what the test observed is counted on the test card

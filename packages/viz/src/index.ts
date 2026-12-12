@@ -53,6 +53,8 @@ export interface VizModel {
     /** Cells of the bounding box (blocks and cells kept clear): what is dug out underground */
     readonly dig: number;
     readonly materials: ReadonlyArray<{ item: string; count: number }>;
+    /** Steps besides placing blocks: containers to fill by hand, block data to set (crafter slots …) */
+    readonly handSteps: number;
   };
 }
 
@@ -265,6 +267,7 @@ function buildInfo(a: ResolvedAssembly): NonNullable<VizModel["build"]> {
   const hi = [-Infinity, -Infinity, -Infinity];
   const counts = new Map<string, number>();
   let blocks = 0;
+  let handSteps = 0;
   const grow = (p: Vec3) => {
     for (let i = 0; i < 3; i++) {
       lo[i] = Math.min(lo[i]!, p[i]!);
@@ -275,11 +278,12 @@ function buildInfo(a: ResolvedAssembly): NonNullable<VizModel["build"]> {
   for (const b of a.blocks.values()) {
     grow(b.pos);
     blocks++;
+    if (b.block.items?.length || Object.keys(b.block.data ?? {}).length) handSteps++;
     for (const [item, n] of itemsFor(b.block.id, b.block.props)) counts.set(item, (counts.get(item) ?? 0) + n);
   }
   const size: Vec3 = blocks ? [hi[0]! - lo[0]! + 1, hi[1]! - lo[1]! + 1, hi[2]! - lo[2]! + 1] : [0, 0, 0];
   const materials = [...counts].map(([item, count]) => ({ item, count })).sort((x, y) => y.count - x.count || x.item.localeCompare(y.item));
-  return { size, blocks, dig: size[0] * size[1] * size[2], materials };
+  return { size, blocks, dig: size[0] * size[1] * size[2], materials, handSteps };
 }
 
 /** Standalone SVG, e.g. for documentation. */

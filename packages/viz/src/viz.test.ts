@@ -222,3 +222,16 @@ describe("block styles from the registry", () => {
     assert.equal(toVizModel(r, undefined, [], { registry }).blocks[0]!.style!.shape, "inset");
   });
 });
+
+describe("build figures", () => {
+  it("counts the containers to fill by hand besides the blocks to place", () => {
+    const a = assembly("t", (f) => {
+      f.block(B.of("minecraft:barrel", { facing: "up", open: false }).containing(["minecraft:cobblestone", 704])).at([0, 0, 0]);
+      f.block(B.stone()).at([1, 0, 0]);
+      f.block(B.chest()).at([2, 0, 0]);
+    }).resolve();
+    const build = toVizModel(a).build!;
+    assert.equal(build.blocks, 3);
+    assert.equal(build.handSteps, 1, "only the barrel has contents to put in");
+  });
+});
