@@ -1,15 +1,18 @@
 /**
  * Decoration: a few extra blocks where people look, in the palette's blocks. It is optional and small: a framed
- * floor around the AFK player and a lantern at each place people look (the light also stops mobs spawning there).
+ * floor around the AFK player, a lantern at each place people look (the light also stops mobs spawning there) and a
+ * trim along the edge of the front face: the side of the build's box that the places people look are nearest to.
  *
  * Rules, so that decoration never changes how a farm works and never makes it bigger:
  * - Only empty cells inside the build's bounding box (the room is dug out anyway).
  * - Never in cells kept clear, in port cells, in cells that redstone powers, next to a redstone component or a
  *   sculk sensor, next to a slime or honey block (a moving machine would drag it along), or right above a container
  *   or hopper (it would close a chest and stop items falling in).
- * - Floors only from the palette's opaque roles, lights only lanterns (on a block or the ground under the box, or hanging
+ * - Floors and trim only from the palette's opaque roles, lights only lanterns (on a block or the ground under the box, or hanging
  *   under a full block where nothing near can carry one); neither occludes vibrations.
- * - At most `budget` × the number of blocks (default 10 %).
+ * - At most `budget` × the number of blocks (default 10 %). Lights come first, then the floor, then the trim; the trim
+ *   grows edge by edge (bottom, then the sides, then the top), each edge whole or not at all: it never stops halfway
+ *   along an edge, and never hangs a top edge without its sides.
  * Confirm a decorated design with its game test like any other change.
  */
 
@@ -48,6 +51,63 @@ export function buildBox(a: ResolvedAssembly): Box {
   return { lo: [lo[0]!, lo[1]!, lo[2]!], hi: [hi[0]!, hi[1]!, hi[2]!] };
 }
 
+/** A side of the box: the plane x = lo/hi (axis 0) or z = lo/hi (axis 2) */
+export interface Face {
+  readonly dir: "north" | "east" | "south" | "west";
+  readonly axis: 0 | 2;
+  readonly at: number;
+}
+
+const SIDES: ReadonlyArray<Face["dir"]> = ["north", "east", "south", "west"];
+
+function faceOf(box: Box, dir: Face["dir"]): Face {
+  if (dir === "north") return { dir, axis: 2, at: box.lo[2] };
+  if (dir === "south") return { dir, axis: 2, at: box.hi[2] };
+  if (dir === "west") return { dir, axis: 0, at: box.lo[0] };
+  return { dir, axis: 0, at: box.hi[0] };
+}
+
+/**
+ * The front: the vertical side of the box that the places people look are nearest to. Each place votes for its
+ * nearest side; most votes win, then the smaller summed distance, then north, east, south, west.
+ */
+export function frontFace(box: Box, views: readonly Vec3[]): Face | undefined {
+  if (!views.length) return undefined;
+  const faces = SIDES.map((d) => faceOf(box, d));
+  const dist = (f: Face, v: Vec3) => Math.abs(v[f.axis] - f.at);
+  const votes = faces.map(() => 0);
+  const sums = faces.map((f) => views.reduce((s, v) => s + dist(f, v), 0));
+  for (const v of views) {
+    const ds = faces.map((f) => dist(f, v));
+    votes[ds.indexOf(Math.min(...ds))]!++;
+  }
+  const order = faces.map((_, i) => i).sort((i, j) => votes[j]! - votes[i]! || sums[i]! - sums[j]! || i - j);
+  return faces[order[0]!];
+}
+
+/**
+ * The edges of a face, in the order the trim takes them: bottom, the two sides, top. Corners belong to the bottom
+ * and top edges.
+ */
+export function faceEdges(box: Box, f: Face): { readonly bottom: Vec3[]; readonly sides: Vec3[]; readonly top: Vec3[]; readonly corners: Vec3[] } {
+  const b = f.axis === 0 ? 2 : 0;
+  const cell = (along: number, y: number): Vec3 => (f.axis === 0 ? [f.at, y, along] : [along, y, f.at]);
+  const bottom: Vec3[] = [];
+  const top: Vec3[] = [];
+  const sides: Vec3[] = [];
+  for (let u = box.lo[b]!; u <= box.hi[b]!; u++) {
+    bottom.push(cell(u, box.lo[1]));
+    if (box.hi[1] > box.lo[1]) top.push(cell(u, box.hi[1]));
+  }
+  for (let y = box.lo[1] + 1; y < box.hi[1]; y++) {
+    sides.push(cell(box.lo[b]!, y));
+    if (box.hi[b]! > box.lo[b]!) sides.push(cell(box.hi[b]!, y));
+  }
+  const ends = box.hi[b]! > box.lo[b]! ? [box.lo[b]!, box.hi[b]!] : [box.lo[b]!];
+  const corners = ends.flatMap((u) => (box.hi[1] > box.lo[1] ? [cell(u, box.lo[1]), cell(u, box.hi[1])] : [cell(u, box.lo[1])]));
+  return { bottom, sides, top, corners };
+}
+
 /** Cells decoration may use, given the design as it is. */
 export function decorFreeCells(a: ResolvedAssembly): (p: Vec3) => boolean {
   const { lo, hi } = buildBox(a);
@@ -81,7 +141,8 @@ export function applyDecor(a: ResolvedAssembly, palette: Palette, opts: DecorOpt
     return true;
   };
   // Below the box is the ground the room is dug into
-  const ground = buildBox(a).lo[1] - 1;
+  const box = buildBox(a);
+  const ground = box.lo[1] - 1;
   const solidAt = (p: Vec3) => {
     if (p[1] === ground) return true;
     const b = a.blocks.get(key(p)) ?? added.get(key(p));
@@ -126,6 +187,24 @@ export function applyDecor(a: ResolvedAssembly, palette: Palette, opts: DecorOpt
   }
   for (const v of views) light(v, true);
 
-  const info: Diagnostic = { severity: "info", code: "decor", message: `Decoration: ${added.size} blocks added (budget ${budget}), near ${views.length} place(s) people look.` };
+  // Trim along the front face's edge: the frame block, the accent on the corners. It grows edge by edge from the
+  // bottom (sill, sides, top), each edge whole or not at all; cells that are built or not free stay as they are.
+  const front = frontFace(box, views.map((v) => v.at));
+  let trim = 0;
+  if (front && frame) {
+    const edges = faceEdges(box, front);
+    const corner = new Set(edges.corners.map(key));
+    const accent = palette.roles["accent"]?.block;
+    for (const edge of [edges.bottom, edges.sides, edges.top]) {
+      const cells = edge.filter((p) => !added.has(key(p)) && free(p));
+      if (added.size + cells.length > budget) break;
+      for (const p of cells) {
+        const id = corner.has(key(p)) && accent ? accent : frame;
+        if (place(p, id, id === accent ? "accent" : "frame")) trim++;
+      }
+    }
+  }
+
+  const info: Diagnostic = { severity: "info", code: "decor", message: `Decoration: ${added.size} blocks added (budget ${budget}), near ${views.length} place(s) people look${front ? `; trim on the ${front.dir} face: ${trim}` : ""}.` };
   return { ...a, blocks: new Map([...a.blocks, ...added]), diagnostics: [...a.diagnostics, info] };
 }

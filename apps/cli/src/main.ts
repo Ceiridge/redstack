@@ -20,7 +20,7 @@
  *
  * Options: --format litematic|schem, --data-version <n>, --json, --rotation <0-3>, --title <text>, --no-3d,
  *          --palette <deepslate|timber|quartz|none> (check/build/render/all: the look; it never changes how the farm works)
- *          --decor  (with a palette: a framed floor and lanterns where people look, at most 10 % more blocks)
+ *          --decor  (with a palette: a framed floor, lanterns and a trim on the front face where people look, at most 10 % more blocks)
  *
  * A module's default export is an Assembly, a component (type or spec), or a
  * function returning one of those.
