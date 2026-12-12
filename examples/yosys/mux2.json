@@ -1,0 +1,37 @@
+{
+  "creator": "Hand-written in the format of Yosys write_json (Yosys was not installed). It is what `yosys -p \"read_verilog mux2.v; synth -top mux2; abc -g AND,NAND,OR,NOR,XOR,XNOR,MUX; opt_clean; write_json mux2.json\"` produces in structure.",
+  "modules": {
+    "mux2": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "mux2.v:2.1-5.10"
+      },
+      "ports": {
+        "a": { "direction": "input", "bits": [ 2 ] },
+        "b": { "direction": "input", "bits": [ 3 ] },
+        "s": { "direction": "input", "bits": [ 4 ] },
+        "y": { "direction": "output", "bits": [ 5 ] },
+        "z": { "direction": "output", "bits": [ 6 ] }
+      },
+      "cells": {
+        "$abc$45$auto$blifparse.cc:396:parse_blif$46": {
+          "hide_name": 1, "type": "$_MUX_", "parameters": {}, "attributes": {},
+          "port_directions": { "A": "input", "B": "input", "S": "input", "Y": "output" },
+          "connections": { "A": [ 2 ], "B": [ 3 ], "S": [ 4 ], "Y": [ 5 ] }
+        },
+        "$abc$45$auto$blifparse.cc:396:parse_blif$47": {
+          "hide_name": 1, "type": "$_NOR_", "parameters": {}, "attributes": {},
+          "port_directions": { "A": "input", "B": "input", "Y": "output" },
+          "connections": { "A": [ 2 ], "B": [ 3 ], "Y": [ 6 ] }
+        }
+      },
+      "netnames": {
+        "a": { "hide_name": 0, "bits": [ 2 ], "attributes": {} },
+        "b": { "hide_name": 0, "bits": [ 3 ], "attributes": {} },
+        "s": { "hide_name": 0, "bits": [ 4 ], "attributes": {} },
+        "y": { "hide_name": 0, "bits": [ 5 ], "attributes": {} },
+        "z": { "hide_name": 0, "bits": [ 6 ], "attributes": {} }
+      }
+    }
+  }
+}

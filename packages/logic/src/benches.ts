@@ -6,7 +6,7 @@
 import { component } from "@redstack/core";
 import { rippleAdder } from "./adders.js";
 import { bufferRow, compactAdder } from "./compact.js";
-import { And, Fanout, Latch, Not, Or, Xor } from "./cells.js";
+import { And, Dff, Fanout, Latch, Not, Or, Xor } from "./cells.js";
 import { circuit, decoder, fullAdder, halfAdder, rom } from "./netlist.js";
 import { register } from "./register.js";
 import { barrelRom } from "./rom.js";
@@ -134,6 +134,12 @@ export const BENCHES: Readonly<Record<string, BenchSpec>> = {
     make: () => testbench("latch", Latch, { inputs: ["d", "hold"], outputs: ["out"], reference: (x, prev) => ({ out: x["hold"] ? !!prev["out"] : !!x["d"] }) }),
     // d = bit 0, hold = bit 1: follow, hold 1, change d under hold, release, follow, hold 0, change d, release
     run: { sequence: [0b01, 0b11, 0b10, 0b00, 0b01, 0b00, 0b10, 0b11, 0b01, 0b00, 0b10, 0b00] },
+  },
+  dff: {
+    // d only changes while clk is off, so every step with clk on is a rising edge: q takes d
+    make: () => testbench("dff", Dff, { inputs: ["d", "clk"], outputs: ["out"], reference: (x, prev) => ({ out: x["clk"] ? !!x["d"] : !!prev["out"] }) }),
+    // d = bit 0, clk = bit 1: take 1, take 0, change d without an edge, take 1 again
+    run: { sequence: [0b01, 0b11, 0b01, 0b00, 0b10, 0b00, 0b01, 0b00, 0b10, 0b00, 0b01, 0b11, 0b01, 0b00] },
   },
   "half-adder": {
     make: () => {

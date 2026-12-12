@@ -13,9 +13,10 @@
  */
 
 import { type BuildContext, type ComponentTemplate, type ComponentType, DEFAULT_CONTEXT, type PortRef, type Vec3, add, component, templateShape } from "@redstack/core";
-import { And, Fanout, Not, Or, Xor } from "./cells.js";
+import { And, Dff, Fanout, Not, Or, Xor } from "./cells.js";
 
-export type GateKind = "not" | "or" | "and" | "xor" | "fanout";
+/** Gate kinds; "dff" is a rising-edge flip-flop (inputs d, clk), the only one with state */
+export type GateKind = "not" | "or" | "and" | "xor" | "fanout" | "dff";
 
 /** A net: driven by a circuit input or a gate's output */
 export interface Signal {
@@ -41,6 +42,7 @@ const CELLS: Record<GateKind, { readonly type: ComponentType<object>; readonly d
   and: { type: And, drivers: ["out"] },
   xor: { type: Xor, drivers: ["out"] },
   fanout: { type: Fanout, drivers: ["out", "outS", "outN"] },
+  dff: { type: Dff, drivers: ["out"] },
 };
 
 export interface PlacementOptions {
@@ -52,6 +54,8 @@ export interface PlacementOptions {
   readonly wireMargin?: number;
   /** Search budget per wire, in router nodes (default 60,000) */
   readonly wireBudget?: number;
+  /** Cells of one column that want the same row go in reverse creation order (another try when nothing routes) */
+  readonly reverseTies?: boolean;
 }
 
 /** Column and row gaps tried in turn, tightest first */
@@ -100,6 +104,54 @@ export class Circuit {
     return output;
   }
 
+  /**
+   * A flip-flop whose inputs are connected later, for feedback (a counter's next state depends on its own q):
+   * `const ff = c.flipFlop("q0"); … ff.connect(next, clk)`.
+   */
+  flipFlop(name?: string): { readonly q: Signal; connect(d: Signal, clk: Signal): void } {
+    const q = this.#signal(name ?? `dff${this.gates.length + 1}`);
+    const gate: { id: number; kind: GateKind; inputs: Gate["inputs"]; output: Signal } = { id: this.gates.length, kind: "dff", inputs: [], output: q };
+    this.gates.push(gate);
+    return {
+      q,
+      connect: (d: Signal, clk: Signal) => {
+        if (gate.inputs.length) throw new Error(`${this.name}: flip-flop ${q.name} is connected already.`);
+        this.#own(d);
+        this.#own(clk);
+        gate.inputs = [{ port: "d", nets: [d] }, { port: "clk", nets: [clk] }];
+      },
+    };
+  }
+
+  /** Flip-flops made with `flipFlop` and never connected */
+  #checkConnected(): void {
+    const open = this.gates.filter((g) => g.kind === "dff" && !g.inputs.length);
+    if (open.length) throw new Error(`${this.name}: flip-flop(s) ${open.map((g) => g.output.name).join(", ")} not connected (flipFlop().connect).`);
+  }
+
+  /**
+   * Copies the gates into another circuit: flip-flops first (their inputs may come from later gates), the rest in
+   * order, then the flip-flops' inputs. `input` maps a gate input net to the new circuit (fan-out taps).
+   */
+  #copyGates(out: Circuit, map: Map<number, Signal>, input: (n: Signal) => Signal, made: (g: Gate, o: Signal) => void): void {
+    const flops = new Map<number, ReturnType<Circuit["flipFlop"]>>();
+    for (const g of this.gates.filter((x) => x.kind === "dff")) {
+      const ff = out.flipFlop(g.output.name);
+      flops.set(g.id, ff);
+      map.set(g.output.id, ff.q);
+      made(g, ff.q);
+    }
+    for (const g of this.gates.filter((x) => x.kind !== "dff")) {
+      const o = out.gate(g.kind, g.inputs.map((i) => ({ port: i.port, nets: i.nets.map(input) })), g.output.name, g.last ? { last: true } : {});
+      map.set(g.output.id, o);
+      made(g, o);
+    }
+    for (const g of this.gates.filter((x) => x.kind === "dff")) {
+      const inputs = new Map(g.inputs.map((i) => [i.port, input(i.nets[0]!)]));
+      flops.get(g.id)!.connect(inputs.get("d")!, inputs.get("clk")!);
+    }
+  }
+
   #signal(name: string): Signal {
     return { circuit: this, id: this.#next++, name };
   }
@@ -113,9 +165,13 @@ export class Circuit {
     return this.gates.find((g) => g.output === s);
   }
 
-  /** Logic level of every gate: inputs are 0, a gate is one more than its deepest driver */
+  /**
+   * Logic level of every gate: inputs are 0, a gate is one more than its deepest driver. Flip-flops are level 1 and
+   * break loops: what they drive starts again after them, and their d input is wired back from a later column.
+   */
   levels(): Map<number, number> {
     const level = new Map<number, number>();
+    for (const g of this.gates) if (g.kind === "dff") level.set(g.id, 1);
     const of = (s: Signal): number => {
       const g = this.driver(s);
       if (!g) return 0;
@@ -136,6 +192,7 @@ export class Circuit {
    * driver has outputs gets a tree of `fanout` gates. Circuit inputs with more than one reader get one too.
    */
   withFanout(): Circuit {
+    this.#checkConnected();
     return this.#fannedOut().#buffered();
   }
 
@@ -151,7 +208,7 @@ export class Circuit {
     const out = new Circuit(this.name);
     const map = new Map<number, Signal>();
     for (const s of this.inputs) map.set(s.id, out.input(s.name));
-    for (const g of this.gates) map.set(g.output.id, out.gate(g.kind, g.inputs.map((i) => ({ port: i.port, nets: i.nets.map((n) => map.get(n.id)!) })), g.output.name, g.last ? { last: true } : {}));
+    this.#copyGates(out, map, (n) => map.get(n.id)!, () => {});
     for (const o of this.outputs) {
       const net = map.get(o.net.id)!;
       out.output(o.name, late.includes(o) ? out.gate("or", [{ port: "in", nets: [net] }], `${o.name}-buffer`, { last: true }) : net);
@@ -178,21 +235,18 @@ export class Circuit {
       const need = readers.get(orig.id) ?? 0;
       let free: Signal[] = Array.from({ length: Math.min(need, capacity) }, () => mapped);
       // Turn one tap into up to three until there are enough
+      let made = 0;
       while (free.length < need) {
         const src = free.pop()!;
-        const f = out.gate("fanout", [{ port: "in", nets: [src] }], `${orig.name}'`);
+        // Cell ids come from the names: a second fan-out cell of the same net gets a number
+        const f = out.gate("fanout", [{ port: "in", nets: [src] }], `${orig.name}'${made++ ? made : ""}`);
         free = [...free, f, f, f];
       }
       taps.set(orig.id, free.slice(0, Math.max(need, 0)));
     };
     // Circuit inputs: one reader is wired straight to the reading cell's input block
     for (const s of this.inputs) provide(s, map.get(s.id)!, 1);
-    for (const g of this.gates) {
-      const inputs = g.inputs.map((i) => ({ port: i.port, nets: i.nets.map((n) => tap(n)) }));
-      const o = out.gate(g.kind, inputs, g.output.name);
-      map.set(g.output.id, o);
-      provide(g.output, o, CELLS[g.kind].drivers.length);
-    }
+    this.#copyGates(out, map, tap, (g, o) => provide(g.output, o, CELLS[g.kind].drivers.length));
     for (const o of this.outputs) out.output(o.name, tap(o.net));
     return out;
   }
@@ -202,16 +256,100 @@ export class Circuit {
    * tries a few spacings, tightest first, and keeps the first where every wire finds a route.
    */
   component(opts: PlacementOptions = {}): ComponentType<Record<string, never>> {
+    if (this.gates.some((g) => g.kind === "dff")) return this.#sequential(opts);
     if (opts.columnGap !== undefined || opts.rowGap !== undefined) return this.#component(opts);
     // A quick pass with a small search budget per wire, then a patient one
+    // Then the same with ties in the columns broken the other way: the order of two cells that want the same row
+    // can decide whether their wires cross
     let last: ComponentType<Record<string, never>> | undefined;
-    for (const wireBudget of [20_000, 80_000]) {
+    for (const [wireBudget, reverseTies] of [[20_000, false], [20_000, true], [80_000, false], [80_000, true]] as const) {
       for (const [columnGap, rowGap] of SPACINGS) {
-        last = this.#component({ ...opts, columnGap, rowGap, wireBudget });
+        last = this.#component({ ...opts, columnGap, rowGap, wireBudget, reverseTies });
         if (!last.instantiate().diagnostics.some((d) => d.code === "wire-failed")) return last;
       }
     }
     return last!;
+  }
+
+  /**
+   * A circuit with flip-flops: the logic (everything but the flip-flops) is placed and wired as a circuit of its own,
+   * with the flip-flops' outputs as inputs ("ffN.q") and their d as outputs ("ffN.d"), so the logic's own wires all
+   * run east. A column of `Dff` cells east of it takes d; a chain of `Fanout` cells under it brings the clock (2 game
+   * ticks of skew per flip-flop, the last one first); each q goes back to the logic's west side on a wire of its
+   * own. A q that is also a circuit output passes a `Fanout`.
+   */
+  #sequential(opts: PlacementOptions): ComponentType<Record<string, never>> {
+    this.#checkConnected();
+    const flops = this.gates.filter((g) => g.kind === "dff");
+    const pin = (g: Gate, port: string) => g.inputs.find((i) => i.port === port)!.nets[0]!;
+    const logic = new Circuit(`${this.name}-logic`);
+    const map = new Map<number, Signal>();
+    const readers = (s: Signal) =>
+      this.gates.some((g) => g.kind !== "dff" && g.inputs.some((i) => i.nets.includes(s))) || flops.some((f) => pin(f, "d") === s) || this.outputs.some((o) => o.net === s && !flops.some((f) => f.output === s));
+    const clocks = new Set(flops.map((f) => pin(f, "clk")));
+    const clock = [...clocks][0]!;
+    if (clocks.size > 1 || !this.inputs.includes(clock)) throw new Error(`${this.name}: the flip-flops must share one clock that is a circuit input (found ${[...clocks].map((x) => x.name).join(", ")}).`);
+    if (readers(clock)) throw new Error(`${this.name}: the clock ${clock.name} also feeds logic; give the logic its own input.`);
+    for (const s of this.inputs) if (readers(s)) map.set(s.id, logic.input(s.name));
+    // A q read once would enter the logic at its reader, possibly deep inside; a buffer keeps it on the west edge
+    const readCount = (s: Signal) => this.gates.filter((g) => g.kind !== "dff").reduce((n, g) => n + g.inputs.filter((i) => i.nets.includes(s)).length, 0) + flops.filter((f) => pin(f, "d") === s).length;
+    flops.forEach((f, i) => {
+      if (!readers(f.output)) return;
+      const q = logic.input(`ff${i}.q`);
+      map.set(f.output.id, readCount(f.output) === 1 ? or(q) : q);
+    });
+    for (const g of this.gates.filter((x) => x.kind !== "dff")) map.set(g.output.id, logic.gate(g.kind, g.inputs.map((i) => ({ port: i.port, nets: i.nets.map((n) => map.get(n.id)!) })), g.output.name));
+    const buffered = (s: Signal) => (logic.inputs.includes(s) ? or(s) : s);
+    flops.forEach((f, i) => logic.output(`ff${i}.d`, buffered(map.get(pin(f, "d").id)!)));
+    const flopOut = new Map(flops.map((f, i) => [f.output.id, i]));
+    for (const o of this.outputs) if (!flopOut.has(o.net.id)) logic.output(o.name, buffered(map.get(o.net.id)!));
+    for (const f of flops) {
+      const names = this.outputs.filter((o) => o.net === f.output).map((o) => o.name);
+      if (names.length > 1) throw new Error(`${this.name}: flip-flop ${f.output.name} drives the outputs ${names.join(", ")}; give it one.`);
+    }
+    const logicType = logic.component(opts);
+    const margin = opts.wireMargin ?? 10;
+    const budget = opts.wireBudget ?? 200_000;
+    const circuitInputs = this.inputs.filter((s) => map.has(s.id)).map((s) => s.name);
+    const clockName = clock.name;
+    const outputs = this.outputs;
+    return memoized(
+      component({ name: this.name, description: `Sequential circuit: ${flops.length} flip-flop(s) east of their logic. ${this.inputs.map((s) => s.name).join(", ")} → ${outputs.map((o) => o.name).join(", ")}.`, status: "draft" }, (c) => {
+        const l = c.add(logicType, undefined, "logic").at([0, 0, 0]);
+        const view = l.template.portView;
+        const east = Math.max(...[...view.values()].filter((p) => p.direction === "out").map((p) => p.cells[0]![0]));
+        for (const name of circuitInputs) c.expose(name, l.port(name));
+        for (const o of outputs) if (!flopOut.has(o.net.id)) c.expose(o.name, l.port(o.name));
+        // The clock: a chain of fan-out cells under the flip-flops, from the last flip-flop to the first (in a
+        // counter the higher bits then take their edge before the lower bits change)
+        const dffs = flops.map((_, i) => c.add(Dff, undefined, `ff${i}`).at([east + 6, 0, 8 * i]));
+        let feed: PortRef | undefined;
+        for (let i = flops.length - 1; i >= 0; i--) {
+          const fan = c.add(Fanout, undefined, `clk${i}`).at([east + 3, -3, 8 * i + 2]);
+          if (feed) c.wire(feed, fan.port("in"), { margin, maxNodes: budget });
+          else c.expose(clockName, fan.port("in"));
+          c.wire(fan.port("out"), dffs[i]!.port("clk"), { margin, maxNodes: budget });
+          feed = fan.port("outN");
+        }
+        // The long wires back to the logic's west side first, while the space is free; then d
+        const back: Array<() => void> = [];
+        flops.forEach((f, i) => {
+          const at: Vec3 = [east + 6, 0, 8 * i];
+          const ff = dffs[i]!;
+          const out = outputs.find((o) => o.net === f.output);
+          const fed = view.has(`ff${i}.q`);
+          if (out && fed) {
+            const fan = c.add(Fanout, undefined, `ff${i}-q`).at([at[0] + 6, 0, at[2]]);
+            c.wire(ff.port("out"), fan.port("in"), { margin, maxNodes: budget });
+            c.expose(out.name, fan.port("out"));
+            back.push(() => c.wire(fan.port("outN"), l.port(`ff${i}.q`), { margin, maxNodes: 5 * budget }));
+          } else if (out) c.expose(out.name, ff.port("out"));
+          else if (fed) back.push(() => c.wire(ff.port("out"), l.port(`ff${i}.q`), { margin, maxNodes: 5 * budget }));
+        });
+        for (const wire of back) wire();
+        flops.forEach((_, i) => c.wire(l.port(`ff${i}.d`), dffs[i]!.port("d"), { margin, maxNodes: budget }));
+      }),
+    );
   }
 
   #component(opts: PlacementOptions): ComponentType<Record<string, never>> {
@@ -305,7 +443,7 @@ export function placeCells(net: Circuit, opts: PlacementOptions = {}): PlacedCel
       const rows = g.inputs.flatMap((i) => i.nets.map(rowOf));
       return rows.reduce((s, r) => s + r, 0) / rows.length;
     };
-    column.sort((p, q) => wanted(p) - wanted(q) || p.id - q.id);
+    column.sort((p, q) => wanted(p) - wanted(q) || (opts.reverseTies ? q.id - p.id : p.id - q.id));
     let width = 0;
     let nextZ = -Infinity;
     for (const g of column) {
@@ -356,6 +494,11 @@ export function or(...xs: Signal[]): Signal {
 export function and(...xs: Signal[]): Signal {
   if (xs.length < 2) throw new Error("and() needs two inputs or more.");
   return xs.slice(2).reduce((acc, x) => and(acc, x), circuitOf(xs).gate("and", [{ port: "a", nets: [xs[0]!] }, { port: "b", nets: [xs[1]!] }]));
+}
+
+/** Rising-edge D flip-flop (two repeater-lock latches) */
+export function dff(d: Signal, clk: Signal): Signal {
+  return circuitOf([d, clk]).gate("dff", [{ port: "d", nets: [d] }, { port: "clk", nets: [clk] }]);
 }
 
 /** Comparator XOR */

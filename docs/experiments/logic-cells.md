@@ -123,3 +123,28 @@ The ROM passed on mc-tick at its first run. The decisions on paper:
 3. **A comparator reads a container behind the block it reads.** The first drafts of the strength decoder put constant barrels north and south of the chain. A comparator reading the chain's block J from the south would have read the barrel north of J whenever J carried less than 15. All decoder stages now lie on the north side, and the cells south of the chain stay empty.
 4. **Probes east.** The testbench puts a probe east of every output. With the decoder stages alternating north and south, half the bits left on the west side, where the bench could not wire them. With all stages on one side and the decoder turned so that its north is the ROM's east, every bit leaves on the east.
 5. **The first decoder stage met the last kill port.** Its constant barrel landed on the last odd word's kill port. A second copy comparator at the end of the chain moves the decoder 2 blocks south (2 game ticks).
+
+## Verilog through Yosys
+
+**Question.** Do Yosys netlists mapped onto our cells compute what the Verilog says, combinational and with flip-flops, and do their delays measure as declared?
+
+**Setup.** `importYosys` (`packages/logic/src/yosys.ts`) on the fixtures in `examples/yosys`: `mux2` (one `$_MUX_`, one `$_NOR_`) and `counter4` (`$_NOT_`, `$_XOR_` ×2, `$_AND_`, `$_NAND_`, `$_XNOR_`, four `$_DFF_P_`). Yosys was not installed, so the JSON files are hand-written in the `write_json` format (their `creator` field says so). Benches in `examples/src/yosys-netlists.ts`: `yosys-mux2` (all pairs) and `yosys-counter4` (clk on and off 18 times, 40 game ticks of margin so the next state settles between edges). The `Dff` cell has its own bench (`dff`, 14 steps).
+
+**Result (mc-tick).**
+
+| Bench | Result |
+|---|---|
+| dff | pass: clk → out 8 = declared; takes 1 and 0 on rising edges, ignores d without an edge |
+| yosys-mux2 | pass: 56 changes, y 10 (s 10–12), z 8 = declared |
+| yosys-counter4 | pass: 0 … 15, 0, 1; clk → q0 18, q1 16, q2 14, q3 12 = declared (the clock reaches the last flip-flop first, 2 game ticks per fan-out) |
+
+Fabric: not run yet (`dff`, `yosys-mux2`, `yosys-counter4`).
+
+### Wrong turns
+
+1. **The counter's q stayed 0 on every edge.** A 1-bit toggle flip-flop showed the same. Tracing the cells tick by tick showed the clock fan-out on, the flip-flop's clock repeater off. The router had climbed 3 blocks to the flip-flop's clock block and ended with a stair beside it. It treated dust that arrives by a stair as a cross. Dust with one connection is a line along it, so that dust pointed past the block. The router now accepts a stair as the last step only when it heads into the target (test in `wiring.test.ts`); the adders' benches route and pass as before.
+2. **Routing the counter as one circuit took 7 minutes and failed.** With the flip-flops in the first column, every next-state wire ran back west through the logic. Now the logic is a circuit of its own (q in on the west, d out on the east), and the flip-flops stand east of it.
+3. **Buffered clocks inside the logic did not route.** Four clock outputs more on the logic's east side left no room. The clock now runs through a chain of fan-out cells under the flip-flop column.
+4. **The same logic routed in one gate order and not in another.** Two cells that want the same row in a column were placed in creation order, and the importer creates gates in another order than code does. When no spacing routes, the placement now tries again with such ties broken the other way.
+5. **A q read once entered the logic deep inside.** A circuit input with one reader is that reader's input block, and q3's reader sat in the fourth column. Such a q now gets a buffer, which sits in the first column.
+6. **Fan-out cells of one net got the same id** (`clk'`), which the component builder refuses. The second and later ones are numbered.

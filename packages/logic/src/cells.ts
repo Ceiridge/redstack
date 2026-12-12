@@ -162,6 +162,35 @@ export const Latch = component(
 );
 
 /**
+ * D flip-flop on the rising edge: two `Latch`es in a row. The master follows d while clk is off; the slave follows the
+ * master while clk is on. clk reaches the master's lock through a repeater (2 game ticks) and the slave's lock through
+ * a torch on that lock's block, so on a rising edge the master locks before the slave opens, and on a falling edge
+ * the slave locks while the master opens (the slave's data repeater is locked before its delayed tick runs).
+ * Saved with clk off: the slave locked and off (q = 0). Delay clk rising → out: repeater, torch, the slave's lock
+ * releasing, its data repeater. d → out is not a combinational path; d must be stable from 2 game ticks
+ * before clk rises until 4 after (the master locks 4 game ticks after clk rises).
+ */
+export const Dff = component(
+  { name: "Dff", description: "Rising-edge D flip-flop from two repeater-lock latches. In: d, clk. Out: out.", status: "draft" },
+  (c) => {
+    c.block(M.support).at([0, 0, 0]);
+    on(c, B.repeater(1).signalTowards("east"), [1, 0, 0]); // master
+    on(c, B.repeater(1).signalTowards("east").with({ locked: true }), [2, 0, 0]); // slave, saved locked
+    on(c, B.repeater(1).signalTowards("north"), [1, 0, 1]); // master lock
+    on(c, B.repeater(1).signalTowards("north").with({ powered: true }), [2, 0, 1]); // slave lock, on while clk is off
+    c.block(M.support).at([1, 0, 2]); // the master lock's block: clk
+    c.block(wallTorch("east", true)).at([2, 0, 2]); // NOT clk into the slave lock
+    c.block(M.support).at([-1, 0, 2]);
+    on(c, B.repeater(1).signalTowards("east"), [0, 0, 2]);
+    c.input("d", [0, 0, 0], { kind: "signal", description: "data, taken on the rising edge of clk" });
+    c.input("clk", [-1, 0, 2], { kind: "signal", description: "clock" });
+    c.output("out", [3, 0, 0], { kind: "signal", description: "q" });
+    const r = repeaterTicks(1);
+    c.delay("clk", "out", r + TORCH_TICKS + r + r, "game-mechanic", "on the rising edge: repeater, torch, slave lock off, slave data repeater (the falling edge does not change out)");
+  },
+);
+
+/**
  * Input pin: a lever on a block. The block is strongly powered, so dust beside it carries the level; outputs on
  * three sides for fan-out. Saved off. No delay.
  */

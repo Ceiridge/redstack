@@ -15,6 +15,7 @@ The signal runs east in every cell. An input is a block that a wire powers. When
 | `Xor` | comparator form: a − b and b − a (subtract mode) into one block; every comparator input comes through repeaters at strength 15 | 6 | 6, 6 |
 | `Latch` | repeater lock: the data repeater follows `d` while `hold` is off | d → out 2; hold released → out 4 | 2 / 4, same |
 | `RegisterBit` | a `Latch` on the 2-block pitch, low or high (see [Register](#register-on-a-2-block-pitch)) | d → q 8; hold released → q 10 (low), 8 (high) | d → q 8; we → q 12 = 2 + 10 and 14 = 6 + 8 (mc-tick; Fabric not yet) |
+| `Dff` | two `Latch`es in a row: the master follows d while clk is off, the slave follows the master while clk is on; clk reaches the slave's lock through a torch on the master's lock block | clk rising → out 8 (repeater, torch, lock off, data repeater) | 8 (mc-tick) |
 | `InputPin` | lever on a block (on = 1) | 0 | |
 | `Probe` | iron trapdoor: open while powered | 0 | |
 
@@ -45,7 +46,7 @@ export const FullAdder = c.component();        // placed and wired, ports a, b, 
 export default withPins("fa", FullAdder, ["a", "b", "cin"], ["sum", "cout"]).assembly;  // levers and trapdoors
 ```
 
-The gate functions are `not`, `nor(...)` (a wired OR into a torch), `or(...)` (a wired OR into a repeater), `and(...)`, `xor`, `halfAdder`, `fullAdder`, `decoder(address)` and `rom(address, words, width)`. Each call becomes one cell. Nothing is simplified.
+The gate functions are `not`, `nor(...)` (a wired OR into a torch), `or(...)` (a wired OR into a repeater), `and(...)`, `xor`, `dff(d, clk)` (a rising-edge flip-flop), `halfAdder`, `fullAdder`, `decoder(address)` and `rom(address, words, width)`. Each call becomes one cell. Nothing is simplified. For feedback (a counter's next state depends on its own q), `c.flipFlop(name)` gives q first and `connect(d, clk)` later.
 
 `component()` does the following:
 
@@ -140,6 +141,36 @@ Delays: the address bit through the U and a decoder line and chain (at most 2 ga
 
 [`examples/src/barrel-rom.ts`](../examples/src/barrel-rom.ts) is the template: 16 words, every strength 0–15 once.
 
+## Verilog through Yosys
+
+`importYosys(json)` ([`yosys.ts`](../packages/logic/src/yosys.ts)) turns a module of a Yosys `write_json` netlist into a `Circuit`, which places and wires itself like any other. The design must be mapped to Yosys's single-bit cells:
+
+```bash
+yosys -p "read_verilog counter4.v; synth -top counter4; abc -g AND,NAND,OR,NOR,XOR,XNOR,MUX; opt_clean; write_json counter4.json"
+```
+
+| Yosys cell | Cells |
+|---|---|
+| `$_NOT_`, `$_AND_`, `$_OR_`, `$_XOR_` | `not`, `and`, `or`, `xor` |
+| `$_NOR_` | `nor`: one torch on a wired OR |
+| `$_NAND_`, `$_XNOR_` | `not(and)`, `not(xor)` |
+| `$_MUX_` (Y = S ? B : A) | `or(and(A, not S), and(B, S))` |
+| `$_BUF_` | `or` (a buffer) |
+| `$_DFF_P_` | `dff`: the `Dff` cell |
+
+Port bits become inputs and outputs, named after the port with the bit index for wider ports (`q[2]` → `q2`). Other cell types, constant bits, loops without a flip-flop, undriven nets and inout ports fail with a message that says what to do. `evaluateCircuit` computes a circuit's outputs and next flip-flop states in TypeScript, for tests.
+
+**Circuits with flip-flops.** `component()` places the logic (everything but the flip-flops) as a circuit of its own, with each q as an input on its west side and each d as an output on its east side, so the logic's wires all run east. A column of `Dff` cells east of the logic takes d. A chain of `Fanout` cells under the column brings the clock to the last flip-flop first (2 game ticks of skew per flip-flop). Each q goes back to the logic's west side on a wire of its own, laid before the others. The flip-flops must share one clock, a circuit input that feeds nothing else.
+
+The fixtures are in [`examples/yosys`](../examples/yosys): the Verilog source and the JSON of a 2:1 multiplexer with a NOR (`mux2`) and of a 4-bit counter (`counter4`). Yosys was not installed where they were made, so the JSON files are written by hand in the `write_json` format, as their `creator` field says. Run the command above to make them with Yosys. [`examples/src/yosys-netlists.ts`](../examples/src/yosys-netlists.ts) imports both and has their benches.
+
+| Netlist | Cells | Box, blocks | Bench (mc-tick) |
+|---|---|---|---|
+| mux2 | 1 `$_MUX_`, 1 `$_NOR_` → 5 cells and fan-outs | 34 × 6 × 19, 331 blocks | 56 changes (all pairs): y 10 (s 10–12), z 8 game ticks = declared |
+| counter4 | 6 gates, 4 `$_DFF_P_` | 107 × 9 × 34, 2,564 blocks | 36 clock changes: counts 0 … 15, wraps to 0, 1; clk → q0 18, q1 16, q2 14, q3 12 game ticks = declared |
+
+Placing and wiring the counter takes about a minute: the generic placement tries spacings and tie orders until every wire routes. The design is far larger than a hand-built counter.
+
 ## Bus ports
 
 `c.bus(name, refs)` makes one port of kind `bus` from children's signal ports, bit 0 first. Its cells are the bits' cells. `c.connect(x.port("out"), y.port("in"))` between two such buses connects them bit by bit: every bit keeps its own geometry check (`port-misaligned`) and its own timing path. A width mismatch is a `bus-width` error. A bus wired to a single signal port is a `port-kind` error. The timing findings name the bits `name[k]`.
@@ -191,7 +222,7 @@ Run the benches with `redstack test <module> [name…] --backend mc-tick` (or `-
 
 ## Not done on purpose
 
-- **No logic synthesis.** Other projects compile Verilog through Yosys to slow NOR cells and get designs about 100 times larger than hand-built ones. Here every gate the code writes becomes one cell. Importing Yosys JSON netlists onto these cells comes later (PLAN Phase 7).
+- **No logic synthesis of our own.** Yosys does it (`importYosys`): every cell of its netlist becomes one or a few of our cells, placed and wired by the generic placement. That is far from hand-built size: the imported 4-bit counter is about 100 blocks long.
 - **No optimisation of placement or routing beyond what routes.** The generic placement spreads out (a 2 → 4 decoder covers 30 × 30 blocks).
 
 ## Limits

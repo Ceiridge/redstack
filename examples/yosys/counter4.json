@@ -1,0 +1,71 @@
+{
+  "creator": "Hand-written in the format of Yosys write_json (Yosys was not installed). It is what `yosys -p \"read_verilog counter4.v; synth -top counter4; abc -g AND,NAND,OR,NOR,XOR,XNOR,MUX; opt_clean; write_json counter4.json\"` produces in structure; the gate choice (NAND/XNOR for bit 3) is ours.",
+  "modules": {
+    "counter4": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "counter4.v:2.1-4.10"
+      },
+      "ports": {
+        "clk": { "direction": "input", "bits": [ 2 ] },
+        "q": { "direction": "output", "bits": [ 3, 4, 5, 6 ] }
+      },
+      "cells": {
+        "$abc$101$auto$blifparse.cc:396:parse_blif$102": {
+          "hide_name": 1, "type": "$_NOT_", "parameters": {}, "attributes": {},
+          "port_directions": { "A": "input", "Y": "output" },
+          "connections": { "A": [ 3 ], "Y": [ 7 ] }
+        },
+        "$abc$101$auto$blifparse.cc:396:parse_blif$103": {
+          "hide_name": 1, "type": "$_XOR_", "parameters": {}, "attributes": {},
+          "port_directions": { "A": "input", "B": "input", "Y": "output" },
+          "connections": { "A": [ 4 ], "B": [ 3 ], "Y": [ 8 ] }
+        },
+        "$abc$101$auto$blifparse.cc:396:parse_blif$104": {
+          "hide_name": 1, "type": "$_AND_", "parameters": {}, "attributes": {},
+          "port_directions": { "A": "input", "B": "input", "Y": "output" },
+          "connections": { "A": [ 4 ], "B": [ 3 ], "Y": [ 9 ] }
+        },
+        "$abc$101$auto$blifparse.cc:396:parse_blif$105": {
+          "hide_name": 1, "type": "$_XOR_", "parameters": {}, "attributes": {},
+          "port_directions": { "A": "input", "B": "input", "Y": "output" },
+          "connections": { "A": [ 5 ], "B": [ 9 ], "Y": [ 10 ] }
+        },
+        "$abc$101$auto$blifparse.cc:396:parse_blif$106": {
+          "hide_name": 1, "type": "$_NAND_", "parameters": {}, "attributes": {},
+          "port_directions": { "A": "input", "B": "input", "Y": "output" },
+          "connections": { "A": [ 5 ], "B": [ 9 ], "Y": [ 11 ] }
+        },
+        "$abc$101$auto$blifparse.cc:396:parse_blif$107": {
+          "hide_name": 1, "type": "$_XNOR_", "parameters": {}, "attributes": {},
+          "port_directions": { "A": "input", "B": "input", "Y": "output" },
+          "connections": { "A": [ 6 ], "B": [ 11 ], "Y": [ 12 ] }
+        },
+        "$auto$ff.cc:266:slice$110": {
+          "hide_name": 1, "type": "$_DFF_P_", "parameters": {}, "attributes": { "src": "counter4.v:3.3-3.36" },
+          "port_directions": { "C": "input", "D": "input", "Q": "output" },
+          "connections": { "C": [ 2 ], "D": [ 7 ], "Q": [ 3 ] }
+        },
+        "$auto$ff.cc:266:slice$111": {
+          "hide_name": 1, "type": "$_DFF_P_", "parameters": {}, "attributes": { "src": "counter4.v:3.3-3.36" },
+          "port_directions": { "C": "input", "D": "input", "Q": "output" },
+          "connections": { "C": [ 2 ], "D": [ 8 ], "Q": [ 4 ] }
+        },
+        "$auto$ff.cc:266:slice$112": {
+          "hide_name": 1, "type": "$_DFF_P_", "parameters": {}, "attributes": { "src": "counter4.v:3.3-3.36" },
+          "port_directions": { "C": "input", "D": "input", "Q": "output" },
+          "connections": { "C": [ 2 ], "D": [ 10 ], "Q": [ 5 ] }
+        },
+        "$auto$ff.cc:266:slice$113": {
+          "hide_name": 1, "type": "$_DFF_P_", "parameters": {}, "attributes": { "src": "counter4.v:3.3-3.36" },
+          "port_directions": { "C": "input", "D": "input", "Q": "output" },
+          "connections": { "C": [ 2 ], "D": [ 12 ], "Q": [ 6 ] }
+        }
+      },
+      "netnames": {
+        "clk": { "hide_name": 0, "bits": [ 2 ], "attributes": { "src": "counter4.v:2.24-2.27" } },
+        "q": { "hide_name": 0, "bits": [ 3, 4, 5, 6 ], "attributes": { "src": "counter4.v:2.47-2.48" } }
+      }
+    }
+  }
+}

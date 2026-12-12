@@ -196,7 +196,7 @@ Work, in this order:
 - [x] Limits with reasons (`c.limit`) and byproducts in the flow model; AfkClicker derives its cycle from game data (matches 16, 20.0, 21.2 game ticks at clicks every 4, 5, 7)
 - [x] Timing model as the counterpart of the flow model: `c.delay` per component, wire delays, `analyzeTiming` (settle time, slowest path, reconvergent paths) in `redstack check`
 - [ ] Timing through feedback loops (registers, clocks) and traced from blocks where no delay is declared
-- [ ] Verilog import via Yosys instead of own logic synthesis
+- [x] Verilog import via Yosys instead of own logic synthesis: `importYosys` maps `$_AND_ $_OR_ $_XOR_ $_NOT_ $_NAND_ $_NOR_ $_XNOR_ $_MUX_ $_BUF_ $_DFF_P_` onto the gate API; flip-flops (`Dff`, two latches) east of their logic; mux2 and a 4-bit counter benched on mc-tick (fixtures hand-written in the write_json format, Yosys not installed); Fabric benches pending
 - [ ] Simulation via Nucleation/redpiler
 
 ### Phase 8 – Schematics worth publishing
