@@ -12,3 +12,6 @@ worlds/
 # Fabric mod builds
 mods/*/build/
 mods/*/.gradle/
+
+# Agent worktrees (temporary git worktrees of parallel work)
+.claude/worktrees/
