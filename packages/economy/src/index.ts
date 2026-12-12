@@ -273,6 +273,7 @@ export interface Optimizer {
   readonly id: string;
   optimize(ctx: EvaluationContext, options: { maxCountPerProcess: number }): Plan;
 }
+export * from "./chains.js";
 export * from "./milp.js";
 export * from "./optimize.js";
 export * from "./valuation.js";

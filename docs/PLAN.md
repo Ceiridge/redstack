@@ -66,6 +66,9 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Market interface, static price source (any SMP), Donut module
 - [x] Optimizer: mixed-integer linear program (counts per farm and site, buy/sell per item, AFK sites ≤ accounts, mob cap, load budget, market limits, build cost over a horizon); own two-phase simplex + branch and bound, no dependency; matches brute force on random instances; `redstack optimize`
 - [x] Bridge: assembly + flow model → `Process` (`@redstack/planning`): outputs into storage, converter inputs from supply chests (`external`), build cost from the bill of materials, break-even price ratio; `redstack economy`
+- [x] Item values through every recipe and mechanic (`redstack market values|crafts|item`); loops create no value, so `--top` values settle (honey bottle ↔ honey block had grown to 10²⁴)
+- [x] Trade chains over several steps: buy, craft, craft, sell, with the cost at each step and the measured flow per hour (`redstack market chains`)
+- [ ] Hand crafting time per conversion run, to rank chains per hour of a player's work
 - [ ] Donut: converter for the published donutflipper price history (check licence)
 - [ ] Simulation distance: processes at one site must be loaded together
 

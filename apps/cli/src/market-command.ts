@@ -1,10 +1,11 @@
 /**
- * `redstack market <sheet|values|crafts|item>`: what items are worth on a
+ * `redstack market <sheet|values|crafts|chains|item>`: what items are worth on a
  * server, through every recipe and game mechanic.
  *
  *   redstack market sheet  [-o out/donut-market.csv]     price sheet to fill in (keeps what is already there)
  *   redstack market values --market out/donut-market.csv  farm products: sell directly or process first?
  *   redstack market crafts --market …                     buy, convert once, sell: profit per hour where the flow is measured, then margin
+ *   redstack market chains --market …                     buy, convert in several steps, sell: margin per item, profit per hour
  *   redstack market item <id> --market …                  one item: cost, value, chain, best uses
  *   redstack market import <capture.jsonl…> [--market …]  prices from the market-capture client mod into the sheet
  *
@@ -17,6 +18,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  type Chain,
   type Conversion,
   type ConversionMargin,
   type ItemMarket,
@@ -25,6 +27,7 @@ import {
   type Valuation,
   conversionMargins,
   sellTier,
+  tradeChains,
   valueChain,
   valueItems,
 } from "@redstack/economy";
@@ -199,6 +202,56 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
     return;
   }
 
+  if (sub === "chains") {
+    const chains = tradeChains(v, new Map(used.map((c) => [c.id, c])), market, mode);
+    const perHour = (c: Chain) => (c.perHour === undefined ? undefined : c.margin * c.perHour);
+    if (o.json) {
+      console.log(JSON.stringify(chains.slice(0, o.limit).map((c) => ({ ...c, steps: c.steps.map((s) => ({ ...s, conversion: s.conversion.id })), profitPerHour: perHour(c) })), null, 2));
+      return;
+    }
+    console.log(header);
+    console.log("Buy the inputs with an own order at the top order price (plus the maker's 2 % tax, at least what sellers get elsewhere), make every intermediate that is cheaper to make than to buy, sell the end product.");
+    console.log("runs: conversion runs per item sold, over all steps (the work; hand crafting time is not modelled). items/h: what the measured order flows carry (scarcest bought input or limited sale), shared with every other trader; – = not measured.\n");
+    const row = (c: Chain) => [
+      short(c.product),
+      String(c.steps.length),
+      c.runs.toFixed(2),
+      money(c.cost),
+      `${money(c.price)} ${c.channel}`,
+      money(c.margin),
+      c.cost > 0 ? `${((c.margin / c.cost) * 100).toFixed(0)} %` : "∞",
+      c.perHour === undefined ? "–" : Number.isFinite(c.perHour) ? money(c.perHour) : "∞",
+      perHour(c) === undefined ? "–" : Number.isFinite(perHour(c)!) ? money(perHour(c)) : "∞",
+      c.automatic ? "automatic" : "needs a player",
+    ];
+    const head = ["product", "steps", "runs", "cost", "sells for", "margin", "return", "items/h", "profit/h", "stations"];
+    const best = chains.slice(0, o.limit);
+    if (!best.length) {
+      console.log("No chain of two or more steps pays with the prices in the sheet.");
+      return;
+    }
+    console.log("By margin per item:");
+    console.log(table([head, ...best.map(row)]));
+    const measured = chains.filter((c) => perHour(c) !== undefined).sort((a, b) => perHour(b)! - perHour(a)!).slice(0, o.limit);
+    if (measured.length) {
+      console.log("\nBy profit per hour (measured flows only):");
+      console.log(table([head, ...measured.map(row)]));
+    }
+    const shown = [...new Set([...best.slice(0, 5), ...measured.slice(0, 5)])];
+    console.log("\nSteps, with the cost per item made so far:");
+    for (const c of shown) {
+      console.log(`  ${short(c.product)}: sells for ${money(c.price)} (${c.channel}), costs ${money(c.cost)}, margin ${money(c.margin)}`);
+      for (const s of c.steps) {
+        const ins = s.inputs.map((i) => `${i.count} ${short(i.item)}${i.price === undefined ? "" : ` (buy ${money(i.price)})`}`).join(" + ");
+        const back = s.byproducts.length ? `, gives back ${s.byproducts.map((b) => `${b.count} ${short(b.item)}`).join(" + ")}` : "";
+        const fuel = s.fuel ? ` + fuel ${money(s.fuel)}` : "";
+        const made = s.conversion.outputs[s.makes]!;
+        console.log(`    ${s.conversion.kind} ${short(s.conversion.id)}: ${ins}${fuel} → ${made} ${short(s.makes)}${back}; ${money(s.unitCost)} each, ${s.runs < 0.995 ? s.runs.toFixed(2) : money(s.runs)} runs per item${s.conversion.automatic ? "" : " [needs a player]"}`);
+      }
+    }
+    return;
+  }
+
   if (sub === "item") {
     const raw = rest[0];
     if (!raw) throw new Error('usage: redstack market item <item id> [--market sheet.csv]');
@@ -240,5 +293,5 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
     return;
   }
 
-  throw new Error(`Unknown market command "${sub}". Use sheet, import, values, crafts or item.`);
+  throw new Error(`Unknown market command "${sub}". Use sheet, import, values, crafts, chains or item.`);
 }

@@ -15,7 +15,7 @@
  *   redstack probe   <scenarios.js> <name...> [--at t1,t2]   a mechanism experiment in seconds: blocks and items after n ticks
  *   redstack shrink  <scenarios.js> <name> [--ticks n] [--tolerance x] [--all]   removes blocks the test does not need
  *   redstack compare <a.js[#export]> <b.js[#export]> … [--market sheet.csv]   candidates side by side: profit, build cost, blocks, box
- *   redstack market <sheet|values|crafts|item> [--market sheet.csv] [--top] [--automatic] [--all]   item values through every recipe (see market-command.ts)
+ *   redstack market <sheet|values|crafts|chains|item> [--market sheet.csv] [--top] [--automatic] [--all]   item values through every recipe (see market-command.ts)
  *   redstack optimize <plan.json>              which farms how often at which AFK spot (see optimize-command.ts)
  *
  * Options: --format litematic|schem, --data-version <n>, --json, --rotation <0-3>, --title <text>, --no-3d,

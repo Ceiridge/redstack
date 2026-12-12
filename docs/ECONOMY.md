@@ -66,6 +66,7 @@ The server runs 26.3. A 26.1.2 client gets stand-in items for newer blocks, name
 redstack market sheet                 # out/donut-market.csv: farm products first, then what they make in one step; keeps values
 redstack market values [--top]        # farm products: sell directly or process first, and how
 redstack market crafts [--top]        # buy every input, convert once, sell: best margins
+redstack market chains [--top]        # buy, convert in two or more steps, sell: margin per item, profit per hour
 redstack market item <id>             # one item: cost, value, chain to the sale, best uses
 redstack market import <capture.jsonl…>  # prices from the capture mod into the sheet
 redstack economy <module.js>          # a farm's profit per hour with the sheet: outputs at their best value, inputs at the cheapest way to get them
@@ -93,10 +94,24 @@ The other inputs of that conversion count at what they give up: their price, or 
 
 Unit tests: `packages/economy/src/valuation.test.ts`, `packages/recipes/src/recipes.test.ts`, `packages/market-donut/src/market-donut.test.ts`.
 
+## Trade chains
+
+`redstack market chains` lists products that sell for more than they cost to make in two or more steps: buy A, craft B, craft C, sell C. The chain is the product's cost route from the valuation above, so nothing is priced twice:
+
+- Every input is bought or made, whichever is cheaper, down to bought items. Buying is an own order at the top order price plus the maker's 2 % tax, raised to what sellers get elsewhere (seller floor). `market crafts` uses the raw order price without that floor.
+- Smelting steps pay the cheapest fuel. Remainders count as in the cost above.
+- For each step the output lists the inputs (bought at which price, or made in an earlier step), the fuel, what comes back, the cost per item made so far, and the runs per item sold.
+- **runs:** conversion runs per item sold, over all steps. It is the work, not its time.
+- **items/h:** what the measured flows carry: the scarcest bought input's supply (divided by the amount per item) or the product's limited demand. Every other trader shares that flow, so it is an upper bound. Without a measured flow it shows "–".
+- Two lists: by margin per item, and by profit per hour where the flows are measured.
+- Per product, only the cheapest way to make it is listed. Another chain to the same product has the same sale price and a smaller margin.
+
+With bulk prices (the shop only) no chain pays on the 2026-12-11 sheet: every bought item costs at least its worth. With `--top`, the best margins are thin, high orders (splash potions of the Turtle Master at 95,000 with 4,250 open, granite at 28,000). Their flow is not measured.
+
 ## Limits
 
 - **Expected values:** Compost and bartering use expected values from game rules, not measurements.
 - **Throughput:** Values are per item. How many items per hour a station makes (a crafter, a furnace, a piglin) is a farm's design question. `ticks` on smelting conversions gives the furnace time.
 - **No volume limit in bulk mode:** If an order only takes 10,000 a day, the bulk value ignores it. The `--top` value counts it at any amount.
 - **Only vanilla mechanics:** The conversions come from the game data and the mechanics catalogue. DonutSMP's plugin mechanics are not in the model. The largest of them are stacked spawners ("Smart Spawners"): they make mob drops without mobs while a player is near, the stack's rate grows with its size, and players buy spawners on the AH. Fan sites report the top earners' income from tens of thousands of skeleton spawners, for example 11.9 B in 24 h from 50,000. These are not verified. To value them, capture the AH's spawner listings and measure the drops of one owned spawner per hour.
-- **One step only:** `market crafts` buys, converts once and sells. Chains such as cane → paper → name tag are not ranked.
+- **Hand crafting time:** `market chains` counts the conversion runs per item sold, not the time a player needs for them. There is no model of hand crafting speed yet, so chains are not ranked per hour of a player's work.
