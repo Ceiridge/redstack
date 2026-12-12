@@ -22,7 +22,6 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `BubbleLift` | game-tested | Soul sand bubble column with a side exit over a hopper: 573 of 600 shulker boxes/h up 24 blocks. A hopper on top of the column catches nothing. |
 | `MeteredInput` | draft | Chests, hoppers and clocked droppers that put items into a stream one at a time: an operator empties whole inventories into the chests. 6,000 items/h per dropper (torch clock, period 12, started with its lever); `hold` input stops the droppers. An inventory dropped straight onto a `TapLane` passed its taps into the overflow. |
 | `seamInlet` | game-tested | Side pocket that puts loose items on the seam of a pane lane (waterlogged chest and top trapdoor). Used by every lane in the kelp factory. Unaligned items sink into full hoppers and block a lane. |
-| `plantPackingBed` | game-tested | Fertilizer and downward collection at selected positions on one harvest bus. [Single-outlet comparison](experiments/kelp-packing.md) and [three-lane tower](experiments/kelp-tower.md) |
 | `KelpStockColumn` (example) | game-tested | A shared double chest delivered 128 of 256 items to each deck without any initial stock in the buffers. |
 | `PlayerPickup` | game-tested | the AFK player as an item sink, counted in tests |
 | `free()` + layout search | game-tested | two kelp cores and four chests placed by the search: 34,500 kelp/h measured, model 33,500 |

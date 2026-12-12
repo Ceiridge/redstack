@@ -1,5 +1,7 @@
 # From kelp plant to packed dried kelp blocks
 
+> Removed from the examples: without bone meal the bed made 2–6 blocks/h, with one fertilized stem 320/h; the kelp factory version 2 makes 11,480 per module ([kelp-factory.md](kelp-factory.md)). The code and its scenarios are in commit ab857d4 (`git checkout ab857d4` to rerun the commands below). `BatchHopper` stays in the stdlib with its own scenario.
+
 Seven stems feed a hopper bed, five charcoal smokers, a nine-slot crafter and a single `ShulkerLoader`.
 The natural variants use no bone meal. The assisted variant fertilizes **one** of the seven stems.
 The harvest never passes through a player inventory.

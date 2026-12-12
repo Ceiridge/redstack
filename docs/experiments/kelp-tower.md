@@ -1,5 +1,7 @@
 # Scale kelp production on one AFK site
 
+> Removed from the examples: eight decks made 6,868 dried kelp blocks/h together, one module of the kelp factory version 2 makes 11,480 ([kelp-factory.md](kelp-factory.md)). The code and its scenarios are in commit ab857d4 (`git checkout ab857d4` to rerun the commands below).
+
 ## Reference: ulmic's 3,504-smoker processor
 
 [3504 Smoker Dried Kelp Farm (Ultra Compact)](https://www.shulkr.com/schematics/bJre8HL0Nmdg/3504-smoker-dried-kelp-farm-ultra-compact) credits **ulmic** in the schematic.
@@ -25,7 +27,7 @@ To run the check, place `3504-smoker-dried-kelp-farm-ultra-compact.litematic` in
 
 ## What the tower shares
 
-The [tower](../../examples/src/kelp-tower.ts) grows the kelp it processes.
+The tower grows the kelp it processes.
 One, four and eight decks occupy **the same 23 × 13 footprint**, including supplies and output.
 Their heights are 16, 40 and 72 blocks. Each deck adds twelve smokers and one crafter.
 All decks use the same harvest clock, lever, product collector, box loader and output chest.
