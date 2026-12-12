@@ -84,6 +84,7 @@ export const AfkClicker = component(
     c.converts("offhand", "product", { input: placed, output: product, maxPerHour: perHour }, "measured", `one per ${ticksPerUse} game ticks with right-click held`);
     c.consumes(tool, perHour / toolUses, "game-mechanic", `one wears out per ${toolUses} uses`, { port: "mainhand" });
     for (const port of ["dropsWest", "dropsDown"]) c.produces(port, drop, (dropsPerUse * perHour) / 2, "game-mechanic", `${dropsPerUse} per use, split between two hoppers`);
+    c.viewpoint([0, 0, 0], "player");
     c.note("Stand here, look at the middle of P's front face and hold right-click. Do not sneak: a sneaking player does not use the main hand on the block.", [0, 0, 0]);
   },
 );

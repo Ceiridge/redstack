@@ -40,7 +40,7 @@
  * - Each path fills a tower of two double chests (bottom first): 108 stacks, 46 minutes of seeds.
  */
 
-import { type Assembly, assembly } from "@redstack/core";
+import { type Assembly, type ResolveOptions, assembly } from "@redstack/core";
 import { itemFacts } from "@redstack/mechanics";
 import { AfkClicker, ChestTower, PulseFeeder, SculkPair, SettleChute } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
@@ -76,8 +76,8 @@ export const carvingStation = assembly("pumpkin-carving-station", (f) => {
  * A Carpet fake player holds right-click (every 4 game ticks) with shears in the main hand and pumpkins in the
  * offhand; every other slot holds a full stack. Measures carved pumpkins and seeds in the chest towers.
  */
-export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, palette?: string): Scenario {
-  const r = station.resolve(palette ? { palette } : {});
+export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, look: ResolveOptions = {}): Scenario {
+  const r = station.resolve(look);
   const origin = (type: string) => [...r.instances.values()].find((i) => i.template.typeName === type)!.origin;
   const feeder = origin("PulseFeeder");
   const chute = origin("SettleChute");

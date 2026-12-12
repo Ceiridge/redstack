@@ -99,6 +99,12 @@ for (const core of [a, b]) for (const side of ["West", "East"])
 
 The info finding `palette` says how many blocks changed and why others kept their id. Every example farm is checked in every palette (`examples/src/palettes.test.ts`): the same errors and warnings, and only swaps within one class.
 
+**Decoration: a few blocks where people look.** `--palette deepslate --decor` (or `resolve({ palette, decor: true })`) adds a framed floor around the AFK player in the palette's floor and frame blocks, and a lantern near each place people look. The light also stops mobs spawning there. Components mark those places with `c.viewpoint(cell, "player" | "operator")`: `AfkClicker` and `PlayerPickup` the player's cell, the chests the operator opens.
+
+- **Small:** at most 10 % more blocks (at least 4), and only inside the box that is dug out anyway. The farm does not get bigger.
+- **Safe:** only empty cells that are not kept clear, not a port, not powered, not next to a redstone component, sculk sensor or copper bulb, and not right above a container or hopper. Lanterns and the palette's floors do not occlude vibrations.
+- **Tested:** every example farm keeps its errors and warnings with decoration (`examples/src/palettes.test.ts`). Confirm a decorated farm with its game test, as `pumpkin-carving-station-deepslate` does: 4,478 carved pumpkins/h, the same as without.
+
 **Environments.** Rates depend on the game version and server settings (random tick speed, Spigot/Paper hopper and growth settings, simulation distance). Presets: `vanilla`, `paperDefaults`, `donutGuess` – guesses are labelled as such. Test backends refuse environments they cannot reproduce instead of measuring the wrong thing.
 
 **Every number has an origin** (`game-mechanic`, `measured`, `estimate`) and every component a maturity (`draft` → `unverified` → `game-tested` → `server-verified`).

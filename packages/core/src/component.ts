@@ -198,6 +198,8 @@ export interface ComponentTemplate {
    * item drifting off a plate once in a while). Tools that remove blocks to shrink a design keep them.
    */
   readonly essential?: ReadonlyArray<{ readonly at: Vec3; readonly reason: string }>;
+  /** Where people look: the AFK player's cell, the chests an operator opens. Decoration goes near them. */
+  readonly viewpoints?: ReadonlyArray<{ readonly at: Vec3; readonly kind: "player" | "operator" }>;
   /** What the build delivers and what an operator puts in, per hour (see `delivers`, `needs`) */
   readonly datasheet?: readonly DatasheetEntry[];
   /** Static-check findings judged acceptable here, with the reason (see `accept`) */
@@ -297,6 +299,7 @@ export function mirrorTemplate(t: ComponentTemplate): ComponentTemplate {
     ...(t.sounds ? { sounds: t.sounds.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.listeners ? { listeners: t.listeners.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.essential ? { essential: t.essential.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
+    ...(t.viewpoints ? { viewpoints: t.viewpoints.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.accepted ? { accepted: t.accepted.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     diagnostics: t.diagnostics.map((d) => (d.at ? { ...d, at: mx(d.at) } : d)),
   };
@@ -638,6 +641,7 @@ export class ComponentBuilder {
   readonly #sounds: SoundDecl[] = [];
   readonly #listeners: ListenerDecl[] = [];
   readonly #essential: Array<{ at: Vec3; reason: string }> = [];
+  readonly #viewpoints: Array<{ at: Vec3; kind: "player" | "operator" }> = [];
   readonly #accepted: Array<{ code: string; at: Vec3; reason: string }> = [];
   readonly #datasheet: DatasheetEntry[] = [];
   readonly #materials: MaterialUse[] = [];
@@ -951,6 +955,14 @@ export class ComponentBuilder {
     for (const at of toCells(cells)) this.#essential.push({ at, reason });
   }
 
+  /**
+   * Marks where people look: `player` for the AFK player's (feet) cell, `operator` for a chest or input they use.
+   * Optional decoration (`decor`) goes near these cells.
+   */
+  viewpoint(at: CellArg, kind: "player" | "operator"): void {
+    this.#viewpoints.push({ at: toCells(at)[0]!, kind });
+  }
+
   note(text: string, at?: CellArg): void {
     if (at) this.#locatedNotes.push({ text, at: toCells(at)[0]! });
     else this.#notes.push(text);
@@ -1061,6 +1073,7 @@ export class ComponentBuilder {
       ...(this.#sounds.length ? { sounds: [...this.#sounds] } : {}),
       ...(this.#listeners.length ? { listeners: [...this.#listeners] } : {}),
       ...(this.#essential.length ? { essential: [...this.#essential] } : {}),
+      ...(this.#viewpoints.length ? { viewpoints: [...this.#viewpoints] } : {}),
       accepted: [...this.#accepted],
       datasheet: [...this.#datasheet],
       diagnostics,

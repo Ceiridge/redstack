@@ -8,6 +8,7 @@
  *   const resolved = farm.resolve();
  */
 
+import { type DecorOptions, applyDecor } from "./decor.js";
 import { type BlockSpec, REDSTONE_RELEVANT, rotateBlock } from "./blocks.js";
 import {
   type BuildContext,
@@ -82,6 +83,8 @@ export interface AssemblyOptions {
 export interface ResolveOptions {
   /** Overrides the assembly's palette; `null` resolves without one */
   readonly palette?: Palette | string | null;
+  /** Adds decoration in the palette's blocks where people look (needs a palette); see decor.ts */
+  readonly decor?: boolean | DecorOptions;
 }
 
 /** The top-level component of a design. Has every builder method, plus `resolve()`. */
@@ -97,8 +100,13 @@ export class Assembly extends ComponentBuilder {
   resolve(options: ResolveOptions = {}): ResolvedAssembly {
     const resolved = flatten(this.finish("draft", {}), this.name, this.ctx.env);
     const chosen = options.palette === undefined ? this.palette : options.palette;
-    if (chosen === null || chosen === undefined) return resolved;
-    return applyPalette(resolved, typeof chosen === "string" ? paletteNamed(chosen) : chosen);
+    if (chosen === null || chosen === undefined) {
+      if (options.decor) throw new Error("Decoration uses a palette's blocks: choose a palette too.");
+      return resolved;
+    }
+    const palette = typeof chosen === "string" ? paletteNamed(chosen) : chosen;
+    const styled = applyPalette(resolved, palette);
+    return options.decor ? applyDecor(styled, palette, options.decor === true ? {} : options.decor) : styled;
   }
 }
 

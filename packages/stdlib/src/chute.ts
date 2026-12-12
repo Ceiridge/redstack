@@ -39,6 +39,7 @@ export const SettleChute = component(
     const hopper = c.block(B.hopper().outputTo("down")).above(dropper);
     const chest = c.block(B.chest().with({ facing: "south", type: "single" })).above(hopper);
     c.note(`Fill this chest with ${item}. One or two lie on the plate below.`, chest);
+    c.viewpoint(chest, "operator");
     c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
   },
 );
@@ -62,6 +63,7 @@ export const PulseFeeder = component(
     const left = c.block(B.chest().with({ facing: "south", type: "left" })).above(hopper);
     c.block(B.chest().with({ facing: "south", type: "right" })).nextTo(left, "west");
     c.note(`Fill this double chest with ${item}.`, left);
+    c.viewpoint(left, "operator");
     c.input("fire", dropper, { kind: "signal", description: "one item per rising edge" });
     c.output("out", dropper.down, { item, external: true, rate: { perHour: 72_000 / 8, basis: "game-mechanic", note: "at most one hopper's rate" } });
   },

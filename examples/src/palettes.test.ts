@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { describe, it } from "node:test";
-import { Assembly, CLASS_TAGS, PALETTES, type ResolvedAssembly, type ResolvedBlock, applyPalette, behaviourOf, formatBlock, runChecks } from "@redstack/core";
+import { Assembly, CLASS_TAGS, PALETTES, REDSTONE_RELEVANT, type ResolvedAssembly, type ResolvedBlock, applyDecor, applyPalette, behaviourOf, formatBlock, isContainer, key, poweredCells, runChecks } from "@redstack/core";
 import { MECHANICS_VERSION, blockFacts } from "@redstack/mechanics";
 import { registry } from "@redstack/nucleation";
 
@@ -71,4 +71,41 @@ describe("palettes on every example", () => {
       }
     });
   }
+});
+
+describe("decoration on every example", () => {
+  for (const file of MODULES) {
+    it(`${file}: decoration keeps the findings, stays inside the box and away from what it could disturb`, async () => {
+      const plain = await load(file);
+      if (!plain) return;
+      const box = (a: ResolvedAssembly) => {
+        const ps = [...a.blocks.values()].map((b) => b.pos).concat([...a.clear.values()].map((c) => c.pos));
+        return [0, 1, 2].map((i) => [Math.min(...ps.map((p) => p[i]!)), Math.max(...ps.map((p) => p[i]!))]);
+      };
+      const styled = applyPalette(plain, PALETTES["deepslate"]!);
+      const decorated = applyDecor(styled, PALETTES["deepslate"]!);
+      assert.deepEqual(findings(decorated, "error"), findings(styled, "error"), `${file}: errors`);
+      assert.deepEqual(findings(decorated, "warning"), findings(styled, "warning"), `${file}: warnings`);
+      assert.deepEqual(box(decorated), box(styled), `${file}: the box to dig out stays the same`);
+      const added = [...decorated.blocks.values()].filter((b) => b.instanceId === "decor");
+      assert.ok(added.length <= Math.max(4, Math.ceil(0.1 * styled.blocks.size)), `${file}: within the budget`);
+      const powered = poweredCells(decorated.blocks.values(), { pulses: true });
+      const ports = new Set([...styled.instances.values()].flatMap((i) => [...i.ports.values()].flatMap((p) => p.absCells.map(key))));
+      for (const b of added) {
+        const k = key(b.pos);
+        assert.ok(!styled.blocks.has(k) && !styled.clear.has(k) && !ports.has(k), `${file} ${k}: an empty, free cell`);
+        assert.ok(!powered.has(k), `${file} ${k}: not powered`);
+        for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+          const n = styled.blocks.get(key([b.pos[0] + d[0], b.pos[1] + d[1], b.pos[2] + d[2]]));
+          assert.ok(!n || !REDSTONE_RELEVANT.has(n.block.id), `${file} ${k}: next to ${n?.block.id}`);
+        }
+        const below = styled.blocks.get(key([b.pos[0], b.pos[1] - 1, b.pos[2]]))?.block.id;
+        assert.ok(!below || !isContainer(below), `${file} ${k}: on a container`);
+      }
+    });
+  }
+  it("needs a palette", () => {
+    const a = new Assembly("t");
+    assert.throws(() => a.resolve({ decor: true }), /palette/);
+  });
 });

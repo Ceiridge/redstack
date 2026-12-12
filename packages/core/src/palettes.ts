@@ -17,6 +17,7 @@ export const DEEPSLATE = definePalette({
     accent: { block: "waxed_cut_copper" },
     window: { block: "cyan_stained_glass" },
   },
+  light: "soul_lantern",
 });
 
 /** Warm: timber framing – dark oak pillars, beams and rims, spruce planks between, a stone base. */

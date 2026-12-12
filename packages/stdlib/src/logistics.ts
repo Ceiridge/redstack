@@ -26,6 +26,7 @@ export const Chest = component(
   { name: "Chest", description: "Single chest as storage (27 slots).", status: "game-tested", params: { stackSize: 64 } },
   (c, { stackSize }) => {
     c.input("in", c.block(B.chest()));
+    c.viewpoint([0, 0, 0], "operator");
     c.stores("in", 27 * stackSize, "game-mechanic", `27 slots × ${stackSize}`);
   },
 );
@@ -38,6 +39,7 @@ export const DoubleChest = component(
     const a = c.block(B.chest().with({ facing: "south", type: "right" })).at([0, 0, 0]);
     const b = c.block(B.chest().with({ facing: "south", type: "left" })).at([1, 0, 0]);
     c.input("in", [a, b]);
+    c.viewpoint(a, "operator");
     c.stores("in", 54 * stackSize, "game-mechanic", `54 slots × ${stackSize}`);
   },
 );
@@ -57,6 +59,7 @@ export const SupplyChest = component(
   (c, { item, perHour }) => {
     const chest = c.block(B.chest());
     c.note(`Fill this chest with ${item}.`, chest);
+    c.viewpoint(chest, "operator");
     c.output("out", chest.down, {
       item,
       external: true,

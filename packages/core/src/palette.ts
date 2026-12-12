@@ -40,6 +40,8 @@ export interface Palette {
   readonly description: string;
   /** Role → block. Roles the palette leaves out keep their blocks. */
   readonly roles: Readonly<Record<string, PaletteEntry>>;
+  /** The light decoration puts where people look: "lantern" (default) or "soul_lantern" */
+  readonly light?: "lantern" | "soul_lantern";
 }
 
 /** Roles a palette may restyle, with the class their blocks must belong to. */

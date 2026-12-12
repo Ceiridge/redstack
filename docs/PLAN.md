@@ -198,9 +198,11 @@ The aim: farm schematics so good that they can be published to acclaim. Two qual
 Work:
 - [x] `redstack shrink`: removes blocks one at a time and keeps a removal only while the game test passes with the same output; `c.essential(...)` protects blocks that guard against rare events
 - [x] `sculk-crosstalk` check: tells how close two stations may stand, and where wool lets them stand closer
-- [ ] Palettes and material roles, behaviour-preserving by check (in progress)
-- [ ] Decoration near what a person sees, with a budget of extra blocks and a count in the viewer
-- [ ] Build effort in the headline and in `compare`: blocks, distinct blocks, containers to fill, notes to follow, volume; profit per hour of build time
+- [x] Palettes and material roles, behaviour-preserving by check (`--palette`)
+- [x] Decoration near what a person sees (`--decor`): framed floor and lanterns, at most 10 % more blocks, inside the dug-out box
+- [ ] Viewpoints in the remaining components (sugar cane, name tag hub), and more decoration kinds (trim on the front face)
+- [x] Hand steps (containers to fill, data to set) beside the blocks to place in the viewer
+- [ ] Build effort in `compare`: profit per hour of build time
 - [ ] Squeeze: move docked components closer while checks and the game test pass
 - [ ] A long confirmation run after `shrink`, and a release check (all scenarios, a palette render, the schematic for the target client)
 

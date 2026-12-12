@@ -30,6 +30,7 @@ export const ChestTower = component(
     }
     if (window) c.block(M.window).at([0, 1, -1]);
     c.input("in", [[0, 0, 0], [0, 0, -1]]);
+    c.viewpoint([0, 0, 0], "operator");
     c.stores("in", 54 * levels * stackSize, "game-mechanic", `${levels} double chests`);
   },
 );

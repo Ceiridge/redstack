@@ -160,6 +160,7 @@ export const PlayerPickup = component(
   { name: "PlayerPickup", description: "The AFK player as an item sink (inventory 36 stacks).", status: "game-tested", params: {} },
   (c) => {
     c.keepClear([0, 0, 0], [0, 1, 0]);
+    c.viewpoint([0, 0, 0], "player");
     const reach: Vec3[] = [];
     for (let y = 0; y <= 2; y++) for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) reach.push([x, y, z]);
     c.input("in", reach, { description: "items within pickup range" });
