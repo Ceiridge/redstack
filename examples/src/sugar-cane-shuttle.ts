@@ -29,9 +29,8 @@
  */
 
 import { B, type ComponentBuilder, M, type Vec3, assembly } from "@redstack/core";
-import { CrafterRow, FlatStream, HoneyShuttle, TorchClock } from "@redstack/stdlib";
+import { CrafterRow, FlatStream, HoneyShuttle, type Recipe, TorchClock } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
-import { CANE_PER_PLANT_HOUR, paperRecipe } from "./sugar-cane-farm.js";
 
 /** Plants per line (z = -7 … 7 without 0, the engine's column) */
 export const LINE = 14;
@@ -41,8 +40,12 @@ export const LAYER = 6;
 const CLOCK_Y = -18;
 const CLOCK_PERIOD = 100;
 const HUB_X = -4;
+/** Sugar cane: one block per 16 random ticks; random tick speed 3 → 72,000 · 3 / 4096 / 16 per hour */
+export const CANE_PER_PLANT_HOUR = (72_000 * 3) / 4096 / 16;
 /** Measured (sugar-cane-shuttle-20x3, Fabric 26.3, 3 h): 2,646 paper/h from 840 plants */
 export const CANE_MEASURED = 3.15;
+
+export const paperRecipe: Recipe = { pattern: ["SSS", "...", "..."], key: { S: "minecraft:sugar_cane" }, result: "minecraft:paper", count: 3 };
 
 const stone = () => M.wall;
 const caneX = (i: number) => 6 + 3 * i;
