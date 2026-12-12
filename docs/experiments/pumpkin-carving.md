@@ -234,6 +234,34 @@ The unit test `SettleChute` in `packages/stdlib/src/stdlib.test.ts` fails if an 
 - **An idle player still loses spares.** When nobody takes it, the spare despawns after 6,000 game ticks. The plate releases and the chute drops the next one. This is 12 shears/h while the player stands there without carving: 2 shears in the last 12,000 game ticks of the 4-hour run, after the pumpkins ran out. The old chute lost two per 6,000 game ticks. A player who logs out loses none, because the chunks unload.
 - **A spare taken from the web is not replaced.** If two breaks come less than about 340 game ticks apart, the player takes the sinking spare before it reaches the plate. The plate stays empty and the dropper does not fire again. The old chute had the same limit. Real breaks are 3,808 game ticks apart.
 
+## Squeezing: can the parts move closer? (2026-12-12)
+
+**Question:** Can whole parts of the station move closer together, so that the box of 10 × 10 × 6 = 600 cells gets smaller and the output stays the same?
+
+**Method:** `redstack squeeze examples/dist/scenarios.js pumpkin-carving-station pumpkin-carving-station-shears`. It moves each part that is not pinned one cell at a time and tries a smaller box for the layout search. It keeps a step only when the checks find no new error or warning. A game test follows only for a smaller box.
+
+**Result:** No step passes the checks. The box stays 600 cells with 177 blocks, and no game run was necessary.
+- **Nothing can move by hand.** The AFK player holds the design's origin, and the scenarios, the notes and the AFK spot use its coordinates. The sensors, the pumpkin feeder and the shears chute are docked onto the player's ports (`trigger`, `offhand`, `mainhand`), so they move only with the player. The stock chests are placed by hand.
+- **The layout search finds no smaller box.** For five of the six faces it proves that no layout of the two shulker loaders exists inside the smaller box. The sixth face (y max) holds only fixed parts.
+
+**What holds each face:**
+
+| Face | Parts on it (cells) | Pinned by |
+|---|---|---|
+| x min = −3 | stock chests and hoppers (8), FastShulkerLoader (10) | placed by hand; no layout of the loaders with x ≥ −2 |
+| x max = 6 | SculkPair (3), ShulkerLoader (1), hopper route of the carved pumpkins (3) | the sensors are docked onto the player's `trigger` port |
+| y min = −6 | both loaders (8) and their collecting double chests (4) | no layout of the loaders with y ≥ −5 |
+| y max = 3 | stock chests (9), PulseFeeder (2), SettleChute (2), wire (2) | docked onto the player's `offhand` and `mainhand` ports; placed by hand |
+| z min = −3 | SculkPair (4), wire (5), stock (4), ShulkerLoader (8), double chest (2) | docked onto the player's `trigger` port |
+| z max = 2 | SculkPair (1), SettleChute (2), FastShulkerLoader (8) | docked onto the player's ports |
+
+**Why the loaders cannot go higher:**
+- The station's outputs start at y = −2 and y = −3, and hoppers cannot carry items up. So the loaders' inputs must be at y = −3 or lower.
+- Each loader is a vertical stack: the supply chest for empty boxes is above it, and the collecting double chest is below it. The FastShulkerLoader stack is 5 blocks high, and the ShulkerLoader stack is 6 blocks high (y −1 to −6).
+- The search tried every position within 6 blocks of the outputs in all four rotations. No layout fits without the y = −6 layer, also with a wider `within` box than the station gives.
+
+**What could make it smaller:** a change to the parts, not a move. For example, a loader whose supply chest or collecting chest stands beside it instead of above or below it would be one layer lower. Such a loader needs its own game test first.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
