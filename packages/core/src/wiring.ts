@@ -82,9 +82,83 @@ export interface WireOptions {
   readonly maxNodes?: number;
   /** Cells the wire must leave free – neither elements nor supports there, nor powered by it (e.g. where hoppers will come in) */
   readonly avoid?: readonly Vec3[];
+  /**
+   * When this wire finds no route, lay none of the component's later wires: for searches that try placements until
+   * every wire routes and only need to know that one does not (the skipped wires get one finding together).
+   */
+  readonly stopOnFailure?: boolean;
 }
 
 const HORIZONTAL: readonly HorizontalDir[] = ["north", "east", "south", "west"];
+const HORIZONTAL_DOWN: ReadonlyArray<HorizontalDir | "down"> = [...HORIZONTAL, "down"];
+const DIR_INDEX: Readonly<Record<HorizontalDir, number>> = { north: 0, east: 1, south: 2, west: 3 };
+
+/**
+ * Cells of a search box (and a margin around it) as small whole numbers, cheaper to hash and to index than
+ * `key`'s strings; a cell outside gets a negative number of its own.
+ */
+export class CellGrid {
+  readonly size: number;
+  readonly #min: Vec3;
+  readonly #dims: Vec3;
+
+  constructor(min: Vec3, max: Vec3, margin = 3) {
+    this.#min = [min[0] - margin, min[1] - margin, min[2] - margin];
+    this.#dims = [max[0] - min[0] + 2 * margin + 1, max[1] - min[1] + 2 * margin + 1, max[2] - min[2] + 2 * margin + 1];
+    this.size = this.#dims[0] * this.#dims[1] * this.#dims[2];
+  }
+
+  key(p: Vec3): number {
+    const x = p[0] - this.#min[0];
+    const y = p[1] - this.#min[1];
+    const z = p[2] - this.#min[2];
+    if (x >= 0 && y >= 0 && z >= 0 && x < this.#dims[0] && y < this.#dims[1] && z < this.#dims[2]) return (x * this.#dims[1] + y) * this.#dims[2] + z;
+    return -1 - ((p[0] + 32_768) * 65_536 + (p[1] + 32_768)) * 65_536 - (p[2] + 32_768);
+  }
+
+  /** A function of a cell, computed once per cell */
+  memo<T>(f: (p: Vec3) => T): (p: Vec3) => T {
+    const known = new Uint8Array(this.size);
+    const values = new Array<T>(this.size);
+    const outside = new Map<number, T>();
+    return (p) => {
+      const k = this.key(p);
+      if (k >= 0) {
+        if (known[k]) return values[k]!;
+        const v = f(p);
+        values[k] = v;
+        known[k] = 1;
+        return v;
+      }
+      if (outside.has(k)) return outside.get(k)!;
+      const v = f(p);
+      outside.set(k, v);
+      return v;
+    };
+  }
+
+  /** A yes/no function of a cell, computed once per cell */
+  test(f: (p: Vec3) => boolean): (p: Vec3) => boolean {
+    // 0: not computed yet, 1: no, 2: yes
+    const state = new Uint8Array(this.size);
+    const outside = new Map<number, boolean>();
+    return (p) => {
+      const k = this.key(p);
+      if (k >= 0) {
+        const s = state[k]!;
+        if (s) return s === 2;
+        const v = f(p);
+        state[k] = v ? 2 : 1;
+        return v;
+      }
+      const hit = outside.get(k);
+      if (hit !== undefined) return hit;
+      const v = f(p);
+      outside.set(k, v);
+      return v;
+    };
+  }
+}
 const UP: Vec3 = [0, 1, 0];
 const DOWN: Vec3 = [0, -1, 0];
 /** Components dust turns towards from any side */
@@ -99,6 +173,8 @@ interface Node {
   readonly g: number;
   readonly f: number;
   readonly parent: Node | undefined;
+  /** Whether the node is on the path whose cells are marked (see `markPath`) */
+  marked?: boolean;
 }
 
 /**
@@ -110,19 +186,26 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
   if (opts.via === "observers") return observerWire(world, start, target, opts);
   const strength0 = opts.strength ?? 15;
   const maxNodes = opts.maxNodes ?? 60_000;
-  const inBox = (p: Vec3) => p.every((v, i) => v >= world.min[i]! && v <= world.max[i]!);
-  const free = (p: Vec3) => inBox(p) && !world.occupied(p) && !avoid.has(key(p));
-  const foreign = (p: Vec3) => world.blockAt(p);
-  const reacts = (p: Vec3) => {
+  const [x0, y0, z0] = world.min;
+  const [x1, y1, z1] = world.max;
+  const grid = new CellGrid(world.min, world.max);
+  const cellKey = (p: Vec3) => grid.key(p);
+  const inBox = (p: Vec3) => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1 && p[2] >= z0 && p[2] <= z1;
+  // The world does not change during a search: every lookup is made once per cell
+  const free = grid.test((p) => inBox(p) && !world.occupied(p) && !avoid.has(cellKey(p)));
+  const foreign = grid.memo((p) => world.blockAt(p));
+  const isWire = grid.test((p) => foreign(p)?.id === "minecraft:redstone_wire");
+  const reacts = grid.test((p) => {
     if (eq(p, target)) return false;
-    if (avoid.has(key(p))) return true;
+    if (avoid.has(cellKey(p))) return true;
     const b = foreign(p);
     return !!b && REDSTONE_RELEVANT.has(b.id);
-  };
-  const isSolid = (p: Vec3) => {
+  });
+  const isSolid = grid.test((p) => {
     const b = foreign(p);
     return !!b && conductsRedstone(b.id);
-  };
+  });
+  const powered = grid.test((p) => world.powered(p));
   /** An observer under the start cell, facing down, feeds the wire from below: the first dust may lie on it */
   const below = foreign(add(start, DOWN));
   const feeder = below?.id === "minecraft:observer" && below.facing === "down" ? add(start, DOWN) : undefined;
@@ -141,7 +224,7 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     if (b.id === "minecraft:observer") return b.facing === d;
     return false;
   };
-  const sourceCells = new Set<string>(sourceDir ? [key(sub(start, DIR_VECTORS[sourceDir]))] : []);
+  const sourceCell = sourceDir ? cellKey(sub(start, DIR_VECTORS[sourceDir])) : undefined;
   /**
    * A target that conducts (a dropper, a dispenser) is a powered block once the wire powers it, and then it
    * activates its neighbours too: a second dropper beside it fires, the hopper on it locks. Then the wire must not
@@ -162,52 +245,63 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
       const n = add(target, DIR_VECTORS[d]);
       return eq(n, from) || !reacts(n) || !!world.consumer?.(n) || (by === "dust" && foreign(n)?.id === "minecraft:redstone_wire");
     });
-  const avoid = new Set((opts.avoid ?? []).map(key));
+  const avoid = new Set((opts.avoid ?? []).map(cellKey));
 
   const pathOf = (n: Node | undefined): Node[] => {
     const out: Node[] = [];
     for (let x = n; x; x = x.parent) out.push(x);
     return out.reverse();
   };
-  // The same path is checked against every move from its end: build its cell sets once
-  const owned = new WeakMap<readonly Node[], { cells: Map<string, WireElement>; supports: Set<string> }>();
-  const own = (nodes: readonly Node[]) => {
-    const hit = owned.get(nodes);
-    if (hit) return hit;
-    const cells = new Map<string, WireElement>();
-    const supports = new Set<string>();
-    for (const n of nodes) {
-      cells.set(key(n.el.pos), n.el);
-      supports.add(key(add(n.el.pos, DOWN)));
+  /** Cells and supports of the path ending at a node: filled once per expanded node into the same two sets */
+  // The cells and supports of one path are marked (elements lie in the box, supports just below). Moving the marks
+  // to another path only touches the nodes below the two paths' common ancestor: the search mostly expands
+  // neighbours.
+  const cellCount = new Uint16Array(grid.size);
+  const supportCount = new Uint16Array(grid.size);
+  const ownCells = { has: (k: number) => k >= 0 && cellCount[k]! > 0 };
+  const ownSupports = { has: (k: number) => k >= 0 && supportCount[k]! > 0 };
+  const markedPath: Node[] = [];
+  const mark = (n: Node, by: 1 | -1) => {
+    const p = n.el.pos;
+    const k = cellKey(p);
+    cellCount[k] = cellCount[k]! + by;
+    const below = cellKey([p[0], p[1] - 1, p[2]]);
+    if (below >= 0) supportCount[below] = supportCount[below]! + by;
+    n.marked = by === 1;
+  };
+  const fillOwn = (last: Node | undefined) => {
+    const added: Node[] = [];
+    let x = last;
+    for (; x && !x.marked; x = x.parent) added.push(x);
+    while (markedPath.length && markedPath[markedPath.length - 1] !== x) mark(markedPath.pop()!, -1);
+    for (let i = added.length - 1; i >= 0; i--) {
+      mark(added[i]!, 1);
+      markedPath.push(added[i]!);
     }
-    owned.set(nodes, { cells, supports });
-    return { cells, supports };
   };
 
   /**
-   * Can element `el` sit there, given the path before it (ending with its
-   * predecessor) and the cell its signal goes to next (`next`)? Checks
-   * everything that depends on both neighbours.
+   * The checks on an element that do not depend on the cell its signal goes to next: run once per expanded node
+   * (`validNext` adds the rest). The path before the element is in ownCells and ownSupports.
    */
-  const valid = (el: LevelElement, prev: Vec3 | undefined, next: Vec3, path: readonly Node[]): boolean => {
+  const validBase = (el: LevelElement): boolean => {
     const p = el.pos;
-    const { cells, supports } = own(path);
     const sup = add(p, DOWN);
     if (!free(p) && !eq(p, start)) return false;
     const onTarget = eq(sup, target);
-    if (!free(sup) && !supports.has(key(sup)) && !usableSupport(sup) && !onTarget) return false;
-    if (cells.has(key(p)) || supports.has(key(p))) return false;
+    if (!free(sup) && !ownSupports.has(cellKey(sup)) && !usableSupport(sup) && !onTarget) return false;
+    const pk = cellKey(p);
+    if (ownCells.has(pk) || ownSupports.has(pk)) return false;
     // The support (powered by dust or holding a repeater) touches nothing that reacts. A support that does not
     // conduct (the observer feeding the wire) passes no power on.
     const conducts = foreign(sup) ? isSolid(sup) : true;
     if (el.kind === "dust" && !onTarget && conducts && !(world.sourceBlock && eq(sup, world.sourceBlock))) {
-      for (const d of [...HORIZONTAL, "down" as const]) {
+      for (const d of HORIZONTAL_DOWN) {
         const n = add(sup, DIR_VECTORS[d]);
         // Dust is the one neighbour a weakly powered block leaves alone: a wire may bridge another wire's dust
-        if (reacts(n) && !(foreign(n)?.id === "minecraft:redstone_wire" && !avoid.has(key(n)))) return false;
+        if (reacts(n) && !(isWire(n) && !avoid.has(cellKey(n)))) return false;
       }
     }
-    const allowed = new Set<string>([key(next), ...(prev ? [key(prev)] : [...sourceCells])]);
     if (el.kind === "repeater") {
       // Nothing foreign locks it from the side
       for (const d of HORIZONTAL) {
@@ -219,16 +313,27 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
       return true;
     }
     // Dust: no foreign power in (the start cell is meant to be powered)
-    if (!eq(p, start) && world.powered(p)) return false;
+    return eq(p, start) || !powered(p);
+  };
+
+  /** The checks on a dust element that depend on both neighbours: `prev` (or the source) and `next` */
+  const validNext = (el: LevelElement, prev: Vec3 | undefined, next: Vec3): boolean => {
+    if (el.kind === "repeater") return true;
+    const p = el.pos;
+    const nextKey = cellKey(next);
+    const prevKey = prev ? cellKey(prev) : sourceCell;
+    const allowed = (k: number) => k === nextKey || k === prevKey;
     const roofed = isSolid(add(p, UP));
     for (const d of HORIZONTAL) {
       const n = add(p, DIR_VECTORS[d]);
-      if (allowed.has(key(n))) continue;
+      if (allowed(cellKey(n))) continue;
       // No connection to foreign or own dust/components beside, above-diagonal or below-diagonal
-      if (connectsTo(n, d) || cells.has(key(n))) return false;
-      if (!roofed && (foreign(add(n, UP))?.id === "minecraft:redstone_wire" || cells.has(key(add(n, UP)))) && !allowed.has(key(add(n, UP)))) return false;
-      if (!isSolid(n) && (foreign(add(n, DOWN))?.id === "minecraft:redstone_wire" || cells.has(key(add(n, DOWN))))) {
-        if (!allowed.has(key(add(n, DOWN)))) return false;
+      if (connectsTo(n, d) || ownCells.has(cellKey(n))) return false;
+      const above = add(n, UP);
+      if (!roofed && (isWire(above) || ownCells.has(cellKey(above))) && !allowed(cellKey(above))) return false;
+      const under = add(n, DOWN);
+      if (!isSolid(n) && (isWire(under) || ownCells.has(cellKey(under)))) {
+        if (!allowed(cellKey(under))) return false;
       }
     }
     // Where this dust points: along its line (or everywhere for a lone end): nothing that reacts there
@@ -236,7 +341,7 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     const conn = [prev, next].filter((x): x is Vec3 => !!x && x[1] === p[1]);
     if (conn.length === 1) pointed.push(add(p, sub(p, conn[0]!)));
     if (conn.length === 0) for (const d of HORIZONTAL) pointed.push(add(p, DIR_VECTORS[d]));
-    for (const c of pointed) if (!allowed.has(key(c)) && reacts(c)) return false;
+    for (const c of pointed) if (!allowed(cellKey(c)) && reacts(c)) return false;
     return true;
   };
 
@@ -274,12 +379,18 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     return top;
   };
   // A state is dominated by one at the same place that got there no dearer with no less strength
-  const seen = new Map<string, Array<{ g: number; out: number }>>();
+  const seen = new Array<Array<{ g: number; out: number }> | undefined>(grid.size * 8);
   const add0 = (el: LevelElement, dir: HorizontalDir, out: number, g: number, parent: Node | undefined) => {
-    const k = `${key(el.pos)}|${el.kind}|${dir}`;
-    const list = seen.get(k) ?? [];
-    if (list.some((x) => x.g <= g && x.out >= out)) return;
-    seen.set(k, [...list.filter((x) => !(x.g >= g && x.out <= out)), { g, out }]);
+    const k = cellKey(el.pos) * 8 + (el.kind === "dust" ? 0 : 4) + DIR_INDEX[dir];
+    const list = seen[k];
+    if (list) {
+      if (list.some((x) => x.g <= g && x.out >= out)) return;
+      // Drop the states the new one dominates, in place
+      let w = 0;
+      for (const x of list) if (!(x.g >= g && x.out <= out)) list[w++] = x;
+      list.length = w;
+      list.push({ g, out });
+    } else seen[k] = [{ g, out }];
     push({ el, dir, out, g, f: g + h(el.pos), parent });
   };
 
@@ -313,9 +424,18 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
   while (open.length && nodes < maxNodes) {
     const cur = pop()!;
     nodes++;
-    const path = pathOf(cur);
-    const before = path.slice(0, -1);
     const prevPos = cur.parent?.el.pos;
+    // Every check below is on the current element, with the path before it
+    fillOwn(cur.parent);
+    const base = validBase(cur.el);
+    const nextTried = new Map<number, boolean>();
+    const valid = (next: Vec3) => {
+      if (!base) return false;
+      const k = cellKey(next);
+      let ok = nextTried.get(k);
+      if (ok === undefined) nextTried.set(k, (ok = validNext(cur.el, prevPos, next)));
+      return ok;
+    };
     // Goal: this element points into the target
     const towards = (d: HorizontalDir) => eq(add(cur.el.pos, DIR_VECTORS[d]), target);
     // Dust points into the target if it runs straight at it. Dust that arrives by a stair has that one connection,
@@ -325,12 +445,12 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
       cur.el.kind === "repeater"
         ? cur.el.towards
         : HORIZONTAL.find((d) => towards(d) && (prevPos ? ahead(d) : !sourceDir || sourceDir === d));
-    if (aim && towards(aim) && cur.out >= 1 && targetQuiet(cur.el.pos, cur.el.kind) && valid(cur.el, prevPos, target, before) && consistent(path)) {
-      return finish(path, opts.minDelayTicks ?? 0);
+    if (aim && towards(aim) && cur.out >= 1 && targetQuiet(cur.el.pos, cur.el.kind) && valid(target) && consistent(pathOf(cur))) {
+      return finish(pathOf(cur), opts.minDelayTicks ?? 0);
     }
     // Or dust lying on the target powers it from above
-    if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && targetQuiet(cur.el.pos, cur.el.kind) && valid(cur.el, prevPos, add(cur.el.pos, DIR_VECTORS[cur.dir]), before) && consistent(path)) {
-      return finish(path, opts.minDelayTicks ?? 0);
+    if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && targetQuiet(cur.el.pos, cur.el.kind) && valid(add(cur.el.pos, DIR_VECTORS[cur.dir])) && consistent(pathOf(cur))) {
+      return finish(pathOf(cur), opts.minDelayTicks ?? 0);
     }
     // Or dust lying on a block beside the target: that block is powered and activates the target, which stays an
     // unpowered block itself
@@ -338,8 +458,8 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
       const sup = add(cur.el.pos, DOWN);
       const beside = HORIZONTAL.some((d) => eq(add(sup, DIR_VECTORS[d]), target)) || eq(add(sup, DOWN), target);
       const solid = free(sup) || usableSupport(sup);
-      if (beside && solid && !eq(sup, target) && valid(cur.el, prevPos, sup, before) && consistent(path)) {
-        return finish(path, opts.minDelayTicks ?? 0);
+      if (beside && solid && !eq(sup, target) && valid(sup) && consistent(pathOf(cur))) {
+        return finish(pathOf(cur), opts.minDelayTicks ?? 0);
       }
     }
     const moves: Array<{ el: LevelElement; dir: HorizontalDir; out: number; cost: number }> = [];
@@ -362,12 +482,12 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
       if (eq(m.el.pos, target)) continue;
       // Dust on top of the target: its support is the target itself
       if (eq(m.el.pos, add(target, UP)) && m.el.kind === "dust") {
-        if (!valid(cur.el, prevPos, m.el.pos, before)) continue;
+        if (!valid(m.el.pos)) continue;
         add0(m.el, m.dir, m.out, cur.g + m.cost, cur);
         continue;
       }
       // Validate the current element now that its successor is known, and the new one as far as possible
-      if (!valid(cur.el, prevPos, m.el.pos, before)) continue;
+      if (!valid(m.el.pos)) continue;
       if (!free(m.el.pos)) continue;
       add0(m.el, m.dir, m.out, cur.g + m.cost, cur);
     }
