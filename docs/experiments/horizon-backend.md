@@ -1,13 +1,13 @@
 # Horizon as a second test backend (spike, 2026-12-07)
 
-[Horizon](https://github.com/rdbtCVS/horizon) is a Rust rewrite of the Minecraft 26.3 server. `redstack test … --backend
+[Horizon](https://github.com/horizon-rust/horizon) is a Rust rewrite of the Minecraft 26.3 server. `redstack test … --backend
 horizon` runs scenarios on it over RCON, with the same runner as Fabric (`FabricCarpetBackend` with `noFakePlayer`).
 
 ## Setup used
 
 - Kept in `../redstack-horizon` (`REDSTACK_HORIZON_DIR`): `bin/` (the three programs), `.local/` (game files), `servers/h0`
   (template) and `servers/h1…` made by `scripts/horizon-pool.mjs start n` (game port 25600+i, RCON 25700+i).
-- Built from source (fork rdbtCVS/horizon, commit 8c40222; the main repository with the release archives was hidden):
+- Built from source (a fork, rdbtCVS/horizon at commit 8c40222, because the main repository [horizon-rust/horizon](https://github.com/horizon-rust/horizon) was not reachable then):
   `cargo build --release -p horizon-game --no-default-features -p horizon-server -p horizon-prepare`, 27 minutes. On
   Windows the target folder needs a short path (the linker failed at the 260-character limit).
 - Game files prepared from the local 26.3 install and Mojang's `server.jar` (`horizon-prepare --prepare`).
