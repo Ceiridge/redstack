@@ -5,7 +5,7 @@
  * blocks 94 blocks above the bed, two blocks west of it. A slime pusher flings them off the strip; they fall 105
  * blocks onto a hopper floor and die (a ravager has 100 health). A clock drops an ominous bottle onto the player
  * once per raid, or twice (the second one tops a level I omen up to the bonus wave). The drops are split: totems
- * and saddles (they do not stack) go into shulker boxes, redstone into a second loader, the rest into a cactus.
+ * and saddles (they do not stack) go into shulker boxes, redstone into a second loader, the rest into lava.
  *
  * Coordinates: the bed head (the raid centre) is the origin, x east, y up, z south.
  *
@@ -243,8 +243,9 @@ export function raidSpawnCells(r: ResolvedAssembly, centreY = 0): Vec3[] {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The strip floor: 94 above the centre. Its spawn cells are 95 above, and 96 (the limit) on top of the extended slime,
- * so the search finds a place in both states of the pusher.
+ * The strip floor: 94 above the centre; its spawn cells are 95 above. The slime moves at body height (y + 2); while
+ * it is extended over the strip, its top (97 above) is beyond the search's 96: no raider spawns on it (on Fabric,
+ * ravagers that did came to rest on the slime row, out of the push's reach).
  */
 export const DECK_Y = 94;
 /** Fall from the strip (feet at 95) onto the hopper floor (top at −10): 105 blocks, 102 damage */
@@ -261,8 +262,9 @@ export const PLAYER: Vec3 = [8, KILL_Y - 4, -2];
  * - Strip: obsidian, x = 0, z = −3…0. Immovable, so the slime does not drag it.
  * - Pusher: a sticky piston pushes a row of four slime blocks one block west over the strip, every `pushPeriod`
  *   game ticks. Raiders in the way are flung west at 1 block/tick, hit the glass wall two blocks west and fall.
- * - Roof: glass 3 above the slime and piston, so their tops are no spawn place; sea lanterns on the end caps keep
- *   monsters off the strip; a lightning rod takes the storms' bolts (a struck villager turns into a witch).
+ * - Roof: top slabs over the slime and the piston, 1.5 blocks above the slime, so no raider can stand on it; sea
+ *   lanterns on the three-high end caps keep monsters off the strip; a lightning rod takes the storms' bolts (a
+ *   struck villager turns into a witch).
  */
 export const SpawnDeck = component(
   {
@@ -274,27 +276,63 @@ export const SpawnDeck = component(
   (c, { pushPeriod, fall }) => {
     const obsidian = () => B.of("minecraft:obsidian");
     const strip = [-3, -2, -1, 0].map((z) => c.block(obsidian()).at([0, 0, z]));
-    // End caps keep raiders on the strip; obsidian, so the slime does not stick to them. The sea lanterns on top light
-    // the strip (no monsters spawn there at night) and are no spawn place themselves (light 15).
+    // The slime row moves at body height (y 2), over an obsidian floor (y 1) that leaves no room to stand: it hits
+    // every raider on the strip, a ravager's overhang included. (One block lower, ravagers came to rest on top of the
+    // slime, which a sideways push does not carry: Fabric, docs/experiments/raid-farm.md.)
+    const slime = [-3, -2, -1, 0].map((z) => c.block(B.of("minecraft:slime_block")).at([1, 2, z]));
+    for (const z of [-3, -2, -1, 0]) c.block(obsidian()).at([1, 1, z]);
+    const piston = c.block(B.piston(true).pushing("west")).at([2, 2, -1]);
+    // The strip is closed on every side but the drop: a ravager (1.95 wide) overlaps the slime row's column, the game
+    // ignores blocks a mob already overlaps, and on Fabric one walked through the pusher onto the clock until the
+    // raid dropped it – which stopped the raid. Behind the slime row an obsidian wall (immovable: the slime does not
+    // drag it) that a ravager on the strip never overlaps; caps four high across both ends; sea lanterns light the strip.
     for (const z of [-4, 1]) {
-      c.block(obsidian()).at([0, 1, z]);
-      c.block(B.of("minecraft:sea_lantern")).at([0, 2, z]);
+      for (const x of [0, 1, 2]) {
+        c.block(obsidian()).at([x, 1, z]);
+        c.block(obsidian()).at([x, 2, z]);
+        c.block(M.window).at([x, 3, z]);
+      }
+      c.block(B.of("minecraft:sea_lantern")).at([0, 4, z]);
+      c.block(M.window).at([1, 4, z]);
+      c.block(M.window).at([2, 4, z]);
     }
-    const slime = [-3, -2, -1, 0].map((z) => c.block(B.of("minecraft:slime_block")).at([1, 1, z]));
-    const piston = c.block(B.piston(true).pushing("west")).at([2, 1, -1]);
-    // The torch clock's output repeater points west into the piston
-    const clock = c.add(TorchClock, { period: pushPeriod }).at([5, 1, -1]).rotated(2);
-    c.input("push", piston, { kind: "signal", description: "the clock extends the piston for half its period" });
-    c.connect(clock.port("out"), c.port("push"));
-    for (const z of [-3, -2, -1, 0]) for (const x of [1, 2]) c.block(M.window).at([x, 4, z]);
+    for (const z of [-3, -2, 0]) {
+      c.block(obsidian()).at([2, 1, z]);
+      c.block(obsidian()).at([2, 2, z]);
+      c.block(M.window).at([2, 3, z]);
+    }
+    c.block(M.window).at([2, 3, -1]);
+    // One short push per clock period: the torch clock toggles a bulb, a comparator reads it, an observer on the
+    // comparator pulses, a repeater stretches the pulse to 4 ticks (a sticky piston drops its block on shorter
+    // pulses). While extended, the slime covers the strip and its top (97 above the centre) is no spawn place, so the
+    // push must be short: it hides the strip from at most one of the spawn search's four calls.
+    const clock = c.add(TorchClock, { period: pushPeriod }).at([9, 2, -1]).rotated(2);
+    const bulb = c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([6, 2, -1]);
+    c.block(B.comparator().signalTowards("west")).at([5, 2, -1]);
+    c.block(M.support).at([5, 1, -1]);
+    c.block(B.observer().watching("east")).at([4, 2, -1]);
+    c.block(B.repeater(2).signalTowards("west")).at([3, 2, -1]);
+    c.block(M.support).at([3, 1, -1]);
+    c.input("tick", bulb, { kind: "signal", description: "the clock toggles the bulb" });
+    c.connect(clock.port("out"), c.port("tick"));
+    void piston;
+    // Top slabs 1.5 above the slime: no raider fits on the slime row. Their tops are 98 above the centre: no spawn place.
+    for (const z of [-3, -2, -1, 0]) for (const x of [1, 2]) c.block(B.of("minecraft:smooth_stone_slab", { type: "top", waterlogged: false })).at([x, 4, z]);
     c.block(B.of("minecraft:lightning_rod", { facing: "up", powered: false, waterlogged: false })).at([2, 5, -2]);
-    // Catch wall: a flung raider hits it within two ticks and falls straight
-    for (let y = -1; y <= 2; y++) for (let z = -4; z <= 1; z++) c.block(M.window).at([-3, y, z]);
+    // Catch box: a flung raider hits the west wall within two ticks and falls straight. It reaches 6 above the strip
+    // and has side walls: riders sit 2.2 above their ravager and flew over a 4-high wall (Fabric).
+    for (let y = 0; y <= 6; y++) {
+      for (let z = -4; z <= 1; z++) c.block(M.window).at([-3, y, z]);
+      for (const x of [-3, -2, -1]) {
+        c.block(M.window).at([x, y, -5]);
+        c.block(M.window).at([x, y, 2]);
+      }
+    }
 
-    // Spawn cells (pos and above: a ravager needs both) and the drop, two wide, down to the hopper floor
+    // Spawn cells and the drop, two wide, down to the hopper floor
     const clear: Vec3[] = [];
-    for (const z of [-3, -2, -1, 0]) for (let y = 2; y <= 3; y++) clear.push([0, y, z]);
-    for (let y = 3; y >= -(fall - 1); y--) for (const x of [-2, -1]) for (let z = -4; z <= 1; z++) clear.push([x, y, z]);
+    for (const z of [-3, -2, -1, 0]) for (let y = 1; y <= 4; y++) if (y !== 2) clear.push([0, y, z]);
+    for (let y = 4; y >= -(fall - 1); y--) for (const x of [-2, -1, 0]) for (let z = -4; z <= 1; z++) if (y < 0 || x < 0) clear.push([x, y, z]);
     c.keepClear(...clear);
     c.essential([...strip, ...slime, piston], "the strip is the only spawn place; the slime flings what spawns there (docs/designs/raid-farm.md)");
     c.note(`Spawn strip: raiders appear here. Flip the lever on the clock to start the pusher (period ${torchClockPeriod(pushPeriod)} game ticks).`, [0, 0, -1]);
@@ -302,23 +340,32 @@ export const SpawnDeck = component(
 );
 
 /**
- * The hopper floor where raiders land and die: 2 × 6 hoppers (a ravager is 1.95 wide), glass rim one block high.
- * The east column passes west, the west column south; the last one passes down. Output `out`: below that hopper.
+ * The hopper floor where raiders land and die: 5 × 7 hoppers with a glass rim four blocks high. It reaches a block
+ * beyond every fall path on all sides (raiders that bump each other in the fall drift north): raiders that fell partly over a rim died on top of it and their drops stayed
+ * there (Fabric). The east columns pass west, the west column south; the last one passes down. Output `out`: below
+ * that hopper.
  */
 export const KillFloor = component(
-  { name: "KillFloor", description: "Hopper floor under the drop: raiders land here and die.", status: "draft", params: {} },
-  (c) => {
-    for (let z = 0; z <= 5; z++) {
-      c.block(B.hopper().outputTo(z === 5 ? "down" : "south")).at([0, 0, z]);
-      c.block(B.hopper().outputTo("west")).at([1, 0, z]);
-      c.block(M.window).at([-1, 1, z]);
-      c.block(M.window).at([2, 1, z]);
+  { name: "KillFloor", description: "Hopper floor under the drop: raiders land here and die.", status: "draft", params: { width: 5, length: 7 } },
+  (c, { width, length }) => {
+    const last = length - 1;
+    // Four high: riders die about two blocks above the floor, and their drops flew over a lower rim (Fabric)
+    const rim = 4;
+    for (let z = 0; z <= last; z++) {
+      c.block(B.hopper().outputTo(z === last ? "down" : "south")).at([0, 0, z]);
+      for (let x = 1; x < width; x++) c.block(B.hopper().outputTo("west")).at([x, 0, z]);
+      for (let y = 1; y <= rim; y++) {
+        c.block(M.window).at([-1, y, z]);
+        c.block(M.window).at([width, y, z]);
+      }
     }
-    for (const x of [0, 1]) {
-      c.block(M.window).at([x, 1, -1]);
-      c.block(M.window).at([x, 1, 6]);
+    for (let x = 0; x < width; x++) {
+      for (let y = 1; y <= rim; y++) {
+        c.block(M.window).at([x, y, -1]);
+        c.block(M.window).at([x, y, length]);
+      }
     }
-    c.output("out", [0, -1, 5]);
+    c.output("out", [0, -1, last]);
   },
 );
 
@@ -327,86 +374,104 @@ const FILLER = "minecraft:amethyst_shard";
 
 /**
  * Splits the drops: totems and saddles (they do not stack) go south into shulker boxes, redstone down, the rest into
- * a cactus. Origin: the dropper D. Every signal path is laid by hand (the wire router found no room around D).
+ * lava. Origin: the dropper D. Every signal path is laid by hand.
  *
- * - The input hopper I above D passes one item at a time: the block W north of I locks it while D holds anything.
+ * A clock (period 24, high for 12) runs the sorter in steps, one item per period:
+ * - Rising edge: a copper bulb toggles; an observer on it opens the input hopper H2 beside D for 4 ticks (a torch
+ *   locks it otherwise), and one item goes into D.
  * - A comparator reads D (9 slots): one unstackable item gives 2, one to 40 of a stackable item 1. After two dust
- *   (levels s and s − 1) the block XA is powered only at 2: "unstackable" (A). The first dust feeds "anything" (B).
- * - A fires D (it puts the item into hopper S south of it) and locks the hopper N under D through the block NL.
- * - B toggles a copper bulb; the observer on it pulses; the pulse powers K, the torch on K goes out for two ticks and
- *   N, no longer locked, takes the item. B also locks I through W (4 ticks later, released 4 ticks later), so I
- *   refills D only after N is locked again.
- * - Under N a hopper line runs south over a redstone filter (stdlib ItemFilter) and ends in a dropper over a cactus.
+ *   (levels s and s − 1) the block XA is powered only at 2: "unstackable". That signal reaches dust on top of D and
+ *   fires it: the item goes into hopper S south of it, about 8 ticks after it arrived.
+ * - A second observer on the bulb, delayed and stretched to 8 ticks, opens N under D (a torch locks it otherwise).
+ *   N takes what is still in D – only a stackable item can be.
+ * - Under N a hopper line runs south over a redstone filter (stdlib ItemFilter) and ends in a dropper over lava.
  *
- * Ports: `in` (I), `unstackables` (south of S), `redstone` (below the filter), `clock` (the trash dropper).
+ * Earlier versions gated the input by D's own signal, or fed D from a dropper; on Fabric a second item reached D
+ * (docs/experiments/raid-farm.md).
+ *
+ * Ports: `in` (the hopper above H2), `unstackables` (south of S), `redstone` (below the filter), `clock` (the trash
+ * dropper). Throughput: one item per 24 game ticks, 3,000/h (the farm averages about 2,100 drops/h).
  */
 export const DropSorter = component(
   {
     name: "DropSorter",
-    description: "Splits raid drops: unstackables south, redstone down, the rest to a cactus.",
+    description: "Splits raid drops, one per 24 ticks: unstackables south, redstone down, the rest into lava.",
     status: "draft",
-    params: { perRaid: {} as Readonly<Record<string, number>>, raidsPerHour: 0 },
+    params: { perRaid: {} as Readonly<Record<string, number>>, raidsPerHour: 0, trash: "lava" as "lava" | "chest" },
   },
-  (c, { perRaid, raidsPerHour }) => {
+  (c, { perRaid, raidsPerHour, trash: sink }) => {
     const support = () => c.materialBlock(M.support);
     const wire = (p: Vec3, sides: Record<string, string>, under = true) => {
       c.block(B.of("minecraft:redstone_wire", { north: "none", east: "none", south: "none", west: "none", power: 0, ...sides })).at(p);
       if (under) c.block(support()).at([p[0], p[1] - 1, p[2]]);
     };
-    const repeater = (p: Vec3, towards: "north" | "east" | "south" | "west", delay: 1 | 2 = 1) => {
+    const repeater = (p: Vec3, towards: "north" | "east" | "south" | "west", delay: 1 | 2 | 3 | 4 = 1) => {
       c.block(B.repeater(delay).signalTowards(towards)).at(p);
       c.block(support()).at([p[0], p[1] - 1, p[2]]);
     };
-    const input = c.block(B.hopper().outputTo("down")).at([0, 1, 0]);
+    // Input from the side: hopper Hin → hopper H2 → D. (Nothing may sit on D: a dropper also fires when the cell
+    // above it is powered, and a locked hopper there is powered.) H2 is locked by the torch T_H except for a 4-tick
+    // window per period, so it passes one item (a hopper waits 8 ticks after each push).
+    const input = c.block(B.hopper().outputTo("down")).at([-1, 1, 0]);
+    c.block(B.hopper().outputTo("east")).at([-1, 0, 0]);
     c.block(B.dropper().outputTo("south")).at([0, 0, 0]);
     const s = c.block(B.hopper().outputTo("south")).at([0, 0, 1]);
     c.block(B.hopper().outputTo("down")).at([0, -1, 0]);
-    // Comparator north of D; NL under it is N's A-lock block
+    // Comparator north of D, two dust, XA
     c.block(B.comparator().signalTowards("north")).at([0, 0, -1]);
     c.block(support()).at([0, -1, -1]);
-    wire([0, 0, -2], { north: "side", south: "side", east: "side", west: "side" });
+    wire([0, 0, -2], { north: "side", south: "side" });
     wire([0, 0, -3], { north: "side", south: "side" });
     c.block(support()).at([0, 0, -4]);
-    // A taps on XA, B taps on the first dust
-    repeater([-1, 0, -4], "west");
+    // "Unstackable": a repeater reads XA; dust up and round to D's top, where it powers D
     repeater([1, 0, -4], "east");
-    repeater([-1, 0, -2], "west", 2);
-    repeater([1, 0, -2], "east", 2);
-    // B east: bulb and observer; the pulse runs to K
-    c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([2, 0, -2]);
-    c.block(B.observer().watching("west")).at([3, 0, -2]);
-    wire([4, 0, -2], { south: "side", north: "side" });
-    wire([4, 0, -1], { north: "side", south: "side" });
-    wire([4, 0, 0], { north: "side", west: "side" });
-    wire([3, -1, 0], { east: "up", west: "side" });
-    const k = c.block(support()).at([2, -1, 0]);
+    wire([2, 0, -4], { west: "side", south: "up" });
+    for (const z of [-3, -2, -1, 0]) wire([2, 1, z], { north: "side", south: "side" });
+    wire([2, 1, 1], { north: "side", west: "side" });
+    wire([1, 1, 1], { east: "side", west: "side" });
+    wire([0, 1, 1], { east: "side", north: "side" }, false);
+    wire([0, 1, 0], { south: "side", north: "side" }, false);
+    // N is locked by the torch T_N (east of N, on block P_N) except in its window
     c.block(B.of("minecraft:redstone_wall_torch", { facing: "west", lit: true })).at([1, -1, 0]);
-    // A west: fires D through the repeater west of it
-    wire([-2, 0, -4], { east: "side", west: "side" });
-    wire([-3, 0, -4], { east: "side", west: "side" });
-    wire([-4, 0, -4], { east: "side", south: "side" });
-    for (const z of [-3, -2, -1]) wire([-4, 0, z], { north: "side", south: "side" });
-    wire([-4, 0, 0], { north: "side", east: "side" });
-    wire([-3, 0, 0], { west: "side", east: "side" });
-    wire([-2, 0, 0], { west: "side", east: "side" });
-    repeater([-1, 0, 0], "east");
-    // Cuts the up-connection between the fire line and the input lock
-    c.block(support()).at([-2, 1, 0]);
-    // B west: up onto W, which locks I
-    wire([-2, 0, -2], { east: "side", south: "up" });
-    wire([-2, 1, -1], { north: "side", east: "side" });
-    wire([-1, 1, -1], { west: "side", east: "side" });
-    c.block(support()).at([0, 1, -1]);
-    // A east: down and into NL through a repeater
-    wire([2, 0, -4], { west: "side", south: "side" });
-    wire([2, 0, -3], { north: "side", south: "side" });
-    wire([2, -1, -2], { north: "side", south: "side" });
-    wire([2, -1, -1], { north: "side", west: "side" });
-    c.block(B.repeater(1).signalTowards("west")).at([1, -1, -1]);
-    c.block(support()).at([1, -2, -1]);
-    // Above the torch and below it: air (a block above would be strongly powered and fire D)
-    c.keepClear([1, 0, 0], [1, -2, 0]);
-    c.essential([k], "the pulse block: the torch on it locks N except for two ticks per stackable item");
+    const pN = c.block(support()).at([2, -1, 0]);
+    // H2's lock torch T_H (west of H2, on block P_H); dust on P_H opens the window
+    // A wall torch's facing points away from its block: facing east, it hangs on P_H west of it
+    c.block(B.of("minecraft:redstone_wall_torch", { facing: "east", lit: true })).at([-2, 0, 0]);
+    c.block(support()).at([-3, 0, 0]);
+    // The clock powers block X; the bulb on X toggles on each rising edge. Observers watch a comparator that reads
+    // the bulb, not the bulb: the bulb's `powered` state changes on both edges, and an observer on it pulses twice.
+    const clock = c.add(TorchClock, { period: 24 }).at([-9, 0, 1]);
+    c.block(support()).at([-6, 0, 1]);
+    c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([-6, 1, 1]);
+    // H2's window: comparator north of the bulb, observer, repeater (stretches the 2-tick pulse to 4: a torch misses
+    // 2-tick pulses), dust onto P_H
+    c.block(B.comparator().signalTowards("north")).at([-6, 1, 0]);
+    c.block(support()).at([-6, 0, 0]);
+    c.block(B.observer().watching("west")).at([-5, 1, 0]);
+    repeater([-4, 1, 0], "east", 2);
+    wire([-3, 1, 0], { west: "side", east: "side" }, false);
+    // N's window, later: comparator south of the bulb, observer, repeater (8-tick pulse), a line to a second delay-4
+    // repeater that powers P_N
+    c.block(B.comparator().signalTowards("south")).at([-6, 1, 2]);
+    c.block(support()).at([-6, 0, 2]);
+    c.block(B.observer().watching("west")).at([-5, 1, 2]);
+    repeater([-4, 1, 2], "east", 4);
+    wire([-3, 1, 2], { west: "side", south: "side" });
+    wire([-3, 1, 3], { north: "side", south: "side" });
+    const keep: Vec3[] = [[1, 0, 0], [1, -2, 0], [0, 1, -1], [-1, 1, -1], [-1, 1, 1], [-2, 1, 0], [-2, -1, 0], [-1, -1, 0], [1, -1, -1], [1, -1, 1]];
+    c.keepClear(...keep);
+    // East along z = 4, down two steps, into a second delay-4 repeater that powers P_N
+    wire([-3, 1, 4], { north: "side", east: "side" });
+    for (let x = -2; x <= 2; x++) wire([x, 1, 4], { east: "side", west: "side" });
+    wire([3, 1, 4], { west: "side", north: "side" });
+    wire([3, 0, 3], { south: "up", north: "side" });
+    wire([3, -1, 2], { south: "up", west: "side" });
+    wire([2, -1, 2], { east: "side", north: "side" });
+    repeater([2, -1, 1], "north", 4);
+    c.keepClear([3, 1, 3], [3, 0, 2]);
+    void pN;
+    c.input("tick", [-6, 0, 1], { kind: "signal", description: "the sorter's clock" });
+    c.connect(clock.port("out"), c.port("tick"));
 
     // Stackables: a line south under N, over the redstone filter, into the trash
     for (let z = 0; z <= 5; z++) c.block(B.hopper().outputTo("south")).at([0, -2, z]);
@@ -417,14 +482,21 @@ export const DropSorter = component(
     c.connect(c.port("line"), filter.port("in"));
     c.expose("redstone", filter.port("out"));
     const trash = c.block(B.dropper().outputTo("down")).at([0, -3, 6]);
-    c.block(B.cactus()).at([0, -4, 6]);
-    c.block(B.of("minecraft:sand")).at([0, -5, 6]);
-    c.keepClear([1, -4, 6], [-1, -4, 6], [0, -4, 5], [0, -4, 7]);
-    c.essential([trash], "drops what is neither unstackable nor redstone onto the cactus");
+    if (sink === "lava") {
+      // A lava source in a closed cell burns what the dropper throws in. A cactus let about half the items bounce
+      // off onto the floor (Fabric, docs/experiments/raid-farm.md).
+      c.block(B.of("minecraft:lava", { level: 0 })).at([0, -4, 6]);
+      for (const p of [[1, -4, 6], [-1, -4, 6], [0, -4, 5], [0, -4, 7], [0, -5, 6]] as const) c.block(M.wall).at(p);
+    } else {
+      // Test benches: a chest instead of the lava counts what would be destroyed
+      c.block(B.chest()).at([0, -4, 6]);
+    }
+    c.essential([trash], "drops what is neither unstackable nor redstone into the lava");
 
     c.input("in", input);
     c.input("clock", trash, { kind: "signal", description: "pulses fire the trash dropper" });
     c.output("unstackables", s.neighbor("south"));
+    void input;
     const unstackable = ["minecraft:totem_of_undying", "minecraft:saddle"];
     for (const [item, n] of Object.entries(perRaid)) {
       if (unstackable.includes(item)) c.produces("unstackables", item, n * raidsPerHour, "game-mechanic", "per raid × raids per hour (docs/designs/raid-farm.md)");
@@ -464,8 +536,8 @@ export const VillageCore = component(
 );
 
 /**
- * The omen clock: a torch clock divided by `stages` waxed copper bulbs (each toggles on its input's rising edge). The
- * observer on the last bulb pulses on each toggle; a comparator on it is high for half the period.
+ * The omen clock: a torch clock divided by `stages` waxed copper bulbs (each toggles on its input's rising edge). A
+ * comparator reads the last bulb (high for half the period); an observer on that comparator pulses on each toggle.
  *
  * Ports: `half` (signal, observer pulse every period/2), `full` (comparator: high for half the period, one rising
  * edge per period). The clock's lever (saved off) is the farm's on/off switch.
@@ -485,10 +557,12 @@ export const OmenClock = component(
       }
     }
     const last = 3 + 2 * (stages - 1);
-    c.block(B.observer().watching("west")).at([last + 1, 0, 0]);
+    // A comparator reads the last bulb; the observer watches the comparator, which changes only when the bulb toggles
+    // (an observer on the bulb itself would also pulse on each change of its input: docs/experiments/raid-farm.md)
     c.block(B.comparator().signalTowards("south")).at([last, 0, 1]);
     c.block(M.support).at([last, -1, 1]);
-    c.output("half", [last + 2, 0, 0], { kind: "signal", optional: true, description: `2-tick pulse every ${(torchClockPeriod(base) * 2 ** stages) / 2} game ticks` });
+    c.block(B.observer().watching("west")).at([last + 1, 0, 1]);
+    c.output("half", [last + 2, 0, 1], { kind: "signal", optional: true, description: `2-tick pulse every ${(torchClockPeriod(base) * 2 ** stages) / 2} game ticks` });
     c.output("full", [last, 0, 2], { kind: "signal", optional: true, description: `high for ${(torchClockPeriod(base) * 2 ** stages) / 2} of every ${torchClockPeriod(base) * 2 ** stages} game ticks` });
     c.note(`Period ${torchClockPeriod(base) * 2 ** stages} game ticks: the torch clock (${torchClockPeriod(base)}) halved ${stages} times. Build the bulbs unlit.`);
   },
@@ -560,7 +634,7 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
   {
     f.add(VillageCore).at([0, 0, 0]);
     f.add(SpawnDeck, { pushPeriod: o.pushPeriod }).at([-2, DECK_Y, 0]);
-    const floor = f.add(KillFloor).at([-4, KILL_Y, -4]);
+    const floor = f.add(KillFloor).at([-5, KILL_Y, -5]);
     const sorter = f.add(DropSorter, { perRaid: model.perRaid, raidsPerHour: model.raidsPerHour }).at([-4, KILL_Y - 2, 1]);
     f.connect(floor.port("out"), sorter.port("in"));
 
@@ -597,8 +671,8 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
     f.note("Step 1 – Site: the bed must be at least 98 blocks above every block within 105 blocks horizontally (the deck then sits 94 above it), or the farm stands over ocean at least 105 blocks from land. Anything raiders could spawn on within that range spoils the waves.");
     f.note("Step 2 – Build with Litematica. Fill the filter hoppers and reference droppers as their notes say. Bring one villager into the pen; wait until it has claimed the bed (green particles).");
     f.note("Step 3 – Inventory: every slot a FULL stack of anything except the selected hotbar slot, which stays empty; nothing in the offhand. The bottle lands in the only empty slot and the held right-click drinks it.");
-    f.note(`Step 4 – Fill the bottle chest above the player with ominous bottles (${model.bottlesPerHour.toFixed(1)} an hour), flip the deck clock's lever (pusher) and then this clock's lever. Stand in the marked cell, look at the glass in front of you (not the chest, not the bed) and hold right-click.`);
-    f.note(`Step 5 – Every few hours: take the full boxes of totems and saddles out of the double chest (totems to /orders, saddles to /sell), refill empty shulker boxes and bottles.`);
+    f.note(`Step 4 – Fill the bottle chest above the player with ominous bottles (${model.bottlesPerHour.toFixed(1)} an hour), flip the deck clock's lever (pusher), the sorter clock's lever, the trash clock's lever and then this clock's lever. Stand in the marked cell, look at the glass in front of you (not the chest, not the bed) and hold right-click.`);
+    f.note(`Step 5 – Every few hours: take the full boxes of totems and saddles out of the double chest (totems to /orders, saddles to /sell), refill empty shulker boxes and bottles. Never let the empty boxes run out: when the totem loader stops, the sorter cannot pass totems on and sends them into the lava (Fabric, docs/experiments/raid-farm.md).`);
     for (const [item, n] of Object.entries(model.perRaid)) {
       if (["minecraft:totem_of_undying", "minecraft:saddle", "minecraft:redstone"].includes(item)) {
         f.delivers(item, n * model.raidsPerHour, "game-mechanic", `${n.toFixed(2)} per raid × ${model.raidsPerHour.toFixed(2)} raids/h (clock ${model.clock.period} game ticks); Hard, ${o.bottlesPerRaid} bottle(s) per raid`);

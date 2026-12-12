@@ -16,9 +16,9 @@ describe("raid farm", () => {
   it("drops a ravager (100 health) and its rider dead, from a strip within the spawn height limit", () => {
     assert.ok(fallDamage(FALL) >= 100);
     assert.ok(DECK_Y + 1 <= RAID_RULES.spawnHeightLimit);
-    // On top of the extended slime too
-    assert.ok(DECK_Y + 2 <= RAID_RULES.spawnHeightLimit);
-    assert.ok(DECK_Y + 2 < RAID_RULES.leaveDistance);
+    // Not on top of the extended slime (body height, y + 2): raiders there were out of the push's reach (Fabric)
+    assert.ok(DECK_Y + 3 > RAID_RULES.spawnHeightLimit);
+    assert.ok(DECK_Y + 3 < RAID_RULES.leaveDistance);
     // The player is in the bed's section or the next, whatever the section boundaries: a village
     assert.ok(Math.abs(PLAYER[1]) <= 16);
   });
