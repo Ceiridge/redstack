@@ -20,6 +20,7 @@ import {
   torchClockPeriod,
   type Recipe,
   ShulkerLoader,
+  SettleChute,
   ShulkerUnloader,
   SmelterArray,
   SupplyChest,
@@ -42,6 +43,30 @@ import { compactMossScenario, compactMossReserveScenario, compactMossRestartScen
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
 
 const CROPS = ["items", "block-updates", "random-ticks", "fake-player"] as const;
+
+/**
+ * The SettleChute alone, nobody taking its item: the item on the plate despawns after 6,000 game ticks, the plate
+ * releases and the dropper drops the next one. Exactly one item lies there at any time, so the stock falls by one per
+ * item lifetime (about 6,030 game ticks with the release delay), five in 30,000 game ticks from the first drop on.
+ * An observer on the plate fired on both edges and dropped two per lifetime. mc-tick models item entities, cobwebs
+ * and plates; on Fabric the same holds (pumpkin-carving-station-shears).
+ */
+export function settleChuteIdleScenario() {
+  const r = assembly("settle-chute-idle", (f) => void f.add(SettleChute).at([0, 0, 0])).resolve();
+  const item = "minecraft:shears";
+  const dropper: Vec3 = [0, 2, 0];
+  const stock = [[-1, 3, 0], [-1, 2, 0], dropper] as Vec3[];
+  return scenario(r, {
+    requires: ["items", "redstone", "block-updates"],
+    world: { terrain: "flat", groundY: -2 },
+    durationTicks: 30_000,
+    sampleEveryTicks: 1_000,
+    // Into the dropper: the lit torch fires it as the chute is placed, the first item lands on the plate
+    actions: [{ type: "insert", at: dropper, item, count: 9, stack: 1 }, { type: "insert", at: [-1, 3, 0], item, count: 27, stack: 1 }],
+    measure: { containers: stock, items: [item] },
+    expectations: [{ type: "stock-range", item, min: 31, max: 31, at: "end" }],
+  });
+}
 
 /** A second discharge must work without touching the latch. The last 22 items must stay upstream. */
 export function batchHopperScenario() {
@@ -594,9 +619,12 @@ export const scenarios: Record<string, () => Scenario> = {
   "batch-hopper": batchHopperScenario,
   "kelp-farm-mirrored": () => kelpFarmScenario(true),
   "kelp-twin": kelpTwinScenario,
+  "settle-chute-idle": settleChuteIdleScenario,
   "pumpkin-carving-station": () => carvingStationScenario(),
   // A palette restyles 25 blocks and decoration adds 9; the station must work the same
   "pumpkin-carving-station-deepslate": () => ({ ...carvingStationScenario(undefined, 6_000, { palette: "deepslate", decor: true }), name: "pumpkin-carving-station-deepslate" }),
+  // One hour: worn-out shears alone take 18.9 an hour; a spare that lies too long despawns and adds to it
+  "pumpkin-carving-station-shears": () => ({ ...carvingStationScenario(undefined, 72_000, {}, 20), name: "pumpkin-carving-station-shears", repeats: 1, sampleEveryTicks: 6_000 }),
   "cactus-row-fence": () => cactusSurvival("row", "fence"),
   "cactus-row-glass": () => cactusSurvival("row", "glass"),
   "cactus-ring-fence": () => cactusSurvival("ring", "fence"),

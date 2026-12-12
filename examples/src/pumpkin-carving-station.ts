@@ -29,10 +29,10 @@
  * Feed:
  * - **Pumpkins:** An observer watches the repeater in A's line, which switches once per carving. Its pulse fires
  *   the dropper above the player, which drops one pumpkin into the offhand.
- * - **Shears:** One or two spare pairs lie on a pressure plate beside the player. When the shears in hand break, the
- *   player picks up a spare. An observer on the plate fires the dropper above it whenever the plate changes, and a
- *   cobweb under the dropper makes the new pair sink straight onto the plate. The player's other 35 slots must hold
- *   full stacks, or a spare is taken at once.
+ * - **Shears:** Exactly one spare pair lies on a pressure plate beside the player. When the shears in hand break, the
+ *   player picks it up. The plate releases, a torch beside the dropper above it lights and fires it, and a cobweb
+ *   under the dropper makes the new pair sink straight onto the plate. No spare lies long enough to despawn. The
+ *   player's other 35 slots must hold full stacks, or a spare is taken at once.
  *
  * Outputs: three hopper paths.
  * - Hc takes the carved pumpkins.
@@ -88,7 +88,7 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
     }
     // Stock for about four hours, at the feeder chest's height on the west side, so the box does not grow. Chests
     // face east; a left half joins the half south of it. Each chest half sits on a hopper.
-    const stock = (x: number, z: number, type: "left" | "right", hopper: "north" | "south" | "east") => {
+    const stock = (x: number, z: number, type: "left" | "right" | "single", hopper: "south" | "east") => {
       f.block(B.chest().with({ facing: "east", type })).at([x, 3, z]);
       f.block(B.hopper().outputTo(hopper)).at([x, 2, z]);
     };
@@ -98,17 +98,16 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
       stock(-3, z, type, "east");
       stock(-2, z, type, z === 0 ? "east" : "south");
     }
-    // Shears: one more double chest in row x = -2, passing north then east into the chute's hopper. A spare that
-    // lies on the plate longer than five minutes despawns, so the station uses about 25 shears an hour, not 19.
-    stock(-2, 1, "left", "east");
-    stock(-2, 2, "right", "north");
+    // Shears: 18.9 an hour, as the chute keeps exactly one spare and none despawns. The chute's double chest and one
+    // more chest in row x = -2, passing east into the chute's hopper: 81 shears, 4.3 hours, longer than the pumpkins.
+    stock(-2, 1, "single", "east");
     f.note("Pumpkins: fill the double chest over the dropper and the four west of it (270 stacks, about 3.8 hours).", [-2, 3, 0]);
-    f.note("Shears: fill this double chest and the one east of it (108 shears, about 4 hours).", [-2, 3, 1]);
+    f.note("Shears: fill this chest and the double chest east of it (81 shears, about 4.3 hours).", [-2, 3, 1]);
   }
 
   const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
   const stockNote = storage === "shulkers"
-    ? "Step 5 – About every 3.5 hours: refill pumpkins (270 stacks in the chest over the dropper and the four west of it), shears (108 in the two double chests by the plate) and empty shulker boxes (54 for the seeds, 27 for the carved pumpkins), and take the full boxes out of the two collecting double chests below. /sell takes full boxes."
+    ? "Step 5 – About every 3.5 hours: refill pumpkins (270 stacks in the chest over the dropper and the four west of it), shears (81 in the chests by the plate) and empty shulker boxes (54 for the seeds, 27 for the carved pumpkins), and take the full boxes out of the two collecting double chests below. /sell takes full boxes."
     : `Step 5 – Every 45 minutes: refill pumpkins (${Math.round(PUMPKINS_PER_HOUR / 64)} stacks an hour) and shears (${Math.ceil(shearsPerHour)} an hour), empty or sell the chest towers. Full towers stop the seeds first; pumpkins keep being carved.`;
   f.note(storage === "shulkers"
     ? "Step 1 – Dig: a room of 10 × 10 × 6 blocks (X × Y × Z); the shulker loaders sit up to 6 blocks below the floor you stand on."
@@ -131,8 +130,12 @@ export const carvingStationChests = pumpkinCarvingStation("chests");
 /**
  * A Carpet fake player holds right-click (every 4 game ticks) with shears in the main hand and pumpkins in the
  * offhand; every other slot holds a full stack. Measures carved pumpkins and seeds in the chest towers.
+ *
+ * `shearsPerHour`: also count the input stock and expect the shears to fall by at most this many an hour. Worn-out
+ * shears alone take 4,500 / 238 = 18.9 an hour; spares that despawn add to it. Pumpkins: one per carving; a pumpkin
+ * dropper that fires without a carving shows as more pumpkins taken than carved.
  */
-export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, look: ResolveOptions = {}): Scenario {
+export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, look: ResolveOptions = {}, shearsPerHour?: number): Scenario {
   const r = station.resolve(look);
   const origin = (type: string) => [...r.instances.values()].find((i) => i.template.typeName === type)!.origin;
   const chute = origin("SettleChute");
@@ -142,6 +145,14 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
   // hopper), so the rate does not jump by whole boxes
   const inFlight = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper" || /shulker_box$/.test(b.block.id)).map((b) => b.pos);
   const output = [...chestsOf("ChestTower"), ...chestsOf("DoubleChest"), ...inFlight];
+  // Shears: the chute's chest and the station's own stock chests from z = 1 on (pumpkins north of it)
+  const shearsChests = [...chestsOf("SettleChute"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] >= 1)];
+  // The stock counted: those chests and the chute's dropper (its hopper is counted as in flight)
+  const shearsStock = [...shearsChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && b.instanceId.startsWith("SettleChute")).map((b) => b.pos)];
+  const countShears = shearsPerHour !== undefined;
+  // Pumpkins: the feeder's and the station's stock chests (north of z = 1) and the feeder's dropper
+  const pumpkinChests = [...chestsOf("PulseFeeder"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] < 1)];
+  const pumpkinStock = [...pumpkinChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && b.instanceId.startsWith("PulseFeeder")).map((b) => b.pos)];
   return scenario(r, {
     requires: ["items", "block-updates", "redstone", "fake-player"],
     world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
@@ -155,17 +166,21 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
       // Both halves of the pumpkin chest and the shears chest
       // Every chest half the operator fills: pumpkins (feeder and stock), shears, empty boxes
       // (the station's own stock chests: pumpkins north of z = 1, shears from z = 1 on)
-      ...[...chestsOf("PulseFeeder"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] < 1)].map((at) => ({ type: "insert" as const, at, item: "minecraft:pumpkin", count: 27 * 64 })),
-      ...[...chestsOf("SettleChute"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] >= 1)].map((at) => ({ type: "insert" as const, at, item: "minecraft:shears", count: 27, stack: 1 })),
+      ...pumpkinChests.map((at) => ({ type: "insert" as const, at, item: "minecraft:pumpkin", count: 27 * 64 })),
+      ...shearsChests.map((at) => ({ type: "insert" as const, at, item: "minecraft:shears", count: 27, stack: 1 })),
       ...chestsOf("SupplyChest").map((at) => ({ type: "insert" as const, at, item: "minecraft:shulker_box", count: 27, stack: 1 })),
       { type: "hold-use", lookAt: [3, 0.5, 0.5], mainHand: "minecraft:shears", offHand: { item: "minecraft:pumpkin", count: 32 } },
       // One spare on the plate, thrown while the player holds shears
       { type: "drop", at: chute, item: "minecraft:shears", count: 1 },
     ],
-    measure: { containers: output, items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds"] },
+    measure: countShears
+      ? { containers: [...output, ...shearsStock, ...pumpkinStock], items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds", "minecraft:shears", "minecraft:pumpkin"] }
+      : { containers: output, items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds"] },
     expectations: [
       { type: "rate-at-least", item: "minecraft:carved_pumpkin", perHour: 0.95 * PUMPKINS_PER_HOUR },
       { type: "matches-flow-model", tolerance: 0.05 },
+      // Consumption is a negative rate of the stock
+      ...(countShears ? [{ type: "rate-at-least" as const, item: "minecraft:shears", perHour: -shearsPerHour }] : []),
     ],
   });
 }

@@ -212,7 +212,7 @@ Work:
 - [x] What makes a build big: the `extent` check names the outer layers that hold few blocks but much of the box (the carving station went from 630 to 432 cells with it)
 - [ ] Squeeze: move docked components closer while checks and the game test pass (only where parts are not pinned by their ports)
 - [x] Layout search that keeps hoppers and mechanisms away from foreign redstone (it put a stock hopper beside the carving station's sensor dust): the `possible-crosstalk` rules plus power through a block in between are hard constraints; 12 TNT-farm shulker loaders went from 10 crosstalk warnings to none
-- [ ] A spare-tool chute that keeps exactly one spare (the second one despawns: about 25 shears/h instead of 19)
+- [x] A spare-tool chute that keeps exactly one spare: the plate's inverted level fires the dropper, so only a release drops the next one (carving station: 18.5 shears/h instead of 26, none despawned; `settle-chute-idle` on mc-tick)
 - [x] A release check, `redstack release`: static checks for the default build and every palette (with `--decor` also decorated), the module's scenarios on the chosen backend (one the backend cannot run counts as skipped, not passed: exit 3), the schematic for the target client (`--data-version`) read back and compared with the design (blocks, box, block ids, filled containers, conversion losses), the viewer of the published look; `release.json` with the figures
 - [x] A long confirmation run after `shrink`: `redstack release <module> --backend fabric --ticks n` runs the edited design's scenarios for n game ticks without stopping early
 

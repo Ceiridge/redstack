@@ -18,6 +18,7 @@ import {
   KelpBonemealCore,
   PatternCrafter,
   PlayerPickup,
+  SettleChute,
   SupplyChest,
   cactusGrowthPerHour,
   containerSignal,
@@ -111,6 +112,27 @@ describe("HopperLine", () => {
     };
     assert.equal(rate(), 9000);
     assert.equal(rate(withSettings(VANILLA_26_3, { id: "fast", hopperTransferTicks: 4 })), 18_000);
+  });
+});
+
+describe("SettleChute", () => {
+  // The dropper must fire only when the plate releases. An observer on the plate fired on both edges and kept a
+  // second item there that despawned (docs/experiments/pumpkin-carving.md); mc-tick scenario settle-chute-idle.
+  it("drives the dropper with the plate's inverted level, not with edges", () => {
+    const r = assembly("chute", (c) => void c.add(SettleChute).at([0, 0, 0])).resolve();
+    const at = new Map([...r.blocks.values()].map((b) => [key(b.pos), b.block]));
+    const id = (p: [number, number, number]) => at.get(key(p))?.id;
+    assert.equal([...r.blocks.values()].filter((b) => b.block.id === "minecraft:observer").length, 0);
+    assert.equal(id([0, 0, 0]), "minecraft:oak_pressure_plate");
+    assert.equal(id([0, 2, 0]), "minecraft:dropper");
+    // The plate's level goes into a repeater; the dropper's only powered neighbour is a lit torch
+    const repeater = at.get(key([1, 0, 0]));
+    assert.equal(repeater?.id, "minecraft:repeater");
+    assert.equal(repeater?.props["facing"], "west", "the repeater's input is the plate");
+    const around = (["north", "south", "east", "west", "up"] as const).map((d) => at.get(key(add([0, 2, 0], DIR_VECTORS[d]))));
+    assert.deepEqual(around.filter((b) => b && /redstone|repeater|comparator|observer/.test(b.id)).map((b) => b!.id), ["minecraft:redstone_torch"]);
+    // Alone its port is unconnected; nothing else may be reported
+    assert.deepEqual(errorsAndWarnings(r).filter((d) => d.code !== "unconnected-port"), []);
   });
 });
 
