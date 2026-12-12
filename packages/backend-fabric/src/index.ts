@@ -186,7 +186,12 @@ export class FabricCarpetBackend implements TestBackend {
     const clo = w([0, 1, 2].map((i) => Math.min(lo[i]! - this.#opts.origin[i]!, CLEAR_MIN[i]!)) as unknown as Vec3);
     const chi = w([0, 1, 2].map((i) => Math.max(hi[i]! - this.#opts.origin[i]!, CLEAR_MAX[i]!)) as unknown as Vec3);
     await server.ok(`forceload add ${clo[0]} ${clo[2]} ${chi[0]} ${chi[2]}`, /added|already|marked/i);
-    await server.ok(`fill ${clo.join(" ")} ${chi.join(" ")} minecraft:air strict`, /./);
+    // In slices across x: one fill may change at most max_block_modifications blocks, and a larger one fails
+    // with a message that names no error word (a 4-bit adder's bench left the previous build standing)
+    const perSlice = Math.max(1, Math.floor(500_000 / ((chi[1] - clo[1] + 1) * (chi[2] - clo[2] + 1))));
+    for (let x = clo[0]; x <= chi[0]; x += perSlice) {
+      await server.ok(`fill ${x} ${clo[1]} ${clo[2]} ${Math.min(chi[0], x + perSlice - 1)} ${chi[1]} ${chi[2]} minecraft:air strict`, /Successfully filled|No blocks were filled|filled/i);
+    }
     const killAll = `kill @e[type=!player,x=${clo[0]},y=${clo[1]},z=${clo[2]},dx=${chi[0] - clo[0]},dy=${chi[1] - clo[1]},dz=${chi[2] - clo[2]}]`;
     await server.ok(killAll, /./);
     // Let ticks still scheduled by the previous run (observers, pistons, fluids)
