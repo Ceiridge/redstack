@@ -62,7 +62,10 @@ export type Action =
    * side the block faces), then returns to the AFK spot.
    */
   | { readonly type: "use"; readonly at: Vec3; readonly from?: Vec3 }
-  /** Spawns loose items (entities) in the middle of a cell, in stacks of 64, at rest – a burst for collectors and streams */
+  /**
+   * Spawns loose items (entities) in the middle of a cell, in stacks of 64, at rest – a burst for collectors and
+   * streams. A fractional coordinate moves the point: x + 0.5 drops on the boundary to the next cell (a lane's seam).
+   */
   | { readonly type: "drop"; readonly at: Vec3; readonly item: string; readonly count: number }
   /**
    * The AFK player holds right-click from the AFK spot until the run ends, like an AFK player in survival:
