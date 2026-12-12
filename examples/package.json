@@ -19,7 +19,8 @@
     "@redstack/testing": "workspace:*",
     "@redstack/flow": "workspace:*",
     "@redstack/viz": "workspace:*",
-    "@redstack/nucleation": "workspace:*"
+    "@redstack/nucleation": "workspace:*",
+    "@redstack/logic": "workspace:*"
   },
   "license": "MIT"
 }

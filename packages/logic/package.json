@@ -1,0 +1,24 @@
+{
+  "name": "@redstack/logic",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Redstone logic: characterised cells with declared tick delays, gates in code, timing analysis and testbenches",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@redstack/core": "workspace:*",
+    "@redstack/mechanics": "workspace:*",
+    "@redstack/testing": "workspace:*"
+  },
+  "devDependencies": {
+    "@redstack/backend-mctick": "workspace:*"
+  },
+  "license": "MIT"
+}

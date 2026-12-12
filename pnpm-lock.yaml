@@ -32,6 +32,9 @@ importers:
       '@redstack/flow':
         specifier: workspace:*
         version: link:../../packages/flow
+      '@redstack/logic':
+        specifier: workspace:*
+        version: link:../../packages/logic
       '@redstack/market-donut':
         specifier: workspace:*
         version: link:../../packages/market-donut
@@ -65,6 +68,9 @@ importers:
       '@redstack/flow':
         specifier: workspace:*
         version: link:../packages/flow
+      '@redstack/logic':
+        specifier: workspace:*
+        version: link:../packages/logic
       '@redstack/mechanics':
         specifier: workspace:*
         version: link:../packages/mechanics
@@ -114,6 +120,22 @@ importers:
       '@redstack/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/logic:
+    dependencies:
+      '@redstack/core':
+        specifier: workspace:*
+        version: link:../core
+      '@redstack/mechanics':
+        specifier: workspace:*
+        version: link:../mechanics
+      '@redstack/testing':
+        specifier: workspace:*
+        version: link:../testing
+    devDependencies:
+      '@redstack/backend-mctick':
+        specifier: workspace:*
+        version: link:../backend-mctick
 
   packages/market-donut:
     dependencies:
