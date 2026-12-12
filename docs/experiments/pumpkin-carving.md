@@ -108,6 +108,22 @@ The module was 110 lines of single blocks with coordinates. It is now six stdlib
 
 **Barrels:** whole stacks with the most margin for signal 6 are 11 (618–740 items give 6). The 10 stacks of version 2 work too.
 
+## Shrinking by test (2026-12-12)
+
+`redstack shrink` removed blocks one at a time and kept a removal only while the scenario passed with the same output.
+
+| Run | Result |
+|---|---|
+| First run, 3,000-tick trials | 89 → 75 blocks, but the confirmation fell to **2,520 carved/h** |
+| Fixed run, full-length trials | 89 → **84 blocks**, confirmation 4,478/h (unchanged) |
+
+**Why the first run was wrong:**
+- **Supports:** comparators, repeaters and dust placed by command stay on air, so their supports looked unneeded. A player cannot place them there. Now a removal that adds a static-check finding is refused without a game run.
+- **The floor under the player:** the backend lays glass where the design has no floor, which hid the loss. That floor is now kept.
+- **Short trials:** without the block under the pressure plate the plate is gone, and the first shears break only after about 3,800 game ticks. Trials now last as long as the scenario.
+
+**Not needed:** the walls north and south of P, left over from version 1, and the glass above the chest towers (a chest opens with air above it). The cobweb and the plate walls are marked essential: without them a spare shears falls beside the plate only now and then.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).

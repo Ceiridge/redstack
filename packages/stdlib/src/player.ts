@@ -58,10 +58,9 @@ export const AfkClicker = component(
     c.keepClear([0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [reach, 0, 0]);
     const guard = c.block(c.material(clickGuard)).at([reach - 1, 0, 0]);
 
-    // P: walls north and south, the backstop the offhand places against, the piston above, the hopper below
+    // P: the backstop the offhand places against, the piston above, the hopper below. Walls beside P are not
+    // needed (redstack shrink, 2026-12-12).
     c.block(solid).at([reach + 1, 0, 0]);
-    c.block(solid).at([reach, 0, -1]);
-    c.block(c.material(M.glass)).at([reach, 0, 1]);
     const piston = c.block(B.piston().pushing("down")).at([reach, 1, 0]);
     const collector = c.block(B.hopper().outputTo("down")).at([reach, -1, 0]);
 
