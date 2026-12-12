@@ -13,6 +13,7 @@
  *   redstack economy <module.js> [--prices f.json] [--fee 0.05] [--ms-per-tick n]
  *                                              in and out per hour, build cost, break-even, profit
  *   redstack probe   <scenarios.js> <name...> [--at t1,t2]   a mechanism experiment in seconds: blocks and items after n ticks
+ *   redstack shrink  <scenarios.js> <name> [--ticks n] [--tolerance x] [--all]   removes blocks the test does not need
  *   redstack market <sheet|values|crafts|item> [--market sheet.csv] [--top] [--automatic] [--all]   item values through every recipe (see market-command.ts)
  *   redstack optimize <plan.json>              which farms how often at which AFK spot (see optimize-command.ts)
  *
@@ -48,6 +49,7 @@ import { toHtml, toSvg, toVizModel } from "@redstack/viz";
 import { economyCommand } from "./economy-command.js";
 import { marketCommand } from "./market-command.js";
 import { probeCommand } from "./probe-command.js";
+import { shrinkCommand } from "./shrink-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { testCommand } from "./test-command.js";
 
@@ -78,7 +80,7 @@ async function settleContext(path: string): Promise<ResolvedAssembly | undefined
 
 function usage(): never {
   console.error(
-    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n]",
+    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n]",
   );
   process.exit(2);
 }
@@ -171,10 +173,12 @@ async function main(): Promise<void> {
       trading: { type: "boolean", default: false },
       limit: { type: "string" },
       at: { type: "string" },
+      ticks: { type: "string" },
+      tolerance: { type: "string" },
     },
   });
   const [cmd, target, ...rest] = positionals;
-  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe"];
+  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
   const with3d = !values["no-3d"];
   // Findings of an in-game test, shown where they happened
@@ -199,6 +203,17 @@ async function main(): Promise<void> {
       ...(values.backend ? { backend: values.backend } : {}),
       parallel: Number(values.parallel ?? 1),
       converge: values.converge ?? false,
+    });
+    process.exit(passed ? 0 : 1);
+  }
+
+  if (cmd === "shrink") {
+    const passed = await shrinkCommand(target, rest[0], {
+      outDir: values.out ?? "out/reports",
+      ...(values.backend ? { backend: values.backend } : {}),
+      ...(values.ticks ? { ticks: Number(values.ticks) } : {}),
+      ...(values.tolerance ? { tolerance: Number(values.tolerance) } : {}),
+      all: values.all ?? false,
     });
     process.exit(passed ? 0 : 1);
   }

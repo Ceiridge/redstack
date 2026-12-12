@@ -58,8 +58,8 @@ export async function testCommand(
   return allPassed;
 }
 
-function makeBackend(id: string, index = 0, prefix = ""): TestBackend {
-  const log = (m: string) => console.error(prefix + m);
+export function makeBackend(id: string, index = 0, prefix = "", quiet = false): TestBackend {
+  const log = (m: string) => { if (!quiet) console.error(prefix + m); };
   if (id === "mc-tick") return new McTickBackend({ log });
   if (id === "horizon") {
     // Horizon (a Rust rewrite of the 26.3 server) over RCON: vanilla commands, no Carpet. Server i of the pool

@@ -27,13 +27,15 @@ export const SettleChute = component(
     const dust = (p: Vec3) => c.block(solid).below(c.block(B.of("minecraft:redstone_wire")).at(p));
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     c.block(solid).below(plate);
-    c.block(solid).nextTo(plate, "west");
-    c.block(solid).nextTo(plate, "south");
+    const walls = [c.block(solid).nextTo(plate, "west"), c.block(solid).nextTo(plate, "south")];
     // The observer fires on every change of the plate, pressed and released
     c.block(B.observer().watching("west")).nextTo(plate, "east");
     dust([2, 1, 0]);
     dust([1, 2, 0]);
     const web = c.block(B.of("minecraft:cobweb")).above(plate);
+    // Without them a spare now and then lands beside the plate, and the plate never fires the next one: after a
+    // few swaps the player has no tool. A short test rarely shows it.
+    c.essential([web, ...walls], "keeps every dropped item on the plate (docs/experiments/pumpkin-carving.md, spare shears)");
     const dropper = c.block(B.dropper().outputTo("down")).above(web);
     const hopper = c.block(B.hopper().outputTo("down")).above(dropper);
     const chest = c.block(B.chest().with({ facing: "south", type: "single" })).above(hopper);

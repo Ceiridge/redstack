@@ -188,6 +188,22 @@ Work, in this order:
 - [ ] Verilog import via Yosys instead of own logic synthesis
 - [ ] Simulation via Nucleation/redpiler
 
+### Phase 8 – Schematics worth publishing
+
+The aim: farm schematics so good that they can be published to acclaim. Two qualities count besides profit:
+
+- **Small and quick to build, never at the cost of profit.** Every block costs build time.
+- **Optionally beautiful.** Coherent palettes, decoration where a person looks (the AFK spot, the chests, the front), an impressive whole. It comes implicitly with an export option and never makes building tedious.
+
+Work:
+- [x] `redstack shrink`: removes blocks one at a time and keeps a removal only while the game test passes with the same output; `c.essential(...)` protects blocks that guard against rare events
+- [x] `sculk-crosstalk` check: tells how close two stations may stand, and where wool lets them stand closer
+- [ ] Palettes and material roles, behaviour-preserving by check (in progress)
+- [ ] Decoration near what a person sees, with a budget of extra blocks and a count in the viewer
+- [ ] Build effort in the headline and in `compare`: blocks, distinct blocks, containers to fill, notes to follow, volume; profit per hour of build time
+- [ ] Squeeze: move docked components closer while checks and the game test pass
+- [ ] A long confirmation run after `shrink`, and a release check (all scenarios, a palette render, the schematic for the target client)
+
 ## Open decisions
 - Which version does the target server run? Mechanics can differ between versions.
 - Viewer technology (phase 4)

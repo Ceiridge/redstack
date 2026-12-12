@@ -193,6 +193,11 @@ export interface ComponentTemplate {
   readonly sounds?: readonly SoundDecl[];
   /** Calibrated sculk sensors: where they listen, for which frequency, how far */
   readonly listeners?: readonly ListenerDecl[];
+  /**
+   * Blocks known to be needed although a short test may not show it (they guard against rare events, such as an
+   * item drifting off a plate once in a while). Tools that remove blocks to shrink a design keep them.
+   */
+  readonly essential?: ReadonlyArray<{ readonly at: Vec3; readonly reason: string }>;
   /** What the build delivers and what an operator puts in, per hour (see `delivers`, `needs`) */
   readonly datasheet?: readonly DatasheetEntry[];
   /** Static-check findings judged acceptable here, with the reason (see `accept`) */
@@ -291,6 +296,7 @@ export function mirrorTemplate(t: ComponentTemplate): ComponentTemplate {
     ...(t.locatedNotes ? { locatedNotes: t.locatedNotes.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.sounds ? { sounds: t.sounds.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.listeners ? { listeners: t.listeners.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
+    ...(t.essential ? { essential: t.essential.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.accepted ? { accepted: t.accepted.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     diagnostics: t.diagnostics.map((d) => (d.at ? { ...d, at: mx(d.at) } : d)),
   };
@@ -631,6 +637,7 @@ export class ComponentBuilder {
   readonly #locatedNotes: Array<{ text: string; at: Vec3 }> = [];
   readonly #sounds: SoundDecl[] = [];
   readonly #listeners: ListenerDecl[] = [];
+  readonly #essential: Array<{ at: Vec3; reason: string }> = [];
   readonly #accepted: Array<{ code: string; at: Vec3; reason: string }> = [];
   readonly #datasheet: DatasheetEntry[] = [];
   readonly #materials: MaterialUse[] = [];
@@ -923,6 +930,14 @@ export class ComponentBuilder {
     this.#listeners.push({ ...opts, at: toCells(at)[0]! });
   }
 
+  /**
+   * Marks blocks as needed even when a short test runs fine without them, with the reason (e.g. "stops the rare
+   * sideways kick of a dropped item; docs/experiments/x.md"). `redstack shrink` never removes them.
+   */
+  essential(cells: CellsArg, reason: string): void {
+    for (const at of toCells(cells)) this.#essential.push({ at, reason });
+  }
+
   note(text: string, at?: CellArg): void {
     if (at) this.#locatedNotes.push({ text, at: toCells(at)[0]! });
     else this.#notes.push(text);
@@ -1032,6 +1047,7 @@ export class ComponentBuilder {
       locatedNotes: [...this.#locatedNotes],
       ...(this.#sounds.length ? { sounds: [...this.#sounds] } : {}),
       ...(this.#listeners.length ? { listeners: [...this.#listeners] } : {}),
+      ...(this.#essential.length ? { essential: [...this.#essential] } : {}),
       accepted: [...this.#accepted],
       datasheet: [...this.#datasheet],
       diagnostics,

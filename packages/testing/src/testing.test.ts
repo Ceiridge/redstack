@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assembly } from "@redstack/core";
-import { DEFAULT_CONVERGE, evaluateExpectations, ratesFromSamples, reportDiagnostics, scenario, steadyFrom, summarize } from "./index.js";
+import { B, assembly, component } from "@redstack/core";
+import { DEFAULT_CONVERGE, type TestBackend, evaluateExpectations, ratesFromSamples, reportDiagnostics, scenario, shrink, steadyFrom, summarize } from "./index.js";
 
 describe("measurement maths", () => {
   it("computes hourly rates after the warm-up", () => {
@@ -151,5 +151,39 @@ describe("steadyFrom", () => {
 
   it("is not fooled by the start-up inside its windows", () => {
     assert.equal(steadyFrom(run(1_600), 0, { ...c, minTicks: 1_200 }), undefined);
+  });
+});
+
+describe("shrink", () => {
+  it("removes blocks the test does not need, keeps needed and essential ones, and confirms", async () => {
+    const Part = component({ name: "Part" }, (c) => {
+      c.block(B.stone()).at([0, 0, 0]); // needed
+      c.block(B.stone()).at([1, 0, 0]); // decoration
+      c.block(B.glass()).at([2, 0, 0]); // decoration
+      c.essential(c.block(B.of("minecraft:cobweb")).at([3, 0, 0]), "rare event");
+      c.block(B.hopper().outputTo("down")).at([4, 0, 0]); // not a plain block: never tried
+      c.block(B.dropper().outputTo("down")).at([5, 0, 0]); // redstone: never tried
+      c.block(B.stone()).below(c.block(B.of("minecraft:redstone_wire")).at([6, 1, 0])); // a support: refused by the checks
+    });
+    const a = assembly("t", (f) => void f.add(Part).at([0, 0, 0])).resolve();
+    const s = scenario(a, { durationTicks: 100, warmupTicks: 0, sampleEveryTicks: 100 });
+    let runs = 0;
+    const backend: TestBackend = {
+      id: "fake",
+      capabilities: new Set(),
+      unsupported: () => [],
+      async run(sc) {
+        runs++;
+        const ok = sc.assembly.blocks.has("0,0,0");
+        return { schemaVersion: 1, scenario: sc.name, backend: "fake", startedAt: "", runs: [], summary: { "minecraft:stone": { mean: ok ? 100 : 10, stdev: 0 } }, expectations: [], passed: true };
+      },
+    };
+    const r = await shrink(backend, s);
+    assert.deepEqual(r.removed.map((x) => x.pos.join(",")).sort(), ["1,0,0", "2,0,0"]);
+    assert.deepEqual(r.kept.map((x) => x.pos.join(",")).sort(), ["0,0,0", "6,0,0"]);
+    assert.deepEqual(r.essential.map((x) => x.pos.join(",")), ["3,0,0"]);
+    assert.equal(r.blocksAfter, 6);
+    assert.ok(r.kept.some((x) => x.pos.join(",") === "6,0,0" && x.why.startsWith("static check")), "the support stays without a game run");
+    assert.equal(runs, 1 + 3 + 1, "baseline, one trial per plain block that passes the checks, confirmation");
   });
 });
