@@ -88,7 +88,7 @@ describe("timing analysis", () => {
     }).resolve();
     const glitch = checkTiming(b).filter((d) => d.code === "timing-glitch");
     assert.equal(glitch.length, 1);
-    assert.match(glitch[0]!.message, /q: Pin#1.out reaches it along paths of \d+, \d+ game ticks/);
+    assert.match(glitch[0]!.message, /^q: Pin#1.out \(\d+, \d+\) reaches it along paths of different delay/);
     const end = analyzeTiming(b).ends.find((e) => e.end.label === "q")!;
     assert.equal(end.maxTicks - end.minTicks, 6, "repeater at 4 (8 ticks) against one at 1 (2 ticks)");
   });

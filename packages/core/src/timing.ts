@@ -201,23 +201,29 @@ export function checkTiming(a: ResolvedAssembly): Diagnostic[] {
   if (!hasTiming(a)) return [];
   const t = analyzeTiming(a);
   const out: Diagnostic[] = [];
-  const name = (id: string) => id.slice(id.lastIndexOf("/") + 1);
+  // The slowest path names its parts by instance id; wires that add no delay are left out
+  const step = (id: string) => {
+    const t = a.instances.get(id)?.template;
+    return !(t?.typeName === "Wire" && t.params["delayTicks"] === 0);
+  };
   for (const e of t.ends) {
     out.push({
       severity: "info",
       code: "timing",
       ...(e.end.at ? { at: e.end.at } : {}),
       instances: [e.end.instanceId],
-      message: `${a.name}: ${e.end.label} settles after ${e.maxTicks} game ticks (fastest change ${e.minTicks}); slowest path ${e.critical.map(name).join(" → ")}.`,
+      message: `${a.name}: ${e.end.label} settles after ${e.maxTicks} game ticks (fastest change ${e.minTicks}); slowest path ${e.critical.filter(step).join(" → ")}.`,
     });
-    for (const f of e.from) {
-      if (f.pathTicks.length < 2) continue;
+    // One warning per end, naming every start that reaches it along paths of different delay
+    const uneven = e.from.filter((f) => f.pathTicks.length > 1);
+    if (uneven.length) {
+      const list = uneven.map((f) => `${f.from.label} (${f.pathTicks.join(", ")})`).join("; ");
       out.push({
         severity: "warning",
         code: "timing-glitch",
         ...(e.end.at ? { at: e.end.at } : {}),
-        instances: [e.end.instanceId, f.from.instanceId],
-        message: `${e.end.label}: ${f.from.label} reaches it along paths of ${f.pathTicks.join(", ")} game ticks, so it may change more than once until ${f.maxTicks} ticks after ${f.from.label} changes (a glitch). Read it after it settles, or even out the paths with repeaters.`,
+        instances: [e.end.instanceId, ...uneven.map((f) => f.from.instanceId)],
+        message: `${e.end.label}: ${list} reach${uneven.length === 1 ? "es" : ""} it along paths of different delay (game ticks), so it may change more than once before it settles after ${Math.max(...uneven.map((f) => f.maxTicks))} ticks (a glitch). Read it after it settles, or even out the paths with repeaters.`,
       });
     }
   }
