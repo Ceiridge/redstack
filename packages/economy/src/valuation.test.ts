@@ -136,3 +136,38 @@ test("seller floor: a compressed item is not sold for less than its parts bring"
   assert.equal(v2.items.get("raw_copper")!.cost, 740);
   assert.equal(v2.items.get("raw_copper_block")!.cost, 9 * 740);
 });
+
+test("a loop through remainders creates no value (honey bottle ↔ honey block, --top prices)", () => {
+  // As in the game data: the block gives its four bottles back, and taking it apart needs them again
+  const block: Conversion = { id: "honey_block", kind: "crafting", inputs: [{ options: ["honey_bottle"], count: 4 }], outputs: { honey_block: 1, glass_bottle: 4 }, automatic: true };
+  const unblock: Conversion = { id: "honey_bottle", kind: "crafting", inputs: [{ options: ["honey_block"], count: 1 }, { options: ["glass_bottle"], count: 4 }], outputs: { honey_bottle: 4 }, automatic: true };
+  const m = new Map<string, ItemMarket>([
+    ["honey_bottle", { buy: 979, sell: [{ price: 960, channel: "orders", perHour: 47_000 }] }],
+    ["honey_block", { buy: 3060, sell: [{ price: 60, channel: "shop" }, { price: 3000, channel: "orders", perHour: 58_000 }] }],
+    ["glass_bottle", { buy: 153, sell: [{ price: 150, channel: "orders", perHour: 110_000 }] }],
+  ]);
+  const v = valueItems([block, unblock], [], m, { mode: "top" });
+  assert.ok(v.converged, `still changing after ${v.rounds} rounds`);
+  const value = (item: string) => v.items.get(item)!.value!;
+  // Only what leaves the loop counts. A bottle: sold at 960 beats a block at 3,000 plus 4 empty bottles at 150
+  assert.ok(Math.abs(value("honey_bottle") - 960) < 1e-6, `honey bottle ${value("honey_bottle")}`);
+  // A block: taken apart with 4 bought empty bottles, sold as 4 honey bottles
+  assert.ok(Math.abs(value("honey_block") - (4 * 960 - 4 * 153)) < 1e-6, `honey block ${value("honey_block")}`);
+  // An empty bottle: filled from a bought block
+  assert.ok(Math.abs(value("glass_bottle") - (4 * 960 - 3060) / 4) < 1e-6, `glass bottle ${value("glass_bottle")}`);
+});
+
+test("outputValue: an output built on the input counts only as sold directly", () => {
+  const block: Conversion = { id: "honey_block", kind: "crafting", inputs: [{ options: ["honey_bottle"], count: 4 }], outputs: { honey_block: 1, glass_bottle: 4 }, automatic: true };
+  const unblock: Conversion = { id: "honey_bottle", kind: "crafting", inputs: [{ options: ["honey_block"], count: 1 }, { options: ["glass_bottle"], count: 4 }], outputs: { honey_bottle: 4 }, automatic: true };
+  const m = new Map<string, ItemMarket>([
+    ["honey_bottle", { buy: 979, sell: [{ price: 960, channel: "orders", perHour: 47_000 }] }],
+    ["honey_block", { buy: 3060, sell: [{ price: 3000, channel: "orders", perHour: 58_000 }] }],
+    ["glass_bottle", { buy: 153, sell: [{ price: 150, channel: "orders", perHour: 110_000 }] }],
+  ]);
+  const v = valueItems([block, unblock], [], m, { mode: "top" });
+  // The block's value comes from taking it apart into honey bottles: for a honey bottle it is only its sale
+  assert.equal(v.outputValue("honey_block", "honey_bottle"), 3000);
+  assert.ok(Math.abs(v.outputValue("honey_block", "glass_bottle")! - (4 * 960 - 4 * 153)) < 1e-6);
+  assert.equal(v.outputValue("honey_bottle", "honey_bottle"), 960);
+});

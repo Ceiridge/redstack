@@ -12,7 +12,7 @@
 | Part | Source | Package |
 |---|---|---|
 | Recipes and item tags | Read from the game jar of the test server: crafting, smelting, blasting, smoking, campfire, stonecutting, smithing, rockets, brewing (potions as `potion{strength}`, three bottles per reagent, 1/20 blaze powder per brew). 1,993 recipes in 26.3. | `@redstack/recipes` |
-| Villager trades | Read from the game jar (`data/minecraft/villager_trade`, 26.3): 350 trades at base price, marked "needs a player" (not AFK). 41 trades that give randomly enchanted items or maps are left out. Used only with `--trading`: at base price and without their use limit, trades form loops that gain every round (item → emerald → item), so values never settle. | `@redstack/recipes` (`trades.ts`) |
+| Villager trades | Read from the game jar (`data/minecraft/villager_trade`, 26.3): 350 trades at base price, marked "needs a player" (not AFK). 41 trades that give randomly enchanted items or maps are left out. Used only with `--trading`: at base price and without their use limit, trades form loops (item → emerald → item) that make items cost next to nothing (emeralds for water bottles). | `@redstack/recipes` (`trades.ts`) |
 | Mechanics | Written down, with a game-rule basis: composting (113 items), piglin bartering, bone meal on tall flowers, shearing pumpkins, filling buckets and water bottles, stripping logs, hardening concrete, copper oxidation | `@redstack/recipes` (`mechanics.ts`) |
 | Fuels, crafting remainders | Written down (in the game's code, not its data) | `@redstack/recipes` |
 | Prices | A sheet, filled by hand or from captured screens | `@redstack/market-donut` |
@@ -88,6 +88,8 @@ Both values are computed by fixed-point iteration over all conversions:
 - **Value:** The best of selling the item and putting it into a conversion and selling what comes out.
 
 The other inputs of that conversion count at what they give up: their price, or more if they bring more elsewhere. An input therefore gets only what it adds. Honeycomb on a copper block that is worth as much unwaxed adds nothing. The exception is the value an input has through the same conversion. Paper and a nugget in a name tag would otherwise each charge the other the name tag's margin. For that case, the second-best value from another source is used.
+
+**Loops create no value.** An item's value is never built on itself. Four honey bottles make a honey block and give the four empty bottles back; the block and four empty bottles make four honey bottles again. If each direction took the other's value, the bottle would gain the empty bottles' value every round: with `--top` prices, honey bottles reached 4 × 10²⁴ after 100 rounds. So the value of an output whose own value comes through the item being rated (here: the block's value comes from taking it apart into honey bottles) counts only at its direct sale price. Every value is then a finite chain of conversions that ends in sales, and the iteration settles. Only what leaves the loop counts: a honey bottle brings its own sale (960) or a block sold at 3,000 plus four empty bottles, whichever is more.
 
 Unit tests: `packages/economy/src/valuation.test.ts`, `packages/recipes/src/recipes.test.ts`, `packages/market-donut/src/market-donut.test.ts`.
 

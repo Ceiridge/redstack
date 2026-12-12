@@ -111,6 +111,8 @@ export interface Valuation {
   readonly rounds: number;
   /** What putting an item into a conversion gives up: its cost, or what it brings elsewhere if more; undefined = cannot be had */
   readonly charge: (item: string, conversion: string) => number | undefined;
+  /** What an output brings when `input` went into its conversion: its value, or only its direct sale if that value is built on `input` (a loop) */
+  readonly outputValue: (output: string, input: string) => number | undefined;
 }
 
 const EPS = 1e-9;
@@ -186,6 +188,25 @@ export function valueItems(
   // brings when the conversion behind its best value is the one being rated
   const alternative = new Map<string, number>();
   const source = (r: Route | undefined) => (r?.kind === "convert" ? r.conversion : "sell");
+  // The outputs whose values an item's value is built on. An item's value never builds on itself: a loop
+  // (honey bottles → honey block + empty bottles → honey bottles) would add its own gain every round. Kept
+  // acyclic, so every value is a finite chain of conversions that ends in sales.
+  const uses = new Map<string, readonly string[]>();
+  const reaches = (from: string, target: string): boolean => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      const item = stack.pop()!;
+      if (item === target) return true;
+      if (seen.has(item)) continue;
+      seen.add(item);
+      stack.push(...(uses.get(item) ?? []));
+    }
+    return false;
+  };
+  const direct = new Map<string, number>();
+  const loops = (output: string, input: string) => output === input || reaches(output, input);
+  const outputValue = (output: string, input: string): number | undefined => (loops(output, input) ? direct.get(output) : value.get(output));
   const floor = o.sellerFloor ? sellerFloor(used, fuels, market) : undefined;
   for (const [item, m] of market) {
     if (m.buy !== undefined) {
@@ -195,6 +216,7 @@ export function valueItems(
     }
     const t = sellTier(m, o.mode);
     if (t) {
+      direct.set(item, t.price);
       value.set(item, t.price);
       valueRoute.set(item, { kind: "sell", channel: t.channel, price: t.price, ...(t.perHour !== undefined ? { perHour: t.perHour } : {}) });
     }
@@ -292,13 +314,31 @@ export function valueItems(
           others += charge * c.inputs[j]!.count;
         }
         if (!buyable) continue;
-        const unit = (out - others - f) / c.inputs[k]!.count;
+        const upper = (out - others - f) / c.inputs[k]!.count;
         for (const item of c.inputs[k]!.options) {
           const was = value.get(item);
-          if (was !== undefined && unit <= was + EPS * Math.max(1, Math.abs(was))) {
+          const alt = alternative.get(item);
+          const better = (unit: number) => was === undefined || unit > was + EPS * Math.max(1, Math.abs(was));
+          const betterAlt = (unit: number) => source(valueRoute.get(item)) !== c.id && (alt === undefined || unit > alt + EPS * Math.max(1, Math.abs(alt)));
+          // `upper` counts every output at its value; only if that would change something, take out the loops
+          if (!better(upper) && !betterAlt(upper)) continue;
+          // An output whose value is built on this item counts as sold directly (or not at all)
+          let own = 0;
+          let counted = false;
+          const built: string[] = [];
+          for (const [o, n] of Object.entries(c.outputs)) {
+            const loop = loops(o, item);
+            const v = loop ? direct.get(o) : value.get(o);
+            if (v === undefined) continue;
+            own += v * n;
+            counted = true;
+            if (!loop) built.push(o);
+          }
+          if (!counted) continue;
+          const unit = (own - others - f) / c.inputs[k]!.count;
+          if (!better(unit)) {
             // Not better than the best: maybe better than the second best from another source
-            const alt = alternative.get(item);
-            if (source(valueRoute.get(item)) !== c.id && (alt === undefined || unit > alt + EPS * Math.max(1, Math.abs(alt)))) {
+            if (betterAlt(unit)) {
               alternative.set(item, unit);
               changed = true;
             }
@@ -307,6 +347,7 @@ export function valueItems(
           if (was !== undefined && source(valueRoute.get(item)) !== c.id) alternative.set(item, was);
           value.set(item, unit);
           valueRoute.set(item, { kind: "convert", conversion: c.id, ...(c.inputs.length > 1 ? { via: "the other inputs at what they bring elsewhere" } : {}) });
+          uses.set(item, built);
           changed = true;
         }
       }
@@ -322,7 +363,7 @@ export function valueItems(
       ...(alternative.has(item) ? { alternative: alternative.get(item)! } : {}),
     });
   }
-  return { items, ...(fuel ? { fuel } : {}), converged: !changed, rounds, charge };
+  return { items, ...(fuel ? { fuel } : {}), converged: !changed, rounds, charge, outputValue };
 }
 
 export interface ConversionMargin {

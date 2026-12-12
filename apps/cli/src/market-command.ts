@@ -11,7 +11,7 @@
  * --top: sell to limited buy orders too (default: only what takes any amount, the server shop)
  * --automatic: only conversions that run without a player (crafter, furnace, composter, dispenser)
  * --all: every item, not just common farm products
- * --trading: villager trades too (base prices, unlimited: they form loops that gain every round, so values do not settle)
+ * --trading: villager trades too (base prices, unlimited: their loops make items cost next to nothing)
  */
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -217,8 +217,9 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
       if (k < 0) continue;
       let out = 0;
       let others = 0;
-      let ok = Object.keys(c.outputs).some((x) => v.items.get(x)?.value !== undefined);
-      for (const [x, n] of Object.entries(c.outputs)) out += (v.items.get(x)?.value ?? 0) * n;
+      // An output whose value is built on this item (a loop) counts only as sold directly
+      let ok = Object.keys(c.outputs).some((x) => v.outputValue(x, item) !== undefined);
+      for (const [x, n] of Object.entries(c.outputs)) out += (v.outputValue(x, item) ?? 0) * n;
       for (const [j, s] of c.inputs.entries()) {
         if (j === k) continue;
         // The other inputs at what they would bring elsewhere, at least their price
