@@ -55,7 +55,7 @@ The gate functions are `not`, `nor(...)` (a wired OR into a torch), `or(...)` (a
 3. It places one column per logic level. In each column, the cells are sorted by the rows of their drivers.
 4. It wires every net with `c.wire`. Each driver's outputs go to its readers in row order. Wires may bridge each other's dust.
 
-When a wire finds no route, `component()` tries wider spacings. The tightest spacing that routes wins. Building a decoder or a ROM this way takes about 6 s.
+When a wire finds no route, `component()` tries wider spacings. The tightest spacing that routes wins. A try stops at its first wire without a route (`stopOnFailure`), because the next spacing is tried anyway. Building a decoder or a ROM this way takes about 0.3 s.
 
 `rippleAdder(n)` routes one full-adder slice once and caches it. It then tiles the slices on a staircase: bit i is one slice width east and one slice depth south of bit i − 1. The carry wire from the east side of one slice therefore reaches the carry input on the west side of the next slice without crossing the a and b inputs. The pitch is not the community's 2 blocks (see Limits).
 
@@ -169,7 +169,7 @@ The fixtures are in [`examples/yosys`](../examples/yosys): the Verilog source an
 | mux2 | 1 `$_MUX_`, 1 `$_NOR_` → 5 cells and fan-outs | 34 × 6 × 19, 331 blocks | 56 changes (all pairs): y 10 (s 10–12), z 8 game ticks = declared |
 | counter4 | 6 gates, 4 `$_DFF_P_` | 107 × 9 × 34, 2,564 blocks | 36 clock changes: counts 0 … 15, wraps to 0, 1; clk → q0 18, q1 16, q2 14, q3 12 game ticks = declared |
 
-Placing and wiring the counter takes about a minute: the generic placement tries spacings and tie orders until every wire routes. The design is far larger than a hand-built counter.
+Placing and wiring the counter takes about 8 s: the generic placement tries spacings and tie orders until every wire routes (18 tries for the logic, about 1 s), then lays the flip-flops' wires (about 7 s, most of it for the four q wires back to the logic's west side, each about 100 blocks long). The design is far larger than a hand-built counter. `yosys-netlists.ts` places its designs on first use, so loading the module does not wait for the router.
 
 ## Bus ports
 
