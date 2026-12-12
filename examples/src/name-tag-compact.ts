@@ -17,10 +17,13 @@
  *   a full output.
  */
 
-import { B, type ComponentBuilder, type Vec3, add, assembly, component } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, add, assembly, component, withDefault } from "@redstack/core";
 import { TorchClock } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 import { nameTagRecipe } from "./name-tag-experiments.js";
+
+/** The operator's floor: smooth stone unless a palette restyles it */
+const SMOOTH_FLOOR = withDefault(M.floor, "smooth_stone");
 
 export const CELL_PITCH = 6;
 /** Clock period 16: 4,500 name tags/h per cell (the clock's fastest period that the gates were tested with) */
@@ -34,7 +37,7 @@ export const NameTagCell = component(
     status: "draft",
   },
   (c) => {
-    const stone = () => B.of("minecraft:stone");
+    const stone = () => M.support;
     const dust = (p: Vec3) => {
       c.block(B.of("minecraft:redstone_wire")).at(p);
       c.block(stone()).at([p[0], p[1] - 1, p[2]]);
@@ -119,10 +122,10 @@ export function placeCompact(f: ComponentBuilder, cells: number) {
     if (x > x0 + 3 && (x - 3) % CELL_PITCH === 0) {
       f.block(B.repeater(1).signalTowards("east")).at([x, 0, -5]);
     } else f.block(B.of("minecraft:redstone_wire")).at([x, 0, -5]);
-    f.block(B.of("minecraft:stone")).at([x, -1, -5]);
+    f.block(M.support).at([x, -1, -5]);
   }
   // The operator's floor in front of the cells
-  for (let x = x0; x <= last + 2; x++) for (let z = 2; z <= 3; z++) f.block(B.of("minecraft:smooth_stone")).at([x, -3, z]);
+  for (let x = x0; x <= last + 2; x++) for (let z = 2; z <= 3; z++) f.block(SMOOTH_FLOOR).at([x, -3, z]);
   const outputs: Vec3[] = [];
   const paper: Vec3[] = [];
   const nuggets: Vec3[] = [];

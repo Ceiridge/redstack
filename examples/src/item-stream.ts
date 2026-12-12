@@ -1,4 +1,4 @@
-import { B, assembly } from "@redstack/core";
+import { B, M, assembly } from "@redstack/core";
 import { ItemStream, PlayerPickup, type StreamJoint } from "@redstack/stdlib";
 import { scenario } from "@redstack/testing";
 
@@ -12,9 +12,9 @@ export function streamTest(joint: StreamJoint) {
     c.connect(c.port("feed"), channel.port("in"));
     const [out] = channel.onlyPort("out").cells;
     const [x, y, z] = out!;
-    c.fill(B.stone(), [x, y - 1, z], [x + 1, y - 1, z + 1]);
-    c.fill(B.stone(), [x, y, z + 2], [x + 1, y, z + 2]);
-    for (const side of [-1, 2]) c.line(B.stone(), [side, y, z], "south", 2);
+    c.fill(M.floor, [x, y - 1, z], [x + 1, y - 1, z + 1]);
+    c.fill(M.wall, [x, y, z + 2], [x + 1, y, z + 2]);
+    for (const side of [-1, 2]) c.line(M.wall, [side, y, z], "south", 2);
     c.connect(channel.port("out"), c.add(PlayerPickup, {}, "receiver").at([x, y, z + 1]).port("in"));
   }).resolve();
   const sink = r.instances.get("receiver")!;

@@ -8,6 +8,7 @@ import type { Diagnostic } from "./diagnostics.js";
 import { DIR_VECTORS, type Dir, type Rotation, type Vec3, add, key, rotateVec, sub } from "./geometry.js";
 import { type BlockRegistry, accepts } from "./registry.js";
 import { dustPoints, isContainer } from "./routing.js";
+import { checkStyle } from "./style-checks.js";
 
 export interface CheckOptions {
   /** Enables block-state and material checks */
@@ -35,6 +36,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkWaterTightness(a),
     ...checkBuffers(a),
     ...checkBuildByHand(a),
+    ...checkStyle(a),
     ...(options.registry ? [...checkBlockStates(a, options.registry), ...checkMaterials(a, options.registry)] : []),
   ].map(judged);
 }

@@ -11,7 +11,7 @@
  * needed where geometry is genuinely irregular.
  */
 
-import { type BlockSpec, block as makeBlock, mirrorBlock, rotateBlock } from "./blocks.js";
+import { type Block, type BlockSpec, block as makeBlock, mirrorBlock, rotateBlock } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { type Environment, VANILLA_26_3, hopperItemsPerHour } from "./environment.js";
 import {
@@ -29,7 +29,7 @@ import {
   rotateVec,
   sub,
 } from "./geometry.js";
-import type { MaterialChoices, MaterialSlot } from "./materials.js";
+import { type MaterialChoices, type MaterialSlot, chooseMaterial, isMaterialSlot } from "./materials.js";
 import { type FreeItem, type LayoutEnd, type LayoutLink, solveLayout } from "./layout.js";
 import { type HopperCell, type RouteResult, type RoutingWorld, hopperSplit, hopperTarget, hopperTree, poweredCells, routeHoppers } from "./routing.js";
 import { M } from "./materials.js";
@@ -328,11 +328,11 @@ export function mirrored<P extends object>(type: ComponentType<P>): ComponentTyp
 
 // ---------- Building blocks ----------
 
-type BlockArg = BlockSpec | string;
+/** A block, a block id, or a material slot (the slot's block, marked with its role for palettes) */
+type BlockArg = BlockSpec | string | MaterialSlot;
 type CellArg = Placed | Vec3;
 type CellsArg = CellArg | ReadonlyArray<CellArg>;
 
-const toSpec = (b: BlockArg): BlockSpec => (typeof b === "string" ? makeBlock(b) : b);
 const isVec3 = (x: unknown): x is Vec3 => Array.isArray(x) && x.length === 3 && x.every((n) => typeof n === "number");
 const toCells = (arg: CellsArg): Vec3[] =>
   (arg instanceof Placed || isVec3(arg) ? [arg as CellArg] : [...(arg as ReadonlyArray<CellArg>)]).map((x) =>
@@ -659,9 +659,22 @@ export class ComponentBuilder {
 
   /** The block chosen for a material slot: the assembly's override for its role, or the default. */
   material(slot: MaterialSlot): string {
-    const id = this.ctx.materials[slot.role] ?? slot.default;
+    const id = chooseMaterial(slot, this.ctx.materials);
     if (!this.#materials.some((m) => m.slot.role === slot.role)) this.#materials.push({ slot, id });
     return id;
+  }
+
+  /**
+   * The block for a material slot, marked with the slot's role so a palette can restyle it
+   * (`c.block(M.wall)` does the same). Use it for full blocks where any block of the slot's class would do.
+   */
+  materialBlock(slot: MaterialSlot): Block {
+    return makeBlock(this.material(slot)).withRole(slot.role);
+  }
+
+  #spec(b: BlockArg): BlockSpec {
+    if (typeof b === "string") return makeBlock(b);
+    return isMaterialSlot(b) ? this.materialBlock(b) : b;
   }
 
   // ----- blocks -----
@@ -672,7 +685,7 @@ export class ComponentBuilder {
    * at (0,0,0), so `c.block(B.sand()).above(c.block(B.stone()))` just works.
    */
   block(spec: BlockArg): Placed {
-    const p = new Placed(this, toSpec(spec));
+    const p = new Placed(this, this.#spec(spec));
     this.#all.push(p);
     return p;
   }
@@ -1138,8 +1151,11 @@ export class ComponentBuilder {
       if (req.opts.via === "water") {
         if (req.kind !== "route") throw new Error("Water channels need one source and one receiver. Use route().");
         const start = starts[0]!;
-        const solid = this.ctx.materials[M.solid.role] ?? M.solid.default;
-        const sign = this.ctx.materials[M.streamSign.role] ?? M.streamSign.default;
+        const solid = {
+          floor: makeBlock(chooseMaterial(M.floor, this.ctx.materials)).withRole(M.floor.role),
+          wall: makeBlock(chooseMaterial(M.wall, this.ctx.materials)).withRole(M.wall.role),
+        };
+        const sign = chooseMaterial(M.streamSign, this.ctx.materials);
         let best: WaterChannel | undefined;
         for (const target of targets) {
           const candidate = planWaterChannel(world, start, target, solid, sign);
@@ -1191,7 +1207,7 @@ export class ComponentBuilder {
     const endpointOf = (end: RouteEnd): PortEndpoint | undefined =>
       Array.isArray(end) ? undefined : (end as PortRef).instance ? { child: (end as PortRef).instance!.id, port: (end as PortRef).port } : { port: (end as PortRef).port };
     const cellOf = (end: RouteEnd, direction: PortDirection) => (Array.isArray(end) ? (end as Vec3) : this.#portCells(children, end as PortRef, direction)?.[0]);
-    const support = this.material(M.solid);
+    const support = this.material(M.support);
     for (const w of this.#wires) {
       const label = "Wire";
       const start = cellOf(w.from, "out");
@@ -1236,7 +1252,7 @@ export class ComponentBuilder {
       this.#counters.set(label, n);
       const id = w.opts.id ?? `${label}#${n}`;
       const wireBlocks: Array<{ pos: Vec3; block: BlockSpec }> = [
-        ...r.supports.map((pos) => ({ pos, block: makeBlock(support.replace("minecraft:", "")) })),
+        ...r.supports.map((pos) => ({ pos, block: makeBlock(support.replace("minecraft:", "")).withRole(M.support.role) })),
         ...r.elements.map((e) => ({
           pos: e.pos,
           block:
@@ -1336,7 +1352,7 @@ export class ComponentBuilder {
             { type: "passes", from: "in", to: "out", maxPerHour: hopperItemsPerHour(this.ctx.env),
               basis: r.channel ? "estimate" : "game-mechanic", note: r.channel ? "Single receiving hopper; assumes loose items reach the inlet." : "solved hopper route; as fast as one hopper" },
           ],
-          materials: r.channel ? [M.solid, M.streamSign].map((slot) => ({ slot, id: this.ctx.materials[slot.role] ?? slot.default })) : [],
+          materials: r.channel ? [M.floor, M.wall, M.streamSign].map((slot) => ({ slot, id: chooseMaterial(slot, this.ctx.materials) })) : [],
           notes: r.channel ? ["Feed loose items into the first water source from above."] : [`${hoppers.length} hopper(s) placed by the router`],
           diagnostics: [],
         },

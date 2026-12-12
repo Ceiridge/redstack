@@ -21,10 +21,13 @@
  * output chests are full.
  */
 
-import { B, type ComponentBuilder, type Vec3, assembly, component } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, component, withDefault } from "@redstack/core";
 import { FlatStream, TorchClock, crafterSetup } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 import { inputLift, meteredHold } from "./kelp-factory-v2.js";
+
+/** The operator's floor: smooth stone unless a palette restyles it */
+const SMOOTH_FLOOR = withDefault(M.floor, "smooth_stone");
 
 export const PITCH = 8;
 const PERIOD = 16;
@@ -38,7 +41,7 @@ const CLOCK_X = -8;
 /** Output stream: its last taps put the name tags into double chests at the floor */
 const OUTPUT_CHESTS = 4;
 
-const stone = () => B.of("minecraft:stone");
+const stone = () => M.support;
 
 export const HubCell = component(
   {
@@ -233,7 +236,7 @@ export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
     outputs.push([x, FLOOR + 1, -5], [x, FLOOR + 1, -4]);
   }
   // Floor of the operating area
-  for (let x = -13; x <= 3; x++) for (let z = -5; z <= 8; z++) place([x, FLOOR, z], B.of("minecraft:smooth_stone"));
+  for (let x = -13; x <= 3; x++) for (let z = -5; z <= 8; z++) place([x, FLOOR, z], f.materialBlock(SMOOTH_FLOOR));
 
   const paperChests = Array.from({ length: DROPPERS }, (_, i): Vec3 => [paperChest[0], paperChest[1], paperChest[2] + i]);
   const nuggetChests = Array.from({ length: DROPPERS }, (_, i): Vec3 => [nuggetChest[0], nuggetChest[1], nuggetChest[2] - i]);

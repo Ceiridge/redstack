@@ -29,7 +29,7 @@ export const FlatStream = component(
     const isJoint = (z: number) => (((z - phase) % pitch) + pitch) % pitch === pitch - 1;
     const isSource = (z: number) => (((z - phase) % pitch) + pitch) % pitch === 0 || z === 0;
     if (taps.some((z) => !Number.isInteger(z) || z < 0 || z >= length || isJoint(z))) throw new Error("FlatStream: taps must be cells 0 … length-1 that are no joints.");
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.wall);
     const tapped = new Set(taps);
     for (let z = 0; z < length; z++) {
       const joint = isJoint(z);
@@ -37,7 +37,7 @@ export const FlatStream = component(
       else if (isSource(z)) c.block(B.water()).at([0, 0, z]);
       else c.keepClear([0, 0, z]);
       // A tap: a hopper in the floor picks the items up that pass over it and puts them into the cell below
-      c.block(joint ? B.of("packed_ice") : tapped.has(z) ? B.hopper().outputTo("down") : solid()).at([0, -1, z]);
+      c.block(joint ? B.of("packed_ice") : tapped.has(z) ? B.hopper().outputTo("down") : c.materialBlock(M.floor)).at([0, -1, z]);
       for (const x of [-1, 1]) c.block(solid()).at([x, 0, z]);
       // `roofFrom`: the first cells stay open, e.g. under a lift's exit that drops onto cell 0 and walls its east side
       if (roof && z >= Math.max(1, roofFrom)) c.block(solid()).at([0, 1, z]);
@@ -85,7 +85,7 @@ export const BubbleLift = component(
   },
   (c, { height, item, exit, entry }) => {
     if (!Number.isSafeInteger(height) || height < 3) throw new Error("BubbleLift: use a height of at least 3.");
-    const glass = () => B.glass();
+    const glass = () => c.materialBlock(M.window);
     c.block(B.of("soul_sand")).at([0, 0, 0]);
     for (let y = 1; y <= height; y++) {
       c.block(B.water()).at([0, y, 0]);
@@ -159,7 +159,7 @@ export const MeteredInput = component(
     // Cell 0 is the source and cells 1 … droppers flow: in the source's still water the items stayed put
     // (name-tag-factory-1 with one dropper and no flowing cell). Seven cells run from one source.
     if (!Number.isSafeInteger(droppers) || droppers < 1 || droppers > 6) throw new Error("MeteredInput: use 1 to 6 droppers.");
-    const solid = () => B.of(c.material(M.solid));
+    const solid = () => c.materialBlock(M.wall);
     const chests: Array<[number, number, number]> = [];
     for (let z = 0; z <= droppers; z++) {
       if (z === 0) c.block(B.water()).at([0, 0, z]);

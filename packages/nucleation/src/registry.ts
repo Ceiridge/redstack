@@ -1,4 +1,4 @@
-import type { BlockInfo, BlockRegistry } from "@redstack/core";
+import { type BlockInfo, type BlockRegistry, CLASS_TAGS } from "@redstack/core";
 import { Blocks } from "nucleation";
 
 /**
@@ -9,6 +9,7 @@ import { Blocks } from "nucleation";
  *   #redstack:solid  plain full solid blocks: kind "block" or "rotated_pillar",
  *                    full cube, no block entity (no sand, glass, slime, TNT, …)
  *   #redstack:glass  every glass block (vanilla tag "impermeable" without barrier)
+ * and the curated block classes of the core (#redstack:opaque, #redstack:window).
  */
 export class NucleationRegistry implements BlockRegistry {
   readonly id = "nucleation";
@@ -28,6 +29,8 @@ export class NucleationRegistry implements BlockRegistry {
         full_cube: boolean;
         has_block_entity: boolean;
         color: [number, number, number];
+        emit_light?: number;
+        transparent?: boolean;
       };
       info = {
         id: j.id,
@@ -38,6 +41,8 @@ export class NucleationRegistry implements BlockRegistry {
         fullCube: j.full_cube,
         hasBlockEntity: j.has_block_entity,
         color: j.color,
+        ...(j.emit_light !== undefined ? { lightEmission: j.emit_light } : {}),
+        ...(j.transparent !== undefined ? { transparent: j.transparent } : {}),
       };
     } catch {
       info = undefined;
@@ -51,7 +56,9 @@ export class NucleationRegistry implements BlockRegistry {
     const cached = this.#tags.get(t);
     if (cached) return cached;
     let ids: readonly string[];
-    if (t === "redstack:solid") {
+    if (CLASS_TAGS[t]) {
+      ids = CLASS_TAGS[t]!;
+    } else if (t === "redstack:solid") {
       ids = this.allIds().filter((id) => {
         const i = this.info(id);
         return !!i && i.fullCube && !i.hasBlockEntity && (i.kind === "minecraft:block" || i.kind === "minecraft:rotated_pillar");

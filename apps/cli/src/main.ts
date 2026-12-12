@@ -17,7 +17,8 @@
  *   redstack market <sheet|values|crafts|item> [--market sheet.csv] [--top] [--automatic] [--all]   item values through every recipe (see market-command.ts)
  *   redstack optimize <plan.json>              which farms how often at which AFK spot (see optimize-command.ts)
  *
- * Options: --format litematic|schem, --data-version <n>, --json, --rotation <0-3>, --title <text>, --no-3d
+ * Options: --format litematic|schem, --data-version <n>, --json, --rotation <0-3>, --title <text>, --no-3d,
+ *          --palette <deepslate|timber|quartz|none> (check/build/render/all: the look; it never changes how the farm works)
  *
  * A module's default export is an Assembly, a component (type or spec), or a
  * function returning one of those.
@@ -80,7 +81,7 @@ async function settleContext(path: string): Promise<ResolvedAssembly | undefined
 
 function usage(): never {
   console.error(
-    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n]",
+    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n]",
   );
   process.exit(2);
 }
@@ -175,6 +176,7 @@ async function main(): Promise<void> {
       at: { type: "string" },
       ticks: { type: "string" },
       tolerance: { type: "string" },
+      palette: { type: "string" },
     },
   });
   const [cmd, target, ...rest] = positionals;
@@ -265,7 +267,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const assembly = (await loadAssembly(target)).resolve();
+  const palette = values.palette === undefined ? undefined : values.palette === "none" ? null : values.palette;
+  const assembly = (await loadAssembly(target)).resolve(palette === undefined ? {} : { palette });
   const diags = runChecks(assembly, { registry });
   const flow = analyzeFlow(assembly);
   const allDiags = [...diags, ...flow.diagnostics];

@@ -15,11 +15,15 @@
  *   crafter's nuggets to its grid's nugget hopper, from the west.
  */
 
-import { B, type ComponentBuilder, type Vec3, assembly, mirrored } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, mirrored, withDefault } from "@redstack/core";
 import { CrafterRow, TapLane } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 import { inputLift, meteredHold } from "./kelp-factory-v2.js";
 import { nameTagRecipe, nuggetRecipe } from "./name-tag-experiments.js";
+
+/** The operator's floor: smooth stone unless a palette restyles it */
+const SMOOTH_FLOOR = withDefault(M.floor, "smooth_stone");
+const SMOOTH_SUPPORT = withDefault(M.support, "smooth_stone");
 
 /** Grid pitch of a CrafterRow with several ingredients */
 export const GRID_PITCH = 8;
@@ -129,14 +133,14 @@ export function placeNameTagFactory(f: ComponentBuilder, grids: number): NameTag
     if (ingot || paperDroppers * 6_000 <= 9_000) continue;
     // East of the hopper: comparator, repeater (back to full strength), then the wire to the input's hold
     f.block(B.comparator("compare").signalTowards("east")).at([x + 1, y - 1, z]);
-    f.block(B.of("minecraft:smooth_stone")).at([x + 1, y - 2, z]);
+    f.block(SMOOTH_SUPPORT).at([x + 1, y - 2, z]);
     f.block(B.repeater(1).signalTowards("east")).at([x + 2, y - 1, z]);
-    f.block(B.of("minecraft:smooth_stone")).at([x + 2, y - 2, z]);
+    f.block(SMOOTH_SUPPORT).at([x + 2, y - 2, z]);
     f.accept("possible-crosstalk", [x + 2, y - 1, z], "the repeater starts the wire to the paper input's hold");
     f.wire([x + 3, y - 1, z], paperHold);
   }
   const east = GRID_PITCH * (grids - 1) + 4;
-  for (let x = pStart - 9; x <= east; x++) for (let z = -9; z <= 9; z++) place([x, FLOOR, z], B.of("smooth_stone"));
+  for (let x = pStart - 9; x <= east; x++) for (let z = -9; z <= 9; z++) place([x, FLOOR, z], f.materialBlock(SMOOTH_FLOOR));
   f.note(`Paper into these chests: ${(TAGS_PER_GRID * grids).toLocaleString("en-US")} per hour. The first fill is ${(FIRST_FILL.paper * grids).toLocaleString("en-US")} (the first grids keep theirs before the next get any, and the row waits for its last grid); keep the chests topped up. Each grid then holds about 3,700 (about 50 minutes).`, paperChest);
   f.note(`Copper ingots into this chest: ${((TAGS_PER_GRID * grids) / 9).toLocaleString("en-US")} per hour (9 nuggets each). First fill ${(FIRST_FILL.ingots * grids).toLocaleString("en-US")}.`, ingotChest);
   f.note("Name tags arrive in these double chests, one per grid (3,456 each, about 45 minutes). A full chest only pauses the factory; nothing is lost.", outputs[0]);

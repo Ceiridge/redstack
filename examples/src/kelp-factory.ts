@@ -7,7 +7,7 @@
  * streams at its far end.
  */
 
-import { B, type ComponentBuilder, type Vec3, assembly, component } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, component } from "@redstack/core";
 import { Chest, FastShulkerLoader, KelpStemRow, SmokerBank, SupplyChest } from "@redstack/stdlib";
 import { type Action, type Scenario, scenario } from "@redstack/testing";
 
@@ -16,10 +16,10 @@ const BANK_Y = -6;
 /** A glass shaft that kelp falls down. `out` is its bottom cell, `in` the cell under the stream's gate. */
 const Shaft = component({ name: "KelpShaft", params: { height: 20 } }, (c, { height }) => {
   for (let y = 1; y <= height; y++) {
-    for (const [dx, dz] of [[-1, 0], [1, 0], [0, 1]] as const) c.block(B.glass()).at([dx, y, dz]);
-    if (y < height - 1) c.block(B.glass()).at([0, y, -1]);
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, 1]] as const) c.block(M.window).at([dx, y, dz]);
+    if (y < height - 1) c.block(M.window).at([0, y, -1]);
   }
-  c.block(B.glass()).at([0, height + 1, 0]);
+  c.block(M.window).at([0, height + 1, 0]);
   c.input("in", [0, height - 1, 0], { item: "minecraft:kelp" });
   c.output("out", [0, 0, 0], { item: "minecraft:kelp" });
   c.passes("in", "out", 1_000_000, "estimate", "Falling items; no limit found in these tests.");
@@ -27,7 +27,7 @@ const Shaft = component({ name: "KelpShaft", params: { height: 20 } }, (c, { hei
 
 /** Places one module; returns the cells where the two block streams leave it. */
 function placeModule(f: ComponentBuilder, stems: number, cells: number): Vec3[] {
-  const glass = () => B.glass();
+  const glass = () => M.window;
   const row = f.add(KelpStemRow, { stems }).at([0, 0, 0]);
   const [ex, gateY, ez] = row.template.portView.get("kelp")!.cells[0]!;
   const ey = gateY + 1;
@@ -59,7 +59,7 @@ function placeLoader(f: ComponentBuilder, outs: readonly Vec3[]): { chest: Vec3;
   const [west, east] = outs as [Vec3, Vec3];
   const z = west[2];
   for (const [x, y] of [west, east]) {
-    for (const p of [[x - 1, y, z], [x + 1, y, z], [x, y, z + 1]] as const) f.block(B.stone()).at(p);
+    for (const p of [[x - 1, y, z], [x + 1, y, z], [x, y, z + 1]] as const) f.block(M.wall).at(p);
     f.block(B.hopper().outputTo("down")).at([x, y - 1, z]);
   }
   const box: Vec3 = [0, west[1] - 5, z + 4];
@@ -93,7 +93,7 @@ export function moduleScenario(stems = 7, cells = 78, blocksPerHour = 13_000): S
         f.block(B.chest()).at([x, y - 2 - 2 * k, z]);
         chests.push([x, y - 2 - 2 * k, z], [x, y - 1 - 2 * k, z]);
       }
-      for (const p of [[x - 1, y, z], [x + 1, y, z], [x, y, z + 1]] as const) f.block(B.stone()).at(p);
+      for (const p of [[x - 1, y, z], [x + 1, y, z], [x, y, z + 1]] as const) f.block(M.wall).at(p);
     }
   }).resolve();
   const blocks = [...r.blocks.values()];

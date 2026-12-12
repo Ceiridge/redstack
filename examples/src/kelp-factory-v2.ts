@@ -4,9 +4,12 @@
  * block columns leave at its bottom.
  */
 
-import { B, type ComponentBuilder, type Vec3, assembly, component, mirrored } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, component, mirrored, withDefault } from "@redstack/core";
 import { BubbleLift, FastShulkerLoader, FlatStream, KelpStemRow, MeteredInput, SmokerStack, TapLane } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
+
+/** The operator's floor: smooth stone unless a palette restyles it */
+const SMOOTH_FLOOR = withDefault(M.floor, "smooth_stone");
 
 /** Where the parts of one module sit, in module coordinates. */
 export interface ModuleCells {
@@ -35,7 +38,7 @@ export function placeModuleV2(f: ComponentBuilder, stems = 7, layers = 6, cells 
   f.block(B.chest()).at([ox + origin[0], oy + origin[1] - 2, oz + origin[2]]);
   f.note("Surplus kelp collects in this chest.", [ox + origin[0], oy + origin[1] - 2, oz + origin[2]]);
   // The stem row's exit gate is open to the south and east; kelp flung through it would land on the pocket's walls
-  for (const p of [[ex, ey + 1, ez + 1], [ex + 1, ey + 1, ez]] as const) f.block(B.stone()).at(p);
+  for (const p of [[ex, ey + 1, ez + 1], [ex + 1, ey + 1, ez]] as const) f.block(M.wall).at(p);
   const w = (p: Vec3): Vec3 => [p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]];
   const cellsOf = (owner: typeof row, port: string, base: Vec3 = [0, 0, 0]) =>
     owner.template.portView.get(port)!.cells.map((p) => [p[0] + base[0], p[1] + base[1], p[2] + base[2]] as Vec3);
@@ -250,7 +253,7 @@ export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PIT
   const charcoalDrop = inputLift(f, occupy, place, [px, fuelY + 1, fuelZ + 4], "minecraft:charcoal", "south");
   const boxDrop = inputLift(f, occupy, place, [boxStart - 1, LOADER_Y + 3, LOADER_Z - 5], "minecraft:shulker_box");
   // The floor of the operating area
-  for (let x = boxStart - 4; x <= OUTPUT_END + 8; x++) for (let z = -11; z <= 19; z++) place([x, FLOOR, z], B.of("smooth_stone"));
+  for (let x = boxStart - 4; x <= OUTPUT_END + 8; x++) for (let z = -11; z <= 19; z++) place([x, FLOOR, z], f.materialBlock(SMOOTH_FLOOR));
   f.note(`Drop bone blocks here: about 13,000 per module and hour. The hopper chains to the presses hold ${(8_192 * modules).toLocaleString("en-US")} before the last press gets any.`, boneDrop);
   f.note(`Drop charcoal here: about 13,000 per module and hour. The fuel hoppers fill from the top layers down: the lowest smokers run only after a first fill of about ${(109_056 * modules).toLocaleString("en-US")} (the buffer check reports it).`, charcoalDrop);
   f.note(`Drop empty shulker boxes here. Each loader keeps 19 as a buffer, filled in order from the west: first fill ${19 * modules} boxes, then about 7 per module and hour.`, boxDrop);
@@ -309,7 +312,7 @@ export function inputLift(
   });
   for (let yy = base + height - 2; yy > y; yy--) {
     occupy((p) => void p.keepClear([x, yy, z]));
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) place([x + dx, yy, z + dz], B.glass());
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) place([x + dx, yy, z + dz], f.materialBlock(M.window));
   }
   // The first chest of a metered input (its chests stand west of the stream, east once turned), else the drop cell
   if (metered) return [x - 3 + s, base + 3, z + s * (1 + metered)];

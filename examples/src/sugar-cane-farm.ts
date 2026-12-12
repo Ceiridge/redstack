@@ -21,7 +21,7 @@
  * a buffer chest, a crafter (3 sugar cane → 3 paper) and output chests.
  */
 
-import { B, type ComponentBuilder, type Vec3, assembly } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly } from "@redstack/core";
 import { CrafterRow, FlatStream, type Recipe, TorchClock } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
@@ -46,11 +46,11 @@ export const CANE_MEASURED = 2.88;
 
 export const paperRecipe: Recipe = { pattern: ["SSS", "...", "..."], key: { S: "minecraft:sugar_cane" }, result: "minecraft:paper", count: 3 };
 
-const stone = () => B.of("minecraft:stone");
+const stone = () => M.wall;
 
 function supportedDust(f: ComponentBuilder, p: Vec3) {
   f.block(B.of("minecraft:redstone_wire")).at(p);
-  f.block(stone()).at([p[0], p[1] - 1, p[2]]);
+  f.block(M.support).at([p[0], p[1] - 1, p[2]]);
 }
 
 /** One layer of modules: rows, channels, pistons, dust rows, end walls, floor. Module k: lanes at z = 7k, 7k + 1. */
