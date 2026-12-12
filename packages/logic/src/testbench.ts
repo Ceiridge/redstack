@@ -74,8 +74,10 @@ export function withPins(
     const taken = new Set<string>();
     const free = (p: Vec3): Vec3 => {
       let q = p;
-      while (taken.has(`${q[0]},${q[2]}`)) q = add(q, [0, 0, 2]);
-      taken.add(`${q[0]},${q[2]}`);
+      // A pin takes its block and the lever on top; pins at other heights in the same column are fine
+      const cells = (c: Vec3) => [c, add(c, [0, 1, 0])].map((x) => x.join(","));
+      while (cells(q).some((k) => taken.has(k))) q = add(q, [0, 0, 2]);
+      for (const k of cells(q)) taken.add(k);
       return q;
     };
     for (const entry of inputs) {
@@ -155,13 +157,18 @@ export interface RunOptions {
    * of `transitions`). The reference gets the outputs of the step before.
    */
   readonly sequence?: readonly number[];
+  /**
+   * With "toggles": check these vectors (reached from all-zero, once settled) instead of every vector, for designs
+   * with too many inputs to enumerate (an 8-bit adder has 17). Required above 16 inputs.
+   */
+  readonly vectors?: readonly number[];
 }
 
 const bitsOf = (names: readonly string[], v: number): Bits => Object.fromEntries(names.map((n, i) => [n, ((v >> i) & 1) === 1]));
 const vecText = (names: readonly string[], v: number) => names.map((n, i) => `${n}=${(v >> i) & 1}`).join(" ");
 
 /** Fixed pseudo-random vectors (xorshift), so a run is repeatable */
-function pseudoRandom(n: number, count: number): number[] {
+export function pseudoRandom(n: number, count: number): number[] {
   let s = 0x9e3779b9;
   const out: number[] = [];
   for (let i = 0; i < count; i++) {
@@ -177,7 +184,8 @@ function pseudoRandom(n: number, count: number): number[] {
 export async function runTestbench(tb: Testbench, tracer: SignalTracer, opts: RunOptions = {}): Promise<BenchReport> {
   const names = tb.inputs.map((i) => i.name);
   const n = names.length;
-  if (n > 16) throw new Error(`testbench ${tb.name}: ${n} inputs is too many to enumerate.`);
+  if (n > 30) throw new Error(`testbench ${tb.name}: ${n} inputs is too many.`);
+  if (n > 16 && !opts.vectors && !opts.sequence) throw new Error(`testbench ${tb.name}: ${n} inputs is too many to enumerate; give \`vectors\` to check a sample.`);
   const margin = opts.margin ?? 4;
   const window = tb.settleTicks + margin;
   const all = 1 << n;
@@ -193,7 +201,7 @@ export async function runTestbench(tb: Testbench, tracer: SignalTracer, opts: Ru
   } else {
     const bases = [...new Set([0, all - 1, ...pseudoRandom(n, 3)])];
     for (const u of bases) for (let i = 0; i < n; i++) cases.push({ history: u ? [u] : [], to: u ^ (1 << i), ticks: everyTick });
-    for (let v = 1; v < all; v++) cases.push({ history: [], to: v, ticks: [window, window + margin] });
+    for (const v of opts.vectors ?? Array.from({ length: all - 1 }, (_, i) => i + 1)) if (v !== 0) cases.push({ history: [], to: v, ticks: [window, window + margin] });
   }
   for (const [u, v] of opts.extra ?? []) cases.push({ history: u ? [u] : [], to: v, ticks: everyTick });
   const probes = tb.outputs.map((o) => o.probe);

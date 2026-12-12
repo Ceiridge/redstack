@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { analyzeTiming, assembly, runChecks } from "@redstack/core";
-import { carryChains, ROM_WORDS } from "./benches.js";
-import { And, Latch, Not, Xor } from "./cells.js";
+import { analyzeTiming, assembly, component, runChecks } from "@redstack/core";
+import { adderVectors, carryChains, ROM_WORDS } from "./benches.js";
+import { COMPACT_SLICE, CompactFullAdder, compactAdder } from "./compact.js";
+import { And, Latch, Not, Or, Xor } from "./cells.js";
 import { and, circuit, decoder, fullAdder, halfAdder, nor, not, or, placeCells, rom, xor } from "./netlist.js";
 import { testbench } from "./testbench.js";
 
@@ -122,5 +123,61 @@ describe("cells and timing", () => {
     // a = 1111, b = 0000, cin rises: bits 0–3 are a, 4–7 b, 8 cin
     assert.deepEqual(carryChains(4)[0], [0b1111, 0b1_0000_1111]);
     void or;
+  });
+});
+
+describe("compact adder", () => {
+  it("tiles slices on a 2-block pitch with no error and only accepted contacts between slices", () => {
+    const a = assembly("t", (x) => void x.add(compactAdder(3))).resolve();
+    const findings = runChecks(a);
+    assert.deepEqual(findings.filter((d) => d.severity === "error").map((d) => d.message), []);
+    assert.deepEqual(findings.filter((d) => d.code === "possible-crosstalk" && d.severity !== "info").map((d) => d.message), []);
+    // Each slice spans z = 0..2 (its generate torch hangs in the next slice's plane); bit i starts at z = 2i
+    assert.equal(Math.max(...[...a.blocks.values()].map((b) => b.pos[2])), 2 * 3);
+    assert.equal(COMPACT_SLICE.pitch, 2);
+  });
+
+  it("declares one comparator on the carry and the slower torch paths", () => {
+    const delays = CompactFullAdder.instantiate().delays!.map((d) => `${d.from}>${d.to}:${d.minTicks}-${d.maxTicks}`);
+    assert.deepEqual(delays.sort(), ["a>cout:8-10", "a>sum:18-18", "b>cout:8-10", "b>sum:18-18", "cin>cout:2-2", "cin>sum:12-12"]);
+  });
+
+  it("adds 2 game ticks per bit along the carry in the timing analysis", () => {
+    const settle = (n: number) => {
+      const a = assembly("t", (x) => {
+        const d = x.add(compactAdder(n));
+        x.expose("cin", d.port("cin"));
+        x.expose(`s${n - 1}`, d.port(`s${n - 1}`));
+      }).resolve();
+      return analyzeTiming(a).ends.find((e) => e.end.label === `s${n - 1}`)!.maxTicks;
+    };
+    assert.equal(settle(4) - settle(3), 2);
+    // a0 to the carry (10), six comparators, carry in to the top sum (12)
+    assert.equal(settle(8), 10 + 2 * 6 + 12);
+  });
+
+  it("samples wide adders: edge cases, no zero vector, repeatable", () => {
+    const v = adderVectors(8, 50);
+    assert.ok(!v.includes(0));
+    assert.deepEqual(v, adderVectors(8, 50));
+    assert.ok(v.includes(1 << 16), "carry in alone");
+    assert.ok(v.includes(255 | (255 << 8) | (1 << 16)), "all ones");
+    assert.ok(v.every((x) => x < 1 << 17));
+  });
+
+  it("takes a whole operand through its bus port with one connect", () => {
+    // One buffer per bit, 2 blocks apart, whose output cells are the adder's b input blocks (row 3, z = 2i + 1)
+    const Drivers = component({ name: "Drivers", description: "four buffers on a 2-block pitch", status: "draft" }, (c) => {
+      const d = [0, 1, 2, 3].map((i) => c.add(Or, undefined, `d${i}`).at([0, 0, 2 * i]));
+      c.bus("out", d.map((b) => b.port("out")));
+    });
+    const a = assembly("t", (x) => {
+      const adder = x.add(compactAdder(4), undefined, "adder").at([0, 0, 0]);
+      const row = x.add(Drivers, undefined, "row").at([-2, 3, 1]);
+      x.connect(row.port("out"), adder.port("b"));
+    }).resolve();
+    assert.deepEqual(runChecks(a).filter((d) => d.severity === "error").map((d) => d.message), []);
+    const into = a.connections.filter((c) => c.from.instanceId.startsWith("row/")).map((c) => `${c.from.instanceId}>${c.to.instanceId}.${c.to.port}`);
+    assert.deepEqual(into, [0, 1, 2, 3].map((i) => `row/d${i}>adder/bit${i}.b`));
   });
 });

@@ -228,6 +228,11 @@ export interface ComponentTemplate {
   readonly ports: ReadonlyMap<string, PortDef>;
   /** Ports re-exported from children */
   readonly exposed: ReadonlyMap<string, Required<PortEndpoint>>;
+  /**
+   * Bus ports made of children's signal ports (`c.bus`), bit 0 first. A connection between two such buses is a
+   * connection per bit; their `portView` entry is a port of kind "bus" with one cell per bit.
+   */
+  readonly buses?: ReadonlyMap<string, ReadonlyArray<Required<PortEndpoint>>>;
   /** Own and exposed ports, with cells in this component's frame */
   readonly portView: ReadonlyMap<string, PortDef>;
   readonly children: readonly ChildTemplate[];
@@ -717,6 +722,7 @@ export class ComponentBuilder {
   readonly #clear = new Map<string, Vec3>();
   readonly #ports = new Map<string, PortDef>();
   readonly #exposed = new Map<string, PortRef>();
+  readonly #buses = new Map<string, { readonly refs: readonly PortRef[]; readonly description?: string }>();
   readonly #children: Instance[] = [];
   readonly #connections: Array<{ from: PortRef; to: PortRef }> = [];
   readonly #rates: RateDecl[] = [];
@@ -880,8 +886,27 @@ export class ComponentBuilder {
   /** Re-exports a child's port as a port of this component. */
   expose(name: string, ref: PortRef): void {
     if (!ref.instance) throw new Error(`${this.name}: expose needs a child port.`);
-    if (this.#ports.has(name) || this.#exposed.has(name)) throw new Error(`${this.name}: port "${name}" already exists.`);
+    if (this.#ports.has(name) || this.#exposed.has(name) || this.#buses.has(name)) throw new Error(`${this.name}: port "${name}" already exists.`);
     this.#exposed.set(name, ref);
+  }
+
+  /**
+   * A bus port from children's signal ports, bit 0 first: one port of kind "bus" whose cells are the bits' cells.
+   * `connect` between two buses of equal width connects bit by bit; each bit keeps its own timing and geometry
+   * checks. Every bit must be a signal port with one cell, all in the same direction.
+   */
+  bus(name: string, refs: readonly PortRef[], opts: { readonly description?: string } = {}): void {
+    if (this.#ports.has(name) || this.#exposed.has(name) || this.#buses.has(name)) throw new Error(`${this.name}: port "${name}" already exists.`);
+    if (refs.length === 0) throw new Error(`${this.name}: bus "${name}" needs at least one bit.`);
+    const defs = refs.map((r, k) => {
+      if (!r.instance) throw new Error(`${this.name}: bus "${name}" bit ${k} must be a child's port.`);
+      const d = r.instance.template.portView.get(r.port);
+      if (!d) throw new Error(`${this.name}: bus "${name}" bit ${k}: ${r.instance.id} has no port "${r.port}".`);
+      if (d.kind !== "signal" || d.cells.length !== 1) throw new Error(`${this.name}: bus "${name}" bit ${k}: ${r.instance.id}.${r.port} must be a signal port with one cell.`);
+      return d;
+    });
+    if (new Set(defs.map((d) => d.direction)).size > 1) throw new Error(`${this.name}: bus "${name}" mixes inputs and outputs.`);
+    this.#buses.set(name, { refs, ...(opts.description ? { description: opts.description } : {}) });
   }
 
   // ----- solved layout -----
@@ -1098,7 +1123,7 @@ export class ComponentBuilder {
   }
 
   #addPort(def: PortDef): void {
-    if (this.#ports.has(def.name) || this.#exposed.has(def.name)) throw new Error(`${this.name}: port "${def.name}" already exists.`);
+    if (this.#ports.has(def.name) || this.#exposed.has(def.name) || this.#buses.has(def.name)) throw new Error(`${this.name}: port "${def.name}" already exists.`);
     if (def.cells.length === 0) throw new Error(`${this.name}: port "${def.name}" has no cells.`);
     if (def.kind === "bus" && !(def.width && def.width > 0)) throw new Error(`${this.name}: bus port "${def.name}" needs a width.`);
     this.#ports.set(def.name, def);
@@ -1186,6 +1211,18 @@ export class ComponentBuilder {
       const toFrame = (v: Vec3) => add(child.origin, rotateVec(v, child.rotation));
       portView.set(name, { ...def, name, cells: def.cells.map(toFrame) });
     }
+    const buses = new Map<string, Array<Required<PortEndpoint>>>();
+    for (const [name, bus] of this.#buses) {
+      const cells: Vec3[] = [];
+      for (const ref of bus.refs) {
+        const child = children.find((c) => c.id === ref.instance!.id);
+        const def = ref.instance!.template.portView.get(ref.port)!;
+        if (child) cells.push(add(child.origin, rotateVec(def.cells[0]!, child.rotation)));
+      }
+      const first = bus.refs[0]!.instance!.template.portView.get(bus.refs[0]!.port)!;
+      buses.set(name, bus.refs.map((r) => ({ child: r.instance!.id, port: r.port })));
+      portView.set(name, { name, direction: first.direction, kind: "bus", width: bus.refs.length, cells, ...(bus.description ? { description: bus.description } : {}) });
+    }
 
     const endpoint = (r: PortRef): PortEndpoint => (r.instance ? { child: r.instance.id, port: r.port } : { port: r.port });
     const connections = [...this.#connections];
@@ -1206,6 +1243,7 @@ export class ComponentBuilder {
       clear: [...this.#clear.values()],
       ports: new Map(this.#ports),
       exposed,
+      ...(buses.size ? { buses } : {}),
       portView,
       children,
       connections: [...connections.map((c) => ({ from: endpoint(c.from), to: endpoint(c.to) })), ...routeConnections],
