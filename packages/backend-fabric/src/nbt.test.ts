@@ -90,4 +90,9 @@ describe("NBT and region files", () => {
     assert.equal(blocks.get("0,0,0"), "minecraft:stone");
     assert.equal(blocks.size, 2);
   });
+
+  it("fails on a region folder that does not exist instead of reading an empty world", () => {
+    const dir = join(mkdtempSync(join(tmpdir(), "redstack-region-")), "missing");
+    assert.throws(() => readRegionBlocks(dir, [0, 0, 0], [3, 20, 3]), /No region folder.*REDSTACK_WORLD_DIR/);
+  });
 });

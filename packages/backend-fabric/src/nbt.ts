@@ -75,6 +75,9 @@ function paletteBlock(e: PaletteEntry): string {
  * of one `/info block` per cell (0.3–0.5 s each on Carpet).
  */
 export function readRegionBlocks(regionDir: string, lo: readonly number[], hi: readonly number[]): Map<string, string> {
+  // A missing folder is a wrong path (a relative default read from another working folder), not an empty world:
+  // reading nothing would settle every block to air and write an empty schematic.
+  if (!existsSync(regionDir)) throw new Error(`No region folder at ${regionDir}: set REDSTACK_WORLD_DIR to the test server's overworld folder.`);
   const out = new Map<string, string>();
   const files = new Map<string, Uint8Array | undefined>();
   for (let cx = lo[0]! >> 4; cx <= hi[0]! >> 4; cx++)
