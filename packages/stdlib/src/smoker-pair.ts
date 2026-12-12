@@ -210,12 +210,12 @@ export const SmokerPair = component(
     c.output("exitEast", [5, S0 + 1, -3], { item: kelp, description: "Kelp module B's hoppers did not take." });
     c.input("coalWest", [0, 2, -1], { item: fuel, description: "Fuel dropped onto module A's fuel column." });
     c.input("coalEast", [8, 2, -1], { item: fuel, description: "Fuel dropped onto module B's fuel column." });
-    c.input("trigger", [0, S2, -2], { kind: "signal", description: "A pulse into the dust on the crafters (from z = -2 into x = 0): every crafter fires on its rising edge." });
+    c.input("trigger", [0, S2, -2], { kind: "signal", optional: true, description: "A pulse into the dust on the crafters (from z = -2 into x = 0), or the dust of a neighbouring pair through a repeater: every crafter fires on its rising edge." });
     c.output("out", [4, S3, -3], { item: BLOCK, description: "Dried kelp blocks leaving the collection line towards -z." });
     const perSide = 2 * cells;
     for (const [port, exit] of [["inWest", "exitWest"], ["inEast", "exitEast"]] as const) {
       c.converts(port, "out", { input: kelp, output: BLOCK, outputPerInput: 1 / 9, maxPerHour: perSide * 720 }, "game-mechanic", `${perSide} smokers × 720 kelp/h`);
-      c.passes(port, exit, 1_000_000, "estimate", "Whatever the hoppers do not take.");
+      void exit;
     }
     for (const port of ["coalWest", "coalEast"]) {
       c.converts(port, "out", { input: fuel, output: BLOCK, outputPerInput: 0, maxPerHour: (perSide * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);

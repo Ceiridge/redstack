@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { bounds, runChecks } from "@redstack/core";
+import { bounds, extentReport, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { compactMossFarm } from "./compact-moss.js";
 import carvingStation from "./pumpkin-carving-station.js";
-import { barrelsFor, kelpSmokerStation, stackShape, stationFigures } from "./kelp-smoker-station.js";
+import { barrelsFor, compactLapTicks, compactShape, kelpSmokerStation, stackShape, stationFigures } from "./kelp-smoker-station.js";
 import { containerSignal } from "@redstack/stdlib";
 
 describe("example farms", () => {
@@ -95,6 +95,36 @@ describe("kelp smoker station", () => {
       for (const s of smokerCells) assert.equal(r.blocks.get(`${s.pos[0]},${s.pos[1] + 2},${s.pos[2]}`)?.block.id, "minecraft:barrel");
     });
   }
+
+  for (const [smokers, maxVolume] of [[20, 95], [40, 65], [80, 68]] as const) {
+    it(`compact, ${smokers} smokers: no errors; 80 stacks per smoker under two barrels; two intake hoppers each; box ≤ ${maxVolume} per smoker`, () => {
+      const o = { packing: "compact" as const, smokers };
+      const r = kelpSmokerStation(o).resolve();
+      assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
+      const f = stationFigures(o);
+      assert.equal(f.smokers, smokers);
+      assert.equal(f.barrels, 2);
+      assert.equal(f.stockStacks, smokers * 80);
+      assert.equal(f.intakeHoppersPerSmoker, 2);
+      // Lap model at most about 600 game ticks: a 5-hour refill in three rounds
+      assert.ok(f.lapTicks! <= 610, `lap ${f.lapTicks}`);
+      assert.ok(f.roundsFor5h <= 3);
+      const smokerCells = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:smoker");
+      assert.equal(smokerCells.length, smokers);
+      for (const s of smokerCells) for (const y of [-1, -3]) assert.equal(r.blocks.get(`${s.pos[0]},${y},${s.pos[2]}`)?.block.id, "minecraft:barrel");
+      const e = extentReport(r);
+      assert.ok(e.volume / smokers <= maxVolume, `${e.volume / smokers} per smoker`);
+    });
+  }
+
+  it("shapes compact stations: pairs of modules of at most 12 cells, an even number of tiers for the stock", () => {
+    assert.deepEqual(compactShape(20, 5), { pairs: 1, cells: 5, tiers: 2 });
+    assert.deepEqual(compactShape(40, 5), { pairs: 1, cells: 10, tiers: 2 });
+    assert.deepEqual(compactShape(80, 5), { pairs: 2, cells: 10, tiers: 2 });
+    assert.deepEqual(compactShape(48, 8), { pairs: 1, cells: 12, tiers: 4 });
+    // 17.5 game ticks per water cell (calibrated on the stack's measured 600-tick lap), lifts at 0.5 blocks per tick
+    assert.equal(compactLapTicks(10, 2), 34 * 17.5 + 7 / 0.5);
+  });
 
   it("rounds a stack up to whole odd layers of at most 12 cells", () => {
     assert.deepEqual(stackShape(20), { layers: 1, cells: 10 });
