@@ -23,7 +23,7 @@
  * fuel lines, the chest that receives the full boxes, the hole for empty boxes.
  */
 
-import { B, DIR_VECTORS, type Assembly, type ComponentBuilder, type Dir, type Instance, M, type ResolvedAssembly, type Vec3, add, assembly, component, mirrored } from "@redstack/core";
+import { B, DIR_VECTORS, type Assembly, type ComponentBuilder, type Dir, type Instance, M, type ResolvedAssembly, type Vec3, add, assembly, component, key, mirrored } from "@redstack/core";
 import { type Scenario, scenario } from "@redstack/testing";
 import { BubbleLift, Chest, DoubleChest, FastShulkerLoader, FlatStream, SMOKERS_PER_LINE, SmokerBank, SmokerPair, SmokerStack, SupplyChest, TorchClock, pairPathCells, pairStacksPerSmoker, stackStacksPerSmoker } from "@redstack/stdlib";
 
@@ -543,6 +543,17 @@ for (const [packing, smokers] of [["stack", 20], ["stack", 40], ["stack", 80], [
 }
 
 /**
+ * The hoppers that put fuel into a smoker's side: facing east or west straight into a smoker. Any station, every
+ * pair (the compact station's pair blocks belong to the pair instance itself, not to a child).
+ */
+export function fuelBranches(r: ResolvedAssembly): Vec3[] {
+  return [...r.blocks.values()]
+    .filter((b) => b.block.id === "minecraft:hopper" && (b.block.props["facing"] === "east" || b.block.props["facing"] === "west"))
+    .filter((b) => r.blocks.get(key(add(b.pos, DIR_VECTORS[b.block.props["facing"] as Dir])))?.block.id === "minecraft:smoker")
+    .map((b) => b.pos);
+}
+
+/**
  * Production (Fabric): real smokers and crafters, the barrels prefilled with kelp (4.8 h), 64 coal blocks in every
  * fuel branch (7 h), empty boxes in the loader's chest. Counts dried kelp blocks everywhere after the crafters: the
  * column and route hoppers, the box being filled, the box lift and the operator's chest (blocks inside boxes count).
@@ -552,7 +563,7 @@ export function productionScenario(o: StationOptions, hours = 2): Scenario {
   const blocks = [...r.blocks.values()];
   const id = smokerBlock(r);
   const barrels = blocks.filter((b) => b.block.id === "minecraft:barrel").map((b) => b.pos);
-  const branches = blocks.filter((b) => b.block.id === "minecraft:hopper" && b.instanceId.startsWith(`${id}/`) && (b.block.props["facing"] === "east" || b.block.props["facing"] === "west") && blocks.some((s) => s.block.id === "minecraft:smoker" && s.pos[1] === b.pos[1] && s.pos[2] === b.pos[2] && Math.abs(s.pos[0] - b.pos[0]) === 1)).map((b) => b.pos);
+  const branches = fuelBranches(r);
   const boxChest = blocks.find((b) => b.block.id === "minecraft:chest" && /^SupplyChest#/.test(b.instanceId) && r.instances.get(b.instanceId)!.template.params["item"] === BOX)!.pos;
   const out = blocks.filter((b) => /^minecraft:(hopper|chest|shulker_box)$/.test(b.block.id) && !b.instanceId.startsWith(`${id}/SmokerStackLayer`) && !b.instanceId.startsWith(`${id}/`) || (b.block.id === "minecraft:hopper" && b.instanceId === id)).map((b) => b.pos);
   return scenario(r, {
