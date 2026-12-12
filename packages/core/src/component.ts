@@ -79,6 +79,20 @@ export interface DatasheetEntry {
   readonly note?: string;
 }
 
+/**
+ * How long a signal takes from an input port to an output port of a component, in game ticks: the shortest and
+ * longest over all input changes (a torch turns on and off in the same time, a dust line takes none). Static timing
+ * analysis (timing.ts) adds these along connections.
+ */
+export interface DelayDecl {
+  readonly from: string;
+  readonly to: string;
+  readonly minTicks: number;
+  readonly maxTicks: number;
+  readonly basis: RateBasis;
+  readonly note?: string;
+}
+
 interface RateMeta {
   readonly basis: RateBasis;
   readonly note?: string;
@@ -235,6 +249,8 @@ export interface ComponentTemplate {
   readonly viewpoints?: ReadonlyArray<{ readonly at: Vec3; readonly kind: "player" | "operator" }>;
   /** What the build delivers and what an operator puts in, per hour (see `delivers`, `needs`) */
   readonly datasheet?: readonly DatasheetEntry[];
+  /** Signal delays from input to output ports, in game ticks (see `delay`) */
+  readonly delays?: readonly DelayDecl[];
   /** Static-check findings judged acceptable here, with the reason (see `accept`) */
   readonly accepted?: ReadonlyArray<{ readonly code: string; readonly at: Vec3; readonly reason: string }>;
   /** Problems found while building, positions in this component's frame */
@@ -712,6 +728,7 @@ export class ComponentBuilder {
   readonly #viewpoints: Array<{ at: Vec3; kind: "player" | "operator" }> = [];
   readonly #accepted: Array<{ code: string; at: Vec3; reason: string }> = [];
   readonly #datasheet: DatasheetEntry[] = [];
+  readonly #delays: DelayDecl[] = [];
   readonly #materials: MaterialUse[] = [];
   readonly #counters = new Map<string, number>();
   readonly #routes: RouteRequest[] = [];
@@ -1018,6 +1035,19 @@ export class ComponentBuilder {
     this.#datasheet.push({ kind: "delivers", item, perHour, basis, ...(note ? { note } : {}) });
   }
 
+  /**
+   * The signal delay from input port `from` to output port `to`, in game ticks: one number, or the shortest and
+   * longest over all input changes. Take it from the game tables (@redstack/mechanics: a torch toggles in
+   * `redstoneTorch.toggleDelayTicks`) and measure it with a scenario. Static timing analysis adds the delays
+   * along connections (wires report their own), so a design knows when its outputs settle.
+   */
+  delay(from: string, to: string, ticks: number | { readonly min: number; readonly max: number }, basis: RateBasis, note?: string): void {
+    const minTicks = typeof ticks === "number" ? ticks : ticks.min;
+    const maxTicks = typeof ticks === "number" ? ticks : ticks.max;
+    if (!(minTicks >= 0 && maxTicks >= minTicks)) throw new Error(`${this.name}: delay ${from} → ${to} needs 0 ≤ min ≤ max (got ${minTicks}, ${maxTicks}).`);
+    this.#delays.push({ from, to, minTicks, maxTicks, basis, ...(note ? { note } : {}) });
+  }
+
   /** A headline figure: what an operator puts in per hour (see `delivers`). */
   needs(item: string, perHour: number, basis: RateBasis, note?: string): void {
     this.#datasheet.push({ kind: "needs", item, perHour, basis, ...(note ? { note } : {}) });
@@ -1189,6 +1219,7 @@ export class ComponentBuilder {
       ...(this.#viewpoints.length ? { viewpoints: [...this.#viewpoints] } : {}),
       accepted: [...this.#accepted],
       datasheet: [...this.#datasheet],
+      ...(this.#delays.length ? { delays: [...this.#delays] } : {}),
       diagnostics,
     };
   }
@@ -1457,6 +1488,7 @@ export class ComponentBuilder {
           rates: [],
           materials: [],
           notes: [`${r.elements.length} element(s) laid by the wire router; delay ${r.delayTicks} game ticks, strength ${r.strength} at the target`],
+          ...(w.opts.via === "observers" ? {} : { delays: [{ from: "in", to: "out", minTicks: r.delayTicks, maxTicks: r.delayTicks, basis: "game-mechanic" as const, note: "repeaters on the wire" }] }),
           diagnostics: [],
         },
       });

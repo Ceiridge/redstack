@@ -20,3 +20,4 @@ export * from "./decor.js";
 export * from "./extent.js";
 export * from "./crosstalk.js";
 export * from "./squeeze.js";
+export * from "./timing.js";
