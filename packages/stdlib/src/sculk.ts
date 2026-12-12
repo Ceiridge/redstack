@@ -96,26 +96,29 @@ export const SculkPair = component(
     c.add(SculkListener, { hears, source: "east" }).at([1, 0, 0]).rotated(1);
     const bulb = c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([1, 0, -1]);
 
-    // B is deaf while Q is lit: a comparator reads Q and powers block S strongly; a lone dust beside S (a cross, it
-    // connects to nothing) takes 15 from S and puts it into B's back
+    // B is deaf while Q is lit: a comparator reads Q and powers block S strongly; a lone dust beside S takes 15 from
+    // S and puts it into B's back. It must be a cross: a player places a lone dust as a cross, but a command or a
+    // paste gives the default state, a dot that powers only the block under it (then B never went deaf, and a bulb
+    // built lit let both sensors hear the same carving and stop the station).
     const readQ = c.block(B.comparator().signalTowards("east")).nextTo(bulb, "east");
     c.block(M.support).below(readQ);
     c.block(M.support).nextTo(readQ, "east");
-    dust([3, 0, 0]);
+    c.block(M.support).below(c.block(B.of("minecraft:redstone_wire", { north: "side", east: "side", south: "side", west: "side", power: 0 })).at([3, 0, 0]));
 
-    // A is deaf while Q is unlit: a comparator reads Q into K, the torch on K inverts it, a repeater puts 15 into A's back
+    // A is deaf while Q is unlit: a comparator reads Q into K; the torch on K's west face is lit while Q is unlit
+    // and powers the block above it strongly; a lone dust beside that block lies on A's back and puts 15 into it
     const readQInverted = c.block(B.comparator().signalTowards("north")).nextTo(bulb, "north");
     c.block(M.support).below(readQInverted);
     const k = c.block(M.support).nextTo(readQInverted, "north");
-    c.block(B.of("minecraft:redstone_wall_torch", { facing: "north", lit: true })).nextTo(k, "north");
-    dust([0, 0, -4]);
-    const repeaterA = c.block(B.repeater(1).signalTowards("south")).at([0, 0, -3]);
-    c.block(M.support).below(repeaterA);
+    const torch = c.block(B.of("minecraft:redstone_wall_torch", { facing: "west", lit: true })).nextTo(k, "west");
+    c.block(M.support).above(torch);
+    // A cross, as a player places a lone dust (see B's dust); its side outputs reach only empty cells
+    c.block(B.of("minecraft:redstone_wire", { north: "side", east: "side", south: "side", west: "side", power: 0 })).at([0, 1, -2]);
 
-    // The repeater in A's line switches once per detection: an observer on it gives one pulse each time
-    const observer = c.block(B.observer().watching("down")).above(repeaterA);
+    // The torch switches once per detection: an observer on it gives one pulse each time
+    const observer = c.block(B.observer().watching("east")).nextTo(torch, "west");
     // Both sensors power the cell at the origin (each sensor's own `out`)
     c.output("out", [0, 0, 0], { kind: "signal", description: `powered ${CALIBRATED_SENSOR_ACTIVE_TICKS} game ticks per detection` });
-    c.output("pulse", observer.up, { kind: "signal", description: "2-game-tick pulse per detection" });
+    c.output("pulse", observer.neighbor("west"), { kind: "signal", description: "2-game-tick pulse per detection" });
   },
 );

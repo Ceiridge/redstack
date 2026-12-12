@@ -124,6 +124,33 @@ The module was 110 lines of single blocks with coordinates. It is now six stdlib
 
 **Not needed:** the walls north and south of P, left over from version 1, and the glass above the chest towers (a chest opens with air above it). The cobweb and the plate walls are marked essential: without them a spare shears falls beside the plate only now and then.
 
+## Making it smaller (2026-12-12)
+
+The extent check (`extent`) showed that each of the six outer layers of the box held only 2 to 4 cells, but 10 to 14 % of the box. Three changes, each tested on Fabric:
+
+| Change | Box | Blocks |
+|---|---|---|
+| Before | 9 × 10 × 7 = 630 | 84 |
+| B's deafen line: comparator → block S → one dust beside S into B's back (was three dust and a repeater) | 560 | 79 |
+| Hoppers feed the two droppers from the side, so their chests sit one layer lower | 504 | 79 |
+| A's inverter: the torch hangs on K's side, powers the block above it, and a dust beside that block lies on A's back; the pulse observer watches the torch | **8 × 9 × 6 = 432** | **74** |
+
+**Results with the smallest version:**
+
+| Test | Result |
+|---|---|
+| Scenario (2 × 6,000 game ticks) | 4,478 carved/h, 18,000 seeds/h |
+| Deepslate palette with decoration | 4,478 carved/h |
+| Bulb built lit | 4,440 carved/h (2,400 game ticks including warm-up) |
+| Clicks every 1, 2, 3, 5, 7 game ticks | 12.7, 15.9, 16.2, 20.0, 21.2 game ticks per pumpkin, never stuck |
+| 54,000 game ticks (45 minutes) | 4,497 carved/h; the seed towers are nearly full at the end, as expected after about 46 minutes |
+
+**Wrong turn: a lone dust is a cross by hand and a dot when pasted.**
+- **What happened:** B's new dust connects to nothing. A player places such a dust as a cross, which powers all four sides. Set by command or pasted, it keeps the default state, a dot, which powers only the block under it. In the test B therefore never went deaf.
+- **Why the normal run hid it:** B was always in cooldown when it was A's turn, so the normal run still passed.
+- **How it failed:** with the bulb built lit, both sensors heard the first carving and went into cooldown together. The next carving was lost and the station stopped.
+- **The fix:** the dust's sides are now set explicitly (a cross). The new check `lone-dust` reports any dust that connects to nothing and leaves its shape to chance.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
