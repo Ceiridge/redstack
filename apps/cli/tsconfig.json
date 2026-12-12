@@ -24,6 +24,9 @@
       "path": "../../packages/testing"
     },
     {
+      "path": "../../packages/logic"
+    },
+    {
       "path": "../../packages/backend-fabric"
     },
     {

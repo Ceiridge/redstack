@@ -1,7 +1,9 @@
 /**
  * `redstack test <module.js> [name...]` – runs in-game scenarios on a test backend.
  *
- * The module exports `scenarios: Record<string, () => Scenario>`.
+ * The module exports `scenarios: Record<string, () => Scenario>` and/or logic testbenches,
+ * `benches: Record<string, BenchSpec>` (@redstack/logic); benches need a backend that reads levels tick by tick
+ * (mc-tick) and are skipped elsewhere.
  * Connection settings come from the environment (see .env.example):
  *   REDSTACK_RCON_HOST, REDSTACK_RCON_PORT, REDSTACK_RCON_PASSWORD
  *   --backend horizon: REDSTACK_HORIZON_RCON_HOST, REDSTACK_HORIZON_RCON_PORT, REDSTACK_HORIZON_RCON_PASSWORD
@@ -14,16 +16,18 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FabricCarpetBackend } from "@redstack/backend-fabric";
 import { McTickBackend } from "@redstack/backend-mctick";
-import { DEFAULT_CONVERGE, type Scenario, type TestBackend, type TestReport, missingCapabilities } from "@redstack/testing";
+import { type BenchSpec, formatBenchReport, runTestbench } from "@redstack/logic";
+import { DEFAULT_CONVERGE, type Scenario, type SignalTracer, type TestBackend, type TestReport, missingCapabilities } from "@redstack/testing";
 
 export async function testCommand(
   modulePath: string,
   names: readonly string[],
   opts: { json: boolean; outDir: string; backend?: string; parallel?: number; converge?: boolean },
 ): Promise<boolean> {
-  const all = await loadScenarios(modulePath);
-  const selected = names.length ? names : Object.keys(all);
-  for (const n of selected) if (!all[n]) throw new Error(`Unknown scenario "${n}". Available: ${Object.keys(all).join(", ")}`);
+  const { scenarios: all, benches } = await loadTests(modulePath);
+  const selectedBenches = names.length ? names.filter((n) => benches[n]) : Object.keys(benches);
+  const selected = names.length ? names.filter((n) => !benches[n]) : Object.keys(all);
+  for (const n of selected) if (!all[n]) throw new Error(`Unknown scenario "${n}". Available: ${[...Object.keys(all), ...Object.keys(benches)].join(", ")}`);
 
   // `--parallel n`: one backend per server of the Horizon pool (scripts/horizon-pool.mjs), each taking the next scenario
   const id = opts.backend ?? "fabric";
@@ -49,7 +53,30 @@ export async function testCommand(
     }
   };
   await Promise.all(backends.map(worker));
+  for (const n of selectedBenches) {
+    const backend = backends[0] ?? makeBackend(id);
+    if (!isTracer(backend)) {
+      console.log(`SKIP ${n} (${backend.id}): logic testbenches need a backend that reads levels tick by tick (--backend mc-tick)`);
+      continue;
+    }
+    const spec = benches[n]!;
+    const report = await runTestbench(spec.make(), backend, spec.run);
+    writeFileSync(resolve(opts.outDir, `${n}.${backend.id}.bench.json`), JSON.stringify(report, null, 2));
+    console.log(opts.json ? JSON.stringify(report, null, 2) : formatBenchReport(report));
+    allPassed &&= report.passed;
+  }
   return allPassed;
+}
+
+function isTracer(b: TestBackend): b is TestBackend & SignalTracer {
+  return typeof (b as Partial<SignalTracer>).traceSignals === "function";
+}
+
+/** The module's scenarios and logic testbenches; at least one of the two */
+async function loadTests(modulePath: string): Promise<{ scenarios: Record<string, () => Scenario>; benches: Record<string, BenchSpec> }> {
+  const mod = (await import(pathToFileURL(resolve(modulePath)).href)) as { scenarios?: Record<string, () => Scenario>; benches?: Record<string, BenchSpec> };
+  if (!mod.scenarios && !mod.benches) throw new Error(`${modulePath} exports neither "scenarios" nor "benches".`);
+  return { scenarios: mod.scenarios ?? {}, benches: mod.benches ?? {} };
 }
 
 /** A scenario run, or why the backend cannot run it (a capability it lacks, a mechanism it does not model) */
