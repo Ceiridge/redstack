@@ -61,7 +61,7 @@ export const carvingStation = assembly("pumpkin-carving-station", (f) => {
   for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower).attach("in", player.port(output));
 
   const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
-  f.note("Step 1 – Dig: a room of 10 × 10 × 8 blocks (X × Y × Z). The storage towers go 5 blocks below the floor you stand on; keep a corridor along their north side to reach them.");
+  f.note("Step 1 – Dig: a room of 8 × 9 × 6 blocks (X × Y × Z). The storage towers go 5 blocks below the floor you stand on; keep a corridor along their north side to reach them.");
   f.note("Step 2 – Build with Litematica. Fill the two marked barrels exactly as their notes say (the comparators must give 6, the frequency of shearing). The copper bulb may be lit or not.");
   f.note("Step 3 – Inventory: shears in hotbar slot 1 (selected), pumpkins in the offhand, every other slot a FULL stack of anything. A free or partial slot picks up the spare shears or the pumpkins meant for the offhand.");
   f.note("Step 4 – Throw one pair of shears onto the pressure plate while you hold shears. Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click (the game window must keep focus). Do not sneak.");
