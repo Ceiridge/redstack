@@ -227,7 +227,9 @@ export async function runTestbench(tb: Testbench, tracer: SignalTracer, opts: Ru
       const want = expected[out.name];
       if (want === undefined) throw new Error(`testbench ${tb.name}: the reference gives no value for output "${out.name}".`);
       const final = trace[trace.length - 1];
-      const traceText = samples.map((s) => (s.powered[k] ? "1" : "0")).join("");
+      // One character per tick from the first sample; "?" where the backend has no sample (a sprint that ran a
+      // tick more on Fabric)
+      const traceText = samples.map((s, i) => "?".repeat(i > 0 && samples[i - 1]!.tick + 1 < s.tick && s.tick - samples[i - 1]!.tick < 4 ? s.tick - samples[i - 1]!.tick - 1 : 0) + (s.powered[k] ? "1" : "0")).join("");
       if (final !== want) {
         failures.push(`${out.name} after ${what}: expected ${Number(want)}, measured ${Number(final)} (levels from tick ${samples[0]?.tick}: ${traceText}).`);
         continue;
