@@ -597,6 +597,8 @@ export const scenarios: Record<string, () => Scenario> = {
   "pumpkin-carving-station": () => carvingStationScenario(),
   // A palette restyles 25 blocks and decoration adds 9; the station must work the same
   "pumpkin-carving-station-deepslate": () => ({ ...carvingStationScenario(undefined, 6_000, { palette: "deepslate", decor: true }), name: "pumpkin-carving-station-deepslate" }),
+  // One hour: worn-out shears alone take 18.9 an hour; a spare that lies too long despawns and adds to it
+  "pumpkin-carving-station-shears": () => ({ ...carvingStationScenario(undefined, 72_000, {}, 20), name: "pumpkin-carving-station-shears", repeats: 1, sampleEveryTicks: 6_000 }),
   "cactus-row-fence": () => cactusSurvival("row", "fence"),
   "cactus-row-glass": () => cactusSurvival("row", "glass"),
   "cactus-ring-fence": () => cactusSurvival("ring", "fence"),

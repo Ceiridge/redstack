@@ -131,8 +131,11 @@ export const carvingStationChests = pumpkinCarvingStation("chests");
 /**
  * A Carpet fake player holds right-click (every 4 game ticks) with shears in the main hand and pumpkins in the
  * offhand; every other slot holds a full stack. Measures carved pumpkins and seeds in the chest towers.
+ *
+ * `shearsPerHour`: also count the shears stock (chests, hopper and dropper of the chute) and expect it to fall by at
+ * most this many an hour. Worn-out shears alone take 4,500 / 238 = 18.9 an hour; spares that despawn add to it.
  */
-export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, look: ResolveOptions = {}): Scenario {
+export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, look: ResolveOptions = {}, shearsPerHour?: number): Scenario {
   const r = station.resolve(look);
   const origin = (type: string) => [...r.instances.values()].find((i) => i.template.typeName === type)!.origin;
   const chute = origin("SettleChute");
@@ -142,6 +145,11 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
   // hopper), so the rate does not jump by whole boxes
   const inFlight = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper" || /shulker_box$/.test(b.block.id)).map((b) => b.pos);
   const output = [...chestsOf("ChestTower"), ...chestsOf("DoubleChest"), ...inFlight];
+  // Shears: the chute's chest and the station's own stock chests from z = 1 on (pumpkins north of it)
+  const shearsChests = [...chestsOf("SettleChute"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] >= 1)];
+  // The stock counted: those chests and the chute's dropper (its hopper is counted as in flight)
+  const shearsStock = [...shearsChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && b.instanceId.startsWith("SettleChute")).map((b) => b.pos)];
+  const countShears = shearsPerHour !== undefined;
   return scenario(r, {
     requires: ["items", "block-updates", "redstone", "fake-player"],
     world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
@@ -156,16 +164,20 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
       // Every chest half the operator fills: pumpkins (feeder and stock), shears, empty boxes
       // (the station's own stock chests: pumpkins north of z = 1, shears from z = 1 on)
       ...[...chestsOf("PulseFeeder"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] < 1)].map((at) => ({ type: "insert" as const, at, item: "minecraft:pumpkin", count: 27 * 64 })),
-      ...[...chestsOf("SettleChute"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] >= 1)].map((at) => ({ type: "insert" as const, at, item: "minecraft:shears", count: 27, stack: 1 })),
+      ...shearsChests.map((at) => ({ type: "insert" as const, at, item: "minecraft:shears", count: 27, stack: 1 })),
       ...chestsOf("SupplyChest").map((at) => ({ type: "insert" as const, at, item: "minecraft:shulker_box", count: 27, stack: 1 })),
       { type: "hold-use", lookAt: [3, 0.5, 0.5], mainHand: "minecraft:shears", offHand: { item: "minecraft:pumpkin", count: 32 } },
       // One spare on the plate, thrown while the player holds shears
       { type: "drop", at: chute, item: "minecraft:shears", count: 1 },
     ],
-    measure: { containers: output, items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds"] },
+    measure: countShears
+      ? { containers: [...output, ...shearsStock], items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds", "minecraft:shears"] }
+      : { containers: output, items: ["minecraft:carved_pumpkin", "minecraft:pumpkin_seeds"] },
     expectations: [
       { type: "rate-at-least", item: "minecraft:carved_pumpkin", perHour: 0.95 * PUMPKINS_PER_HOUR },
       { type: "matches-flow-model", tolerance: 0.05 },
+      // Consumption is a negative rate of the stock
+      ...(countShears ? [{ type: "rate-at-least" as const, item: "minecraft:shears", perHour: -shearsPerHour }] : []),
     ],
   });
 }
