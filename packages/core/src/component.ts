@@ -171,6 +171,31 @@ export interface ChildTemplate {
   /** Position and rotation in the parent's frame */
   readonly origin: Vec3;
   readonly rotation: Rotation;
+  /** How the design places the child; missing for the wires and hopper routes the routers generate */
+  readonly placedBy?: PlacedBy;
+}
+
+/**
+ * How a child got its place: what pins it when something moves (`redstack squeeze`).
+ * - `at`: a position of its own. `offset`: relative to the child `from`.
+ * - `attach`: docked onto a port of the child `to` (`to()`, `attach`), or of the parent itself when `to` is missing.
+ * - `free`: placed by the layout search.
+ */
+export type PlacedBy =
+  | { readonly kind: "at" }
+  | { readonly kind: "offset"; readonly from: string }
+  | { readonly kind: "attach"; readonly to?: string }
+  | { readonly kind: "free" };
+
+/**
+ * A variant of a design for one `resolve()`, as `redstack squeeze` tries them: children placed with `.at` moved by
+ * an offset, and a box for the layout search. Only the top level (the assembly's own children) is affected.
+ */
+export interface DesignVariant {
+  /** Offsets for children placed with `.at`, by child id; whatever is docked onto them moves along */
+  readonly moves?: Readonly<Record<string, Vec3>>;
+  /** Replaces the layout's `box` (see LayoutOptions) */
+  readonly layoutBox?: { readonly min: Vec3; readonly max: Vec3 };
 }
 
 export interface MaterialUse {
@@ -659,6 +684,12 @@ export interface LayoutOptions {
   readonly routeRadius?: number;
   /** Search budget in nodes (default 5,000) */
   readonly maxNodes?: number;
+  /**
+   * The parts the search places, the cells they keep clear and the hoppers the router lays stay inside this box
+   * (inclusive). Without it the objective alone keeps the layout compact; with it a smaller box is a hard limit,
+   * at the price of more hoppers if need be (`redstack squeeze` finds such boxes).
+   */
+  readonly box?: { readonly min: Vec3; readonly max: Vec3 };
 }
 
 export class ComponentBuilder {
@@ -687,6 +718,13 @@ export class ComponentBuilder {
   readonly #wires: Array<{ from: RouteEnd; to: RouteEnd; opts: WireOptions & { readonly id?: string; readonly margin?: number } }> = [];
   #layoutOpts: LayoutOptions = {};
   readonly #freePlaced = new Map<string, ChildPlacement>();
+  /** The variant of the current finish() (`redstack squeeze`), empty otherwise */
+  #variant: DesignVariant = {};
+
+  /** The box the layout search and the hopper router keep to, if any (a squeeze variant's, else the design's) */
+  get #layoutBox(): { readonly min: Vec3; readonly max: Vec3 } | undefined {
+    return this.#variant.layoutBox ?? this.#layoutOpts.box;
+  }
 
   constructor(name: string, ctx: BuildContext = DEFAULT_CONTEXT) {
     this.name = name;
@@ -1039,7 +1077,13 @@ export class ComponentBuilder {
   // ----- finish -----
 
   /** @internal Builds the template: checks blocks, places children, resolves port views. */
-  finish(status: ComponentStatus, params: Record<string, unknown>): ComponentTemplate {
+  finish(status: ComponentStatus, params: Record<string, unknown>, variant: DesignVariant = {}): ComponentTemplate {
+    for (const [id, offset] of Object.entries(variant.moves ?? {})) {
+      const child = this.#children.find((c) => c.id === id);
+      if (!child) throw new Error(`${this.name}: cannot move "${id}": no such child. Children: ${this.#children.map((c) => c.id).join(", ")}.`);
+      if (child._placement.kind !== "at") throw new Error(`${this.name}: cannot move "${id}": only children placed with .at move; it is placed by ${child._placement.kind}.`);
+      if (offset.length !== 3 || !offset.every(Number.isInteger)) throw new Error(`${this.name}: move of "${id}" must be three whole numbers.`);
+    }
     if (this.#all[0] && !this.#all[0].isPositioned && this._nothingPlaced()) void this.#all[0].pos;
     const stillUnplaced = this.#all.filter((p) => !p.isPositioned);
     if (stillUnplaced.length > 0) {
@@ -1063,9 +1107,11 @@ export class ComponentBuilder {
     // layout, and name generated routes and wires afresh
     this.#freePlaced.clear();
     const counters = new Map(this.#counters);
+    this.#variant = variant;
     try {
       return this.#finishPlaced(status, params);
     } finally {
+      this.#variant = {};
       this.#counters.clear();
       for (const [k, v] of counters) this.#counters.set(k, v);
     }
@@ -1091,7 +1137,7 @@ export class ComponentBuilder {
     const children: ChildTemplate[] = [];
     for (const inst of this.#children) {
       const p = placed.get(inst.id);
-      if (p) children.push({ id: inst.id, template: inst.template, origin: p.origin, rotation: p.rotation });
+      if (p) children.push({ id: inst.id, template: inst.template, origin: p.origin, rotation: p.rotation, placedBy: placedBy(inst._placement) });
     }
 
     const wired = this.#solveWires(children, diagnostics);
@@ -1217,8 +1263,12 @@ export class ComponentBuilder {
       // Search box: the route's ends plus a margin for detours
       const m = req.opts.margin ?? 4;
       const ends = [...(starts as Vec3[]), ...targets];
-      const min: Vec3 = [0, 1, 2].map((i) => Math.min(...ends.map((p) => p[i]!)) - m) as unknown as Vec3;
-      const max: Vec3 = [0, 1, 2].map((i) => Math.max(...ends.map((p) => p[i]!)) + m) as unknown as Vec3;
+      const lo = [0, 1, 2].map((i) => Math.min(...ends.map((p) => p[i]!)));
+      const hi = [0, 1, 2].map((i) => Math.max(...ends.map((p) => p[i]!)));
+      // Within the layout's box, if there is one; the ends themselves may lie outside it
+      const box = this.#layoutBox;
+      const min = lo.map((v, i) => Math.min(v, Math.max(v - m, box?.min[i] ?? -Infinity))) as unknown as Vec3;
+      const max = hi.map((v, i) => Math.max(v, Math.min(v + m, box?.max[i] ?? Infinity))) as unknown as Vec3;
       const world: RoutingWorld = {
         occupied: (p) => blocks.has(key(p)) || clear.has(key(p)),
         powered: (p) => powered.has(key(p)),
@@ -1568,6 +1618,7 @@ export class ComponentBuilder {
       ...(this.#layoutOpts.weights ? { weights: this.#layoutOpts.weights } : {}),
       ...(this.#layoutOpts.routeRadius !== undefined ? { routeRadius: this.#layoutOpts.routeRadius } : {}),
       ...(this.#layoutOpts.maxNodes !== undefined ? { maxNodes: this.#layoutOpts.maxNodes } : {}),
+      ...(this.#layoutBox ? { box: this.#layoutBox } : {}),
       admissible: this.#crosstalkGuard(fixedChildren, relative, instById),
       evaluate: (placements) => {
         const routed = this.#routeAll(placedChildren(placements)).filter((r) => !r.unplaced);
@@ -1699,7 +1750,7 @@ export class ComponentBuilder {
       case "free":
         return this.#freePlaced.get(inst.id);
       case "at":
-        return { origin: pl.pos, rotation: inst._rotation ?? 0 };
+        return { origin: add(pl.pos, this.#variant.moves?.[inst.id] ?? [0, 0, 0]), rotation: inst._rotation ?? 0 };
       case "offset": {
         const base = placed.get(pl.from.id);
         if (!base) return undefined;
@@ -1734,6 +1785,19 @@ export class ComponentBuilder {
         return { origin: sub(toFrame(targetLocal), rotateVec(myLocal, rotation)), rotation };
       }
     }
+  }
+}
+
+function placedBy(pl: PlacementSpec): PlacedBy {
+  switch (pl.kind) {
+    case "offset":
+      return { kind: "offset", from: pl.from.id };
+    case "attach":
+      return pl.target.instance ? { kind: "attach", to: pl.target.instance.id } : { kind: "attach" };
+    case "free":
+      return { kind: "free" };
+    default:
+      return { kind: "at" };
   }
 }
 

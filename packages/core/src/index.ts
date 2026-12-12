@@ -19,3 +19,4 @@ export * from "./wiring.js";
 export * from "./decor.js";
 export * from "./extent.js";
 export * from "./crosstalk.js";
+export * from "./squeeze.js";

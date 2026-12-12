@@ -15,6 +15,7 @@
 
 import { type ResolvedAssembly, REDSTONE_RELEVANT, type Vec3, add, blockEntitySnbt, key, rotateVec, runChecks } from "@redstack/core";
 import type { Scenario, TestBackend, TestReport } from "./index.js";
+import { worseThan } from "./squeeze.js";
 
 export interface ShrinkOptions {
   /** A measured item may fall at most this share below the baseline (default 0.02) */
@@ -68,15 +69,7 @@ export async function shrink(backend: TestBackend, scenario: Scenario, opts: Shr
 
   const baseline = await backend.run(trial(a));
   if (!baseline.passed) throw new Error(`shrink: "${scenario.name}" fails on the full design; fix it first.`);
-  const target = Object.entries(baseline.summary).filter(([item, s]) => item !== "*" && s.mean > 0);
-  const fine = (r: TestReport): string | undefined => {
-    if (!r.passed) return r.expectations.filter((e) => !e.passed).map((e) => `${e.expectation.type}: ${e.message}`).join("; ") || "failed";
-    for (const [item, s] of target) {
-      const now = r.summary[item]?.mean ?? 0;
-      if (now < (1 - tolerance) * s.mean) return `${item}: ${now.toFixed(0)}/h instead of ${s.mean.toFixed(0)}/h`;
-    }
-    return undefined;
-  };
+  const fine = (r: TestReport): string | undefined => worseThan(baseline, r, tolerance);
 
   const essential = new Map<string, string>();
   for (const i of a.instances.values()) {

@@ -15,7 +15,9 @@ import {
   ComponentBuilder,
   type ComponentTemplate,
   DEFAULT_CONTEXT,
+  type DesignVariant,
   type MaterialUse,
+  type PlacedBy,
   type PortDef,
   type PortEndpoint,
 } from "./component.js";
@@ -41,6 +43,8 @@ export interface ResolvedInstance {
   /** Own ports only (exposed ports are resolved to the child that owns them) */
   readonly ports: ReadonlyMap<string, ResolvedPort>;
   readonly parent?: string;
+  /** How its parent places it (see PlacedBy); missing for the root and for generated wires and routes */
+  readonly placedBy?: PlacedBy;
 }
 
 export interface ResolvedBlock {
@@ -80,7 +84,8 @@ export interface AssemblyOptions {
   readonly palette?: Palette | string;
 }
 
-export interface ResolveOptions {
+/** A look (palette, decoration) and, for `redstack squeeze`, a variant of the design (moves, layout box) */
+export interface ResolveOptions extends DesignVariant {
   /** Overrides the assembly's palette; `null` resolves without one */
   readonly palette?: Palette | string | null;
   /** Adds decoration in the palette's blocks where people look (needs a palette); see decor.ts */
@@ -98,7 +103,8 @@ export class Assembly extends ComponentBuilder {
   }
 
   resolve(options: ResolveOptions = {}): ResolvedAssembly {
-    const resolved = flatten(this.finish("draft", {}), this.name, this.ctx.env);
+    const variant = { ...(options.moves ? { moves: options.moves } : {}), ...(options.layoutBox ? { layoutBox: options.layoutBox } : {}) };
+    const resolved = flatten(this.finish("draft", {}, variant), this.name, this.ctx.env);
     const chosen = options.palette === undefined ? this.palette : options.palette;
     if (chosen === null || chosen === undefined) {
       if (options.decor) throw new Error("Decoration uses a palette's blocks: choose a palette too.");
@@ -129,12 +135,12 @@ export function flatten(root: ComponentTemplate, name: string, env: Environment)
 
   const childPath = (parent: string, id: string) => (parent === name ? id : `${parent}/${id}`);
 
-  const visit = (t: ComponentTemplate, path: string, origin: Vec3, rot: Rotation, parent?: string): void => {
+  const visit = (t: ComponentTemplate, path: string, origin: Vec3, rot: Rotation, parent?: string, placedBy?: PlacedBy): void => {
     templates.set(path, t);
     const toAbs = (v: Vec3) => add(origin, rotateVec(v, rot));
     const ports = new Map<string, ResolvedPort>();
     for (const [n, def] of t.ports) ports.set(n, { ...def, instanceId: path, absCells: def.cells.map(toAbs) });
-    instances.set(path, { id: path, template: t, origin, rotation: rot, ports, ...(parent ? { parent } : {}) });
+    instances.set(path, { id: path, template: t, origin, rotation: rot, ports, ...(parent ? { parent } : {}), ...(placedBy ? { placedBy } : {}) });
 
     for (const b of t.blocks) {
       const pos = toAbs(b.pos);
@@ -173,7 +179,7 @@ export function flatten(root: ComponentTemplate, name: string, env: Environment)
     for (const m of t.materials) materials.push({ ...m, instanceId: path });
     for (const c of t.connections) pending.push({ from: { path, ep: c.from }, to: { path, ep: c.to } });
     for (const child of t.children) {
-      visit(child.template, childPath(path, child.id), toAbs(child.origin), normalizeRotation(rot + child.rotation), path);
+      visit(child.template, childPath(path, child.id), toAbs(child.origin), normalizeRotation(rot + child.rotation), path, child.placedBy);
     }
   };
   visit(root, name, [0, 0, 0], 0);

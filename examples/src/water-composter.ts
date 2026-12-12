@@ -1,4 +1,4 @@
-import { B, M, type Vec3, assembly, hopperItemsPerHour } from "@redstack/core";
+import { B, M, type ResolveOptions, type Vec3, assembly, hopperItemsPerHour } from "@redstack/core";
 import { Chest, CompostCell, SupplyChest, TorchClock, mossCompost, torchClockPeriod } from "@redstack/stdlib";
 import { scenario } from "@redstack/testing";
 
@@ -31,8 +31,9 @@ export function waterComposter(receiver: Vec3 = [12, -1, 6], recipe = mossCompos
   });
 }
 
-export function waterComposterScenario() {
-  return scenario(waterComposter().resolve(), {
+/** `v`: a design variant (`redstack squeeze`) */
+export function waterComposterScenario(v: ResolveOptions = {}) {
+  return scenario(waterComposter().resolve(v), {
     requires: ["items", "block-updates", "redstone", "composting"],
     durationTicks: 20_000, warmupTicks: 2_000, sampleEveryTicks: 2_000, repeats: 3,
     actions: [{ type: "insert", at: [0, 4, 0], item: mossCompost.block.item, count: 1_400 }, { type: "use", at: [-3, 3, 0] }],

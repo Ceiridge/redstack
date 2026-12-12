@@ -61,6 +61,18 @@ for (const core of [a, b]) for (const side of ["West", "East"])
   f.route(f.add(SupplyChest, supply).free({ rotations: [0] }).port("out"), core.port(`bonemeal${side}`));
 ```
 
+`f.layout({ box: { min, max } })` makes a box a hard limit: the parts the search places, the cells they keep clear and the hoppers the router lays stay inside it, at the price of more hoppers if need be.
+
+**Squeeze: the same parts in a smaller box.** `redstack squeeze <scenarios.js> <name> [name...]` moves whole parts closer together and keeps a move only while nothing breaks. It changes the design, not a schematic, and prints the changes for the source (`CompostCell#1: .at([12, -1, 6]) → .at([1, -1, 0])`, a layout `box`).
+
+- **What moves:** a part placed with `.at`, together with what is docked onto it (`to()`, `attach`, `offsetFrom`) and what a `connect` ties to it. Routes and wires are laid again after each move. For parts that the layout search places, squeeze gives the search a box with one face pulled in by a cell.
+- **What pins a part:** it holds the design's origin (scenarios and notes use its coordinates), it is docked onto or connected to a port of the assembly itself, it touches a block that the assembly places by hand (such blocks often work with it without a port), or `--fixed id` names it. The report gives the pin of each part and the parts on each face of the box.
+- **Static filter first:** each round tries every movable part one cell in each direction and every pulled-in face. It keeps the step with the smallest box, then the fewest cells on the faces, if the checks find no new error or warning.
+- **Then the game:** the scenarios run on the design as written, then on the smallest box. If that box delivers less, the next larger one is tried. All named scenarios must pass with at least 98 % of the output of the design as written (`--tolerance`). `--static` stops after the checks.
+- **Scenario factories take the variant:** `(v) => scenario(design.resolve(v), …)`, so actions and measured containers follow the moved parts. Squeeze refuses a factory that ignores it.
+
+Examples: the water composter (`water-composter`) goes from 17 × 9 × 10 = 1,530 cells and 85 blocks to 6 × 9 × 4 = 216 cells and 31 blocks: the composter moves 11 blocks closer, and its water channel gets shorter. On Fabric it gives 356 bone meal/h, against 355 before. The pumpkin carving station cannot shrink: the AFK player pins everything docked onto its ports, and no layout of its shulker loaders fits a smaller box ([experiments/pumpkin-carving.md](experiments/pumpkin-carving.md)).
+
 **Mirror images for free.** `c.add(mirrored(KelpBonemealCore))` mirrors a component east ↔ west, children and block states included (stair shapes, door hinges, chest halves, rails, sign rotation). A mirrored design is marked `unverified` until tested, because redstone update order is direction-dependent; the mirrored kelp farm measures the same as the original.
 
 **Materials, not hard-coded blocks.** Components ask for a slot such as "any fence" (`#minecraft:fences`) or "an opaque block that conducts" (`M.wall`) with a default. Build with what you have: `assembly(name, build, { materials: { cactusBreaker: "minecraft:spruce_fence" } })` – the checks verify the choice against Minecraft's block tags.
