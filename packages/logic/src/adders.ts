@@ -4,12 +4,12 @@
  * between them keeps the wire router's problems small.
  */
 
-import { type BuildContext, type ComponentTemplate, type ComponentType, DEFAULT_CONTEXT, component, templateShape } from "@redstack/core";
+import { type ComponentType, component, templateShape } from "@redstack/core";
 import { circuit, fullAdder } from "./netlist.js";
 
 let slice: ComponentType<Record<string, never>> | undefined;
 
-/** One full adder: inputs a, b, cin (west side), outputs sum, cout (east side). Built and routed once. */
+/** One full adder: inputs a, b, cin (west side), outputs sum, cout (east side). Routed once, shared by every bit. */
 export function fullAdderSlice(): ComponentType<Record<string, never>> {
   if (slice) return slice;
   const c = circuit("FullAdder");
@@ -19,37 +19,10 @@ export function fullAdderSlice(): ComponentType<Record<string, never>> {
   const [sum, cout] = fullAdder(c.input("a"), c.input("b"), cin);
   c.output("sum", sum);
   c.output("cout", cout);
-  slice = memoized(c.component());
+  slice = c.component();
   return slice;
 }
 
-/**
- * The same component type, built once per parameters and build context: every copy of a slice is the same, so it is
- * routed once. Templates are immutable, so the copies can share one.
- */
-function memoized<P extends object>(type: ComponentType<P>): ComponentType<P> {
-  const cache = new Map<string, ComponentTemplate>();
-  const m = ((params?: Partial<P>) => ({ type: m, params: params ?? {} })) as ComponentType<P>;
-  Object.defineProperties(m, {
-    componentName: { value: type.componentName, enumerable: true },
-    description: { value: type.description, enumerable: true },
-    status: { value: type.status, enumerable: true },
-    defaults: { value: type.defaults, enumerable: true },
-    instantiate: {
-      value(params?: Partial<P>, ctx?: BuildContext): ComponentTemplate {
-        // The context (environment, material choices) is plain data: equal contexts build equal templates
-        const context = ctx ?? DEFAULT_CONTEXT;
-        const key = JSON.stringify([params ?? {}, context]);
-        const hit = cache.get(key);
-        if (hit) return hit;
-        const t = type.instantiate(params, context);
-        cache.set(key, t);
-        return t;
-      },
-    },
-  });
-  return m;
-}
 
 /** Extent of the slice: columns (x) and rows (z) it covers, ports included */
 function sliceExtent(): { readonly width: number; readonly depth: number; readonly minX: number; readonly minZ: number } {

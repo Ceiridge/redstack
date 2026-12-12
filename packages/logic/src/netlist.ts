@@ -12,7 +12,7 @@
  * every net (`c.wire`). A net with more readers than its driver has outputs gets `Fanout` cells.
  */
 
-import { type ComponentType, type PortRef, type Vec3, add, component, templateShape } from "@redstack/core";
+import { type BuildContext, type ComponentTemplate, type ComponentType, DEFAULT_CONTEXT, type PortRef, type Vec3, add, component, templateShape } from "@redstack/core";
 import { And, Fanout, Not, Or, Xor } from "./cells.js";
 
 export type GateKind = "not" | "or" | "and" | "xor" | "fanout";
@@ -208,15 +208,17 @@ export class Circuit {
     for (const wireBudget of [20_000, 80_000]) {
       for (const [columnGap, rowGap] of SPACINGS) {
         last = this.#component({ ...opts, columnGap, rowGap, wireBudget });
-        const ok = !last.instantiate().diagnostics.some((d) => d.code === "wire-failed");
-        if (process.env["LOGIC_DEBUG"]) console.error(`${this.name}: gaps ${columnGap}/${rowGap}, budget ${wireBudget}: ${ok ? "routed" : "failed"}`);
-        if (ok) return last;
+        if (!last.instantiate().diagnostics.some((d) => d.code === "wire-failed")) return last;
       }
     }
     return last!;
   }
 
   #component(opts: PlacementOptions): ComponentType<Record<string, never>> {
+    return memoized(this.#build(opts));
+  }
+
+  #build(opts: PlacementOptions): ComponentType<Record<string, never>> {
     const net = this.withFanout();
     const placed = placeCells(net, opts);
     const margin = opts.wireMargin ?? 6;
@@ -408,4 +410,32 @@ export function rippleAdderCircuit(n: number, name = `ripple-adder-${n}`): Circu
   }
   c.output("cout", carry);
   return c;
+}
+
+/**
+ * The same component type, built once per parameters and build context: routing a circuit takes up to seconds, and
+ * every copy is the same (the spacing search, every bit of an adder). Templates are immutable, so the copies can share one.
+ */
+function memoized<P extends object>(type: ComponentType<P>): ComponentType<P> {
+  const cache = new Map<string, ComponentTemplate>();
+  const m = ((params?: Partial<P>) => ({ type: m, params: params ?? {} })) as ComponentType<P>;
+  Object.defineProperties(m, {
+    componentName: { value: type.componentName, enumerable: true },
+    description: { value: type.description, enumerable: true },
+    status: { value: type.status, enumerable: true },
+    defaults: { value: type.defaults, enumerable: true },
+    instantiate: {
+      value(params?: Partial<P>, ctx?: BuildContext): ComponentTemplate {
+        // The context (environment, material choices) is plain data: equal contexts build equal templates
+        const context = ctx ?? DEFAULT_CONTEXT;
+        const key = JSON.stringify([params ?? {}, context]);
+        const hit = cache.get(key);
+        if (hit) return hit;
+        const t = type.instantiate(params, context);
+        cache.set(key, t);
+        return t;
+      },
+    },
+  });
+  return m;
 }
