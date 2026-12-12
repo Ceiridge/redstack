@@ -32,7 +32,7 @@ import {
 import { type MaterialChoices, type MaterialSlot, chooseMaterial, isMaterialSlot } from "./materials.js";
 import { type CrosstalkBlock, type CrosstalkWorld, crosstalkAround } from "./crosstalk.js";
 import { type FreeItem, type LayoutEnd, type LayoutLink, type LayoutPlacement, solveLayout } from "./layout.js";
-import { type HopperCell, type RouteResult, type RoutingWorld, hopperSplit, hopperTarget, hopperTree, poweredCells, routeHoppers } from "./routing.js";
+import { type HopperCell, type RouteResult, type RoutingWorld, conductsRedstone, dustPoweredCells, hopperSplit, hopperTarget, hopperTree, poweredCells, routeHoppers } from "./routing.js";
 import { M } from "./materials.js";
 import { type WireOptions, routeWire } from "./wiring.js";
 import { type WaterChannel, planWaterChannel } from "./water-route.js";
@@ -1347,13 +1347,40 @@ export class ComponentBuilder {
         continue;
       }
       // The source: a diode or an observer next to the start cell pointing into it gives the direction (an observer
-      // faces what it watches and outputs at its back, so it points into the start cell like a diode)
+      // faces what it watches and outputs at its back, so it points into the start cell like a diode). A torch
+      // powers the start cell from any side but the block it hangs on, a block with a lever on it powers it as a
+      // strongly powered block.
       let sourceDir: "north" | "east" | "south" | "west" | undefined;
       for (const d of ["north", "east", "south", "west"] as const) {
-        const b = blocks.get(key(add(start, DIR_VECTORS[OPPOSITE[d]])));
-        if (b && ["minecraft:repeater", "minecraft:comparator", "minecraft:observer"].includes(b.block.id) && b.block.props["facing"] === OPPOSITE[d]) sourceDir = d;
+        const behind = add(start, DIR_VECTORS[OPPOSITE[d]]);
+        const b = blocks.get(key(behind));
+        if (!b) continue;
+        const facing = b.block.props["facing"];
+        if (["minecraft:repeater", "minecraft:comparator", "minecraft:observer"].includes(b.block.id) && facing === OPPOSITE[d]) sourceDir = d;
+        if (b.block.id === "minecraft:redstone_torch" || (b.block.id === "minecraft:redstone_wall_torch" && facing !== OPPOSITE[d])) sourceDir = d;
+        const lever = blocks.get(key(add(behind, [0, 1, 0])));
+        if (conductsRedstone(b.block.id) && lever?.block.id === "minecraft:lever" && lever.block.props["face"] === "floor") sourceDir = d;
       }
-      const powered = poweredCells(blocks.values(), { pulses: w.opts.via === "observers" });
+      // A block under the start cell that a diode powers feeds the wire from below
+      const below = add(start, [0, -1, 0]);
+      const belowBlock = blocks.get(key(below));
+      const fedFromBelow =
+        !!belowBlock &&
+        conductsRedstone(belowBlock.block.id) &&
+        (["north", "east", "south", "west"] as const).some((d) => {
+          const n = blocks.get(key(add(below, DIR_VECTORS[d])));
+          return !!n && ["minecraft:repeater", "minecraft:comparator"].includes(n.block.id) && n.block.props["facing"] === d;
+        });
+      // Dust only picks up strong power; levels need no more. Observer chains carry pulses and keep the wide view.
+      const powered = w.opts.via === "observers" ? poweredCells(blocks.values(), { pulses: true }) : dustPoweredCells(blocks.values());
+      // The target component's own blocks beside the target are meant to react to it (a torch on the input block)
+      const owned = new Set<string>();
+      if (!Array.isArray(w.to)) {
+        const ref = w.to as PortRef;
+        const child = ref.instance ? children.find((c) => c.id === ref.instance!.id) : undefined;
+        if (child) for (const b of templateShape(child.template, child.rotation).blocks) owned.add(key(add(child.origin, b.pos)));
+        else if (!ref.instance) for (const p of this.#placed) owned.add(key(p.pos));
+      }
       const m = w.opts.margin ?? 6;
       const min: Vec3 = [0, 1, 2].map((i) => Math.min(start[i]!, target[i]!) - m) as unknown as Vec3;
       const max: Vec3 = [0, 1, 2].map((i) => Math.max(start[i]!, target[i]!) + m) as unknown as Vec3;
@@ -1367,6 +1394,8 @@ export class ComponentBuilder {
             return typeof f === "string" ? { id: b.block.id, facing: f } : { id: b.block.id };
           },
           powered: (p) => powered.has(key(p)),
+          consumer: (p) => owned.has(key(p)),
+          ...(fedFromBelow ? { sourceBlock: below } : {}),
           min,
           max,
         },

@@ -348,6 +348,51 @@ export function poweredCells(
   return out;
 }
 
+/**
+ * Cells where dust would pick up power from the blocks already there: next to a power source (torch, lever,
+ * button, redstone block), in front of a repeater or comparator, and next to a strongly powered block (in front of
+ * a diode, above a torch, the block a lever or button is attached to). Unlike `poweredCells`, a block that dust
+ * points into does not count: it is only weakly powered and passes nothing to dust, so two wires may power the
+ * same block (a wired OR). Dust beside dust is a connection, which the wire router checks on its own.
+ */
+export function dustPoweredCells(
+  blocks: Iterable<{ readonly pos: Vec3; readonly block: { readonly id: string; readonly props: Readonly<Record<string, string | number | boolean>> } }>,
+): Set<string> {
+  const list = [...blocks];
+  const ids = new Map(list.map((b) => [key(b.pos), b.block.id]));
+  const out = new Set<string>();
+  const around = (p: Vec3) => {
+    for (const d of ALL_DIRS) out.add(key(add(p, DIR_VECTORS[d])));
+  };
+  const strong = (p: Vec3) => {
+    const id = ids.get(key(p));
+    if (id && conductsRedstone(id)) around(p);
+  };
+  for (const { pos, block } of list) {
+    const id = block.id.replace("minecraft:", "");
+    const facing = block.props["facing"];
+    const f = typeof facing === "string" && facing in DIR_VECTORS ? (facing as Dir) : undefined;
+    if (id === "redstone_torch" || id === "redstone_wall_torch") {
+      around(pos);
+      strong(add(pos, DIR_VECTORS.up));
+    } else if (id === "redstone_block") {
+      around(pos);
+    } else if (id === "lever" || id.endsWith("_button")) {
+      around(pos);
+      const face = block.props["face"];
+      if (face === "floor") strong(add(pos, DIR_VECTORS.down));
+      else if (face === "ceiling") strong(add(pos, DIR_VECTORS.up));
+      else if (f) strong(add(pos, DIR_VECTORS[OPPOSITE_DIR[f]]));
+    } else if ((id === "repeater" || id === "comparator") && f) {
+      // Repeaters and comparators face their input and power the cell behind that, strongly if it is a block
+      const front = add(pos, DIR_VECTORS[OPPOSITE_DIR[f]]);
+      out.add(key(front));
+      strong(front);
+    }
+  }
+  return out;
+}
+
 const HORIZONTAL: readonly Dir[] = ["north", "east", "south", "west"];
 /** Blocks dust turns towards (besides other dust). Repeaters and observers only along their axis. */
 const DUST_CONNECTS = /^(redstone_torch|redstone_wall_torch|lever|.*_button|redstone_block|target|comparator|daylight_detector|tripwire_hook|detector_rail|.*_pressure_plate|lectern|trapped_chest)$/;

@@ -33,6 +33,17 @@ export interface WireWorld {
   readonly blockAt: (p: Vec3) => { readonly id: string; readonly facing?: string } | undefined;
   /** Cells that receive power from what is already there */
   readonly powered: (p: Vec3) => boolean;
+  /**
+   * Cells beside the target whose blocks are meant to react when it is powered: the target component's own torch
+   * on the target block, its diode reading it. Anything else that reacts beside a conducting target keeps the wire
+   * from powering that block.
+   */
+  readonly consumer?: (p: Vec3) => boolean;
+  /**
+   * A block that already powers the start cell from below (a block a comparator powers): dust on it changes
+   * nothing for its neighbours, so they need not be quiet.
+   */
+  readonly sourceBlock?: Vec3;
   readonly min: Vec3;
   readonly max: Vec3;
 }
@@ -139,10 +150,17 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
    */
   const targetBlock = foreign(target);
   const targetConducts = !!targetBlock && conductsRedstone(targetBlock.id);
-  const targetQuiet = (from: Vec3) =>
+  /**
+   * A mechanism that conducts (dropper, dispenser) is activated by a powered block beside it; a plain block is not:
+   * a torch or diode reading it sees only power into the block itself.
+   */
+  const targetActivated = targetConducts && REDSTONE_RELEVANT.has(targetBlock.id);
+  // Dust powers a block only weakly, and a weakly powered block passes nothing to dust: another wire's dust beside
+  // the target (a second input of a wired OR) stays as it is. A repeater powers it strongly.
+  const targetQuiet = (from: Vec3, by: LevelElement["kind"]) =>
     !targetConducts || [...HORIZONTAL, "up" as const, "down" as const].every((d) => {
       const n = add(target, DIR_VECTORS[d]);
-      return eq(n, from) || !reacts(n);
+      return eq(n, from) || !reacts(n) || !!world.consumer?.(n) || (by === "dust" && foreign(n)?.id === "minecraft:redstone_wire");
     });
   const avoid = new Set((opts.avoid ?? []).map(key));
 
@@ -151,13 +169,18 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     for (let x = n; x; x = x.parent) out.push(x);
     return out.reverse();
   };
+  // The same path is checked against every move from its end: build its cell sets once
+  const owned = new WeakMap<readonly Node[], { cells: Map<string, WireElement>; supports: Set<string> }>();
   const own = (nodes: readonly Node[]) => {
+    const hit = owned.get(nodes);
+    if (hit) return hit;
     const cells = new Map<string, WireElement>();
     const supports = new Set<string>();
     for (const n of nodes) {
       cells.set(key(n.el.pos), n.el);
       supports.add(key(add(n.el.pos, DOWN)));
     }
+    owned.set(nodes, { cells, supports });
     return { cells, supports };
   };
 
@@ -177,10 +200,11 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     // The support (powered by dust or holding a repeater) touches nothing that reacts. A support that does not
     // conduct (the observer feeding the wire) passes no power on.
     const conducts = foreign(sup) ? isSolid(sup) : true;
-    if (el.kind === "dust" && !onTarget && conducts) {
+    if (el.kind === "dust" && !onTarget && conducts && !(world.sourceBlock && eq(sup, world.sourceBlock))) {
       for (const d of [...HORIZONTAL, "down" as const]) {
         const n = add(sup, DIR_VECTORS[d]);
-        if (reacts(n)) return false;
+        // Dust is the one neighbour a weakly powered block leaves alone: a wire may bridge another wire's dust
+        if (reacts(n) && !(foreign(n)?.id === "minecraft:redstone_wire" && !avoid.has(key(n)))) return false;
       }
     }
     const allowed = new Set<string>([key(next), ...(prev ? [key(prev)] : [...sourceCells])]);
@@ -303,16 +327,16 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
               towards(d) &&
               (prevPos ? prevPos[1] !== cur.el.pos[1] || eq(sub(cur.el.pos, prevPos), DIR_VECTORS[d]) : !sourceDir || sourceDir === d),
           );
-    if (aim && towards(aim) && cur.out >= 1 && targetQuiet(cur.el.pos) && valid(cur.el, prevPos, target, before) && consistent(path)) {
+    if (aim && towards(aim) && cur.out >= 1 && targetQuiet(cur.el.pos, cur.el.kind) && valid(cur.el, prevPos, target, before) && consistent(path)) {
       return finish(path, opts.minDelayTicks ?? 0);
     }
     // Or dust lying on the target powers it from above
-    if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && targetQuiet(cur.el.pos) && valid(cur.el, prevPos, add(cur.el.pos, DIR_VECTORS[cur.dir]), before) && consistent(path)) {
+    if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && targetQuiet(cur.el.pos, cur.el.kind) && valid(cur.el, prevPos, add(cur.el.pos, DIR_VECTORS[cur.dir]), before) && consistent(path)) {
       return finish(path, opts.minDelayTicks ?? 0);
     }
     // Or dust lying on a block beside the target: that block is powered and activates the target, which stays an
     // unpowered block itself
-    if (cur.el.kind === "dust" && cur.out >= 1 && targetConducts) {
+    if (cur.el.kind === "dust" && cur.out >= 1 && targetActivated) {
       const sup = add(cur.el.pos, DOWN);
       const beside = HORIZONTAL.some((d) => eq(add(sup, DIR_VECTORS[d]), target)) || eq(add(sup, DOWN), target);
       const solid = free(sup) || usableSupport(sup);
