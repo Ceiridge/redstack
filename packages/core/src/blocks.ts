@@ -38,6 +38,11 @@ export interface BlockSpec {
   readonly items?: readonly ItemSlot[];
   /** Further block-entity fields as SNBT values, e.g. a crafter's `disabled_slots: "[I;4]"` */
   readonly data?: Readonly<Record<string, string>>;
+  /**
+   * The material role this block was taken from (`c.block(M.wall)`). A palette may restyle a block
+   * with a role (see palette.ts); a block without one keeps its id.
+   */
+  readonly role?: string;
 }
 
 /** Items packed into slots of `stackSize` (default 64), from slot 0 on. */
@@ -62,21 +67,28 @@ export class Block implements BlockSpec {
   readonly props: Readonly<Record<string, PropValue>>;
   readonly items?: readonly ItemSlot[];
   readonly data?: Readonly<Record<string, string>>;
+  readonly role?: string;
 
-  constructor(id: string, props: Record<string, PropValue> = {}, items?: readonly ItemSlot[], data?: Readonly<Record<string, string>>) {
+  constructor(id: string, props: Record<string, PropValue> = {}, items?: readonly ItemSlot[], data?: Readonly<Record<string, string>>, role?: string) {
     this.id = namespaced(id);
     this.props = props;
     if (items) this.items = items;
     if (data) this.data = data;
+    if (role) this.role = role;
   }
 
   with(props: Record<string, PropValue>): Block {
-    return new Block(this.id, { ...this.props, ...props }, this.items, this.data);
+    return new Block(this.id, { ...this.props, ...props }, this.items, this.data, this.role);
+  }
+
+  /** The same block, marked as taken from a material role (palettes restyle it). */
+  withRole(role: string): Block {
+    return new Block(this.id, { ...this.props }, this.items, this.data, role);
   }
 
   /** Block-entity fields as SNBT values: `B.of("crafter").withData({ disabled_slots: "[I;4]" })` */
   withData(data: Readonly<Record<string, string>>): Block {
-    return new Block(this.id, { ...this.props }, this.items, { ...this.data, ...data });
+    return new Block(this.id, { ...this.props }, this.items, { ...this.data, ...data }, this.role);
   }
 
   /**
@@ -84,12 +96,12 @@ export class Block implements BlockSpec {
    * (slots in order, 64 per stack) or explicit slots.
    */
   containing(...entries: ReadonlyArray<readonly [string, number]>): Block {
-    return new Block(this.id, { ...this.props }, fillSlots(entries), this.data);
+    return new Block(this.id, { ...this.props }, fillSlots(entries), this.data, this.role);
   }
 
   /** Built with exactly these slots */
   withSlots(slots: readonly ItemSlot[]): Block {
-    return new Block(this.id, { ...this.props }, slots.map((x) => ({ ...x, id: namespaced(x.id) })), this.data);
+    return new Block(this.id, { ...this.props }, slots.map((x) => ({ ...x, id: namespaced(x.id) })), this.data, this.role);
   }
 
   /** Sets "facing" directly (local direction). For blocks without special semantics. */
@@ -189,7 +201,7 @@ export function rotateBlock(spec: BlockSpec, rot: Rotation): BlockSpec {
     }
   }
   for (const [k, v] of Object.entries(conn)) out[k] = v;
-  return { id: spec.id, props: out, ...(spec.items ? { items: spec.items } : {}), ...(spec.data ? { data: spec.data } : {}) };
+  return { id: spec.id, props: out, ...(spec.items ? { items: spec.items } : {}), ...(spec.data ? { data: spec.data } : {}), ...(spec.role ? { role: spec.role } : {}) };
 }
 
 const MIRROR_X: Readonly<Record<string, string>> = { east: "west", west: "east" };
@@ -229,7 +241,7 @@ export function mirrorBlock(spec: BlockSpec): BlockSpec {
     else out[k] = v;
   }
   for (const [k, v] of Object.entries(conn)) out[k] = v;
-  return { id: spec.id, props: out, ...(spec.items ? { items: spec.items } : {}), ...(spec.data ? { data: spec.data } : {}) };
+  return { id: spec.id, props: out, ...(spec.items ? { items: spec.items } : {}), ...(spec.data ? { data: spec.data } : {}), ...(spec.role ? { role: spec.role } : {}) };
 }
 
 /** Container contents as SNBT, e.g. for /setblock: {Items:[{Slot:0b,id:"minecraft:stone",count:64}]} */

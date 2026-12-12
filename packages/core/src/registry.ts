@@ -6,6 +6,8 @@
  * registry as an optional argument, so the core stays dependency-free.
  */
 
+import { CLASS_TAGS } from "./block-classes.js";
+
 export interface BlockInfo {
   readonly id: string;
   /** Official definition kind, e.g. "minecraft:fence" */
@@ -19,6 +21,10 @@ export interface BlockInfo {
   readonly hasBlockEntity: boolean;
   /** Average texture colour [r, g, b] */
   readonly color: readonly [number, number, number];
+  /** Light level the block emits (0–15), if the registry knows it */
+  readonly lightEmission?: number;
+  /** Lets light through (glass, leaves, …), if the registry knows it */
+  readonly transparent?: boolean;
 }
 
 export interface BlockRegistry {
@@ -28,8 +34,11 @@ export interface BlockRegistry {
   withTag(tag: string): readonly string[];
 }
 
-/** Whether `id` satisfies a material's `accepts` (tag or list). */
-export function accepts(registry: BlockRegistry, accepted: string | readonly string[], id: string): boolean {
+/** Whether `id` satisfies a material's `accepts` (tag or list). The curated class tags need no registry. */
+export function accepts(registry: BlockRegistry | undefined, accepted: string | readonly string[], id: string): boolean {
   if (typeof accepted !== "string") return accepted.includes(id);
+  const curated = CLASS_TAGS[accepted.replace(/^#/, "")];
+  if (curated) return curated.includes(id);
+  if (!registry) throw new Error(`Checking ${id} against ${accepted} needs a block registry.`);
   return registry.withTag(accepted).includes(id);
 }

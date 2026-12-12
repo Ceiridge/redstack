@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
-import { B, M, assembly, billOfMaterials, component, formatBlock, runChecks } from "@redstack/core";
+import { B, CLASS_TAGS, M, STONE_LIKE, WINDOW_LIKE, WOOD_LIKE, assembly, billOfMaterials, component, formatBlock, runChecks } from "@redstack/core";
 import {
   blockEntityFields,
   defaultResourcePackPath,
@@ -156,5 +156,45 @@ describe("block entities on import", () => {
     const h = blockEntityFields('{Items:[{Slot:2b,id:"minecraft:kelp",count:30}],CustomName:"a, b"}');
     assert.deepEqual(h.items, [{ slot: 2, id: "minecraft:kelp", count: 30 }]);
     assert.equal(h.data["CustomName"], '"a, b"');
+  });
+});
+
+describe("block classes against the registry", () => {
+  const facts = (id: string) => {
+    const i = registry.info(id);
+    assert.ok(i, `${id} is not a block`);
+    return i;
+  };
+  const opaque = [...STONE_LIKE, ...WOOD_LIKE];
+
+  it("every class block is a plain full cube without block entity or light", () => {
+    for (const id of [...opaque, ...WINDOW_LIKE]) {
+      const i = facts(id);
+      assert.ok(i.fullCube && !i.hasBlockEntity && i.lightEmission === 0, id);
+      assert.ok(["minecraft:block", "minecraft:rotated_pillar", "minecraft:transparent", "minecraft:stained_glass"].includes(i.kind), `${id}: ${i.kind}`);
+    }
+  });
+
+  it("opaque blocks block light; window blocks let it through", () => {
+    for (const id of opaque) assert.equal(facts(id).transparent, false, id);
+    for (const id of WINDOW_LIKE) assert.equal(facts(id).transparent, true, id);
+    for (const id of WINDOW_LIKE) assert.ok(facts(id).tags.includes("minecraft:impermeable"), id);
+  });
+
+  it("no class block occludes or dampens vibrations, is ice, or burns forever", () => {
+    for (const id of [...opaque, ...WINDOW_LIKE]) {
+      const bad = facts(id).tags.filter((t) => ["minecraft:wool", "minecraft:occludes_vibration_signals", "minecraft:dampens_vibrations", "minecraft:ice", "minecraft:infiniburn_overworld"].includes(t));
+      assert.deepEqual(bad, [], id);
+    }
+  });
+
+  it("burning wood is marked flammable, and nothing else is", () => {
+    const burns = (id: string) => facts(id).tags.some((t) => t === "minecraft:logs_that_burn" || (t === "minecraft:planks" && !/crimson|warped/.test(id)));
+    for (const id of WOOD_LIKE) assert.ok(burns(id) || id === "minecraft:bamboo_mosaic", id);
+    for (const id of STONE_LIKE) assert.ok(!burns(id), id);
+  });
+
+  it("the registry serves the curated classes as redstack tags", () => {
+    for (const [tag, ids] of Object.entries(CLASS_TAGS)) assert.deepEqual(registry.withTag(`#${tag}`), ids);
   });
 });

@@ -41,7 +41,7 @@ logic (planned) ──> core              (redstone logic, CPUs)
 - **Children and ports:** `c.add(Type)` adds a child; `a.to(Next)` docks Next's only matching input onto a's only output; `attach` / `connect` for explicit ports; `c.expose(name, child.port(…))` re-exports a child's port. Connections are resolved to the components that own the cells.
 - **Port:** a typed input or output with cells. An output delivers to target cells, an input accepts at cells. A connection is valid if the targets lie on the input cells.
 - **Free cells:** `c.keepClear(...)` marks cells where nothing may be placed (growth space, fall paths, cactus neighbours). Not exported, but checked.
-- **Materials:** slots with a tag and a default (`M.solid`, `M.cactusBreaker`, …), overridden by role per assembly and verified against block tags.
+- **Materials:** slots with a tag and a default (`M.wall`, `M.support`, `M.cactusBreaker`, …), overridden by role per assembly and verified against block tags. Blocks placed from a slot keep their role; a **palette** restyles them at export, only within a curated block class.
 - **Environment:** game version and server settings (`@redstack/core` type, presets in `stdlib`). Components read `c.env` for rates; backends apply it or refuse.
 - **Assembly:** the top-level component; `resolve()` flattens the tree into absolute blocks, free cells, ports and connections (instance ids are paths like `CactusRow#1/CactusSlice#3`).
 - **Rate model:** `produces` (or `output(…, { rate })`), `passes`, `stores`, `consumes` per component. `flow` computes from these.

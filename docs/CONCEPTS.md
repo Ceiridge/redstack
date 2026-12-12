@@ -63,7 +63,41 @@ for (const core of [a, b]) for (const side of ["West", "East"])
 
 **Mirror images for free.** `c.add(mirrored(KelpBonemealCore))` mirrors a component east ↔ west, children and block states included (stair shapes, door hinges, chest halves, rails, sign rotation). A mirrored design is marked `unverified` until tested, because redstone update order is direction-dependent; the mirrored kelp farm measures the same as the original.
 
-**Materials, not hard-coded blocks.** Components ask for a slot such as "any fence" (`#minecraft:fences`) or "any plain solid block" (`#redstack:solid`) with a default. Build with what you have: `assembly(name, build, { materials: { cactusBreaker: "minecraft:spruce_fence" } })` – the checks verify the choice against Minecraft's block tags.
+**Materials, not hard-coded blocks.** Components ask for a slot such as "any fence" (`#minecraft:fences`) or "an opaque block that conducts" (`M.wall`) with a default. Build with what you have: `assembly(name, build, { materials: { cactusBreaker: "minecraft:spruce_fence" } })` – the checks verify the choice against Minecraft's block tags.
+
+**Palettes: a look that does not change the farm.** `redstack build|render|all|check <module> --palette deepslate` (or `timber`, `quartz`; `none` drops an assembly's own) exports the same farm in another style. An assembly can choose one too: `assembly(name, build, { palette: "deepslate" })`. Without a palette the output is exactly the slot defaults.
+
+| Palette | Walls | Pillars, rims | Base, floors | Under redstone | Accent | Windows |
+|---|---|---|---|---|---|---|
+| `deepslate` | deepslate bricks, some cracked | polished deepslate | deepslate tiles | polished blackstone | waxed cut copper | cyan glass |
+| `timber` | spruce planks | stripped dark oak log, dark oak planks | stone bricks | dark oak planks | waxed cut copper | glass |
+| `quartz` | quartz bricks | quartz pillar, smooth quartz | polished tuff | polished tuff | waxed oxidized cut copper | white glass |
+
+*Roles.* A component places a full block by role: `c.block(M.wall)`, `c.line(M.support, …)`, `c.materialBlock(M.window)`. The block remembers its role; a palette restyles blocks by role and nothing else. Blocks placed by id (`B.of("minecraft:stone")`, hoppers, observers, `c.material(...)` strings) never change.
+
+| Role | Use it for | Class |
+|---|---|---|
+| `M.floor` | floors and base layers; what items and players stand on | opaque |
+| `M.wall` | walls that hold water, items or players | opaque |
+| `M.frame` | pillars and beams | opaque |
+| `M.support` | blocks under or behind redstone (dust, repeaters, comparators, torches, levers, rails), under sand or hoppers | opaque |
+| `M.accent` | a block that marks something for the player (the switch, the input) | opaque |
+| `M.window` | glass that lets light in and lets you see | window |
+
+`withDefault(M.floor, "smooth_stone")` keeps another default. The old coarse roles still work for overrides: `materials: { solid: … }` applies to the opaque roles and `glass` to `window`, unless the new role is set itself. `M.solid` itself is never restyled: its tag also admits glowstone, obsidian, wool and ice.
+
+*Geometry picks the variant, never the class.* Within a role a palette can give pillars for outside vertical edges that go on above or below (`corner`), a course for the lowest layer (`base`), a rim where nothing is above and a side is open (`top`), and a mix of blocks for texture, fixed by position.
+
+*Safety rules.* A palette may only swap a block for one of the same class (`packages/core/src/block-classes.ts`, curated, cross-checked against the block registry in the tests). `definePalette` refuses any other block, and the `style-changes-behaviour` check catches a swap that got through anyway.
+
+- **Opaque** blocks are full cubes with sturdy faces that conduct redstone, block light, move normally with pistons (pushed, pulled, stuck to slime and honey, never sticky themselves), do not fall, have no block entity, give no light, let mobs spawn, have normal friction, do not change by themselves (only waxed copper) and do nothing to vibrations or water. So a support stays a conductor, a backstop stays sturdy, and a block next to a flying machine moves as before.
+- **Window** blocks are glass and stained glass: see-through for light, not conductors, movable, no spawning. A window beside dust never starts to conduct. Tinted glass is not one: it blocks light.
+- **Never by palette:** slabs, stairs, carpets (not sturdy), obsidian and glazed terracotta (pistons), slime and honey, sand, gravel and concrete powder, containers, light sources (glowstone, sea lanterns, froglights), ice, soul sand, magma, wool and amethyst (vibrations), grass, moss and unwaxed copper (they change).
+- **Fire:** wood burns. Within 4 blocks to the side, 4 up and 1 down of lava or fire a block keeps its own id; `flammable-near-fire` reports wood from a role there, also from an override.
+- **Note blocks:** the block below a note block sets its instrument, so blocks above and below note blocks keep their id (`style-changes-instrument`).
+- **Sculk:** no palette block occludes or dampens vibrations; `style-blocks-vibrations` reports a restyled wool or carpet within 16 blocks of a sculk sensor.
+
+The info finding `palette` says how many blocks changed and why others kept their id. Every example farm is checked in every palette (`examples/src/palettes.test.ts`): the same errors and warnings, and only swaps within one class.
 
 **Environments.** Rates depend on the game version and server settings (random tick speed, Spigot/Paper hopper and growth settings, simulation distance). Presets: `vanilla`, `paperDefaults`, `donutGuess` – guesses are labelled as such. Test backends refuse environments they cannot reproduce instead of measuring the wrong thing.
 

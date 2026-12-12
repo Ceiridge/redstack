@@ -22,6 +22,8 @@ import type { Diagnostic } from "./diagnostics.js";
 import type { Environment } from "./environment.js";
 import { type Rotation, type Vec3, add, key, normalizeRotation, rotateVec } from "./geometry.js";
 import type { MaterialChoices } from "./materials.js";
+import { type Palette, applyPalette } from "./palette.js";
+import { paletteNamed } from "./palettes.js";
 
 export interface ResolvedPort extends PortDef {
   readonly instanceId: string;
@@ -44,6 +46,8 @@ export interface ResolvedBlock {
   readonly pos: Vec3;
   readonly block: BlockSpec;
   readonly instanceId: string;
+  /** The block a palette replaced here (see palette.ts) */
+  readonly restyledFrom?: string;
 }
 
 export interface Connection {
@@ -71,17 +75,30 @@ export interface AssemblyOptions {
   readonly env?: Environment;
   /** Material overrides by role, e.g. { cactusBreaker: "minecraft:spruce_fence" } */
   readonly materials?: MaterialChoices;
+  /** The look of the export: a palette or its name ("deepslate", "timber", "quartz"; see palettes.ts) */
+  readonly palette?: Palette | string;
+}
+
+export interface ResolveOptions {
+  /** Overrides the assembly's palette; `null` resolves without one */
+  readonly palette?: Palette | string | null;
 }
 
 /** The top-level component of a design. Has every builder method, plus `resolve()`. */
 export class Assembly extends ComponentBuilder {
+  readonly palette: Palette | undefined;
+
   constructor(name: string, options: AssemblyOptions = {}) {
     const ctx: BuildContext = { env: options.env ?? DEFAULT_CONTEXT.env, materials: options.materials ?? {} };
     super(name, ctx);
+    this.palette = typeof options.palette === "string" ? paletteNamed(options.palette) : options.palette;
   }
 
-  resolve(): ResolvedAssembly {
-    return flatten(this.finish("draft", {}), this.name, this.ctx.env);
+  resolve(options: ResolveOptions = {}): ResolvedAssembly {
+    const resolved = flatten(this.finish("draft", {}), this.name, this.ctx.env);
+    const chosen = options.palette === undefined ? this.palette : options.palette;
+    if (chosen === null || chosen === undefined) return resolved;
+    return applyPalette(resolved, typeof chosen === "string" ? paletteNamed(chosen) : chosen);
   }
 }
 

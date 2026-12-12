@@ -89,5 +89,7 @@ One redstack core delivered 16,631 ± 318 raw kelp/h to a player. Two cores deli
 | `buffer` (info) | a distribution network: one source (a hopper line, or the hoppers under one body of water) feeding two or more consumers. Reports the slots and items that must fill before the last consumer is supplied for certain: the operator's first fill, and what a short test must prefill | the second of two shulker loaders got no box (the first holds 19); the bottom layers of a stack waited for about 99,000 charcoal per module |
 | `build-by-hand` | a block built with contents (seed items, reference items, a crafter's locked slots) and no instruction at it (`c.note(text, at)`): Litematica places blocks only, so whoever builds the farm must put these in by hand. `crafterSetup` and `referenceSetup` word the instructions | the name tag crafters' seed and locked slots and the kelp presses' locked slots were in the schematic but in no instruction |
 
+| `style-changes-behaviour`, `flammable-near-fire`, `style-changes-instrument`, `style-blocks-vibrations` | a palette swap into another block class, wood from a material role near lava or fire, a restyled block above or below a note block, wool near a sculk sensor (see palettes in [CONCEPTS.md](CONCEPTS.md)) | palettes for exported farms |
+
 A component can mark a judged spot with `c.accept(code, cells, reason)`; the check then reports it as info with the reason.
 

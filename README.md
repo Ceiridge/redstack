@@ -93,7 +93,7 @@ PASS water-composter (fabric-carpet, 3 run(s))
 - **Items from A to B**: `route(out, in)`. Several outputs into one input: `collect`. One output to several inputs: `distribute`.
 - **A signal from A to B**: `wire(out, in, { minDelayTicks })`; keep cells free for later hopper routes with `avoid`.
 - **Parts whose position does not matter**: `.free({ within, rotations })` and let the layout search place them. Give it a tight box; it tells you if the result is proven optimal.
-- **A mirrored copy**: `mirrored(Type)`. **Other blocks**: material slots (`c.material(M.solid)`) instead of fixed ids.
+- **A mirrored copy**: `mirrored(Type)`. **Other blocks**: material roles (`c.block(M.wall)`, `M.support`, `M.window`) instead of fixed ids; `--palette deepslate|timber|quartz` restyles them on export without changing how the farm works.
 - **Turning things on and off**: every farm gets a switch, saved off – use `TorchClock` (lever, lock input) instead of a raw observer clock.
 - **Is it right?** `redstack check` → `flow` → `render` → a scenario on mc-tick for fast iteration → the Fabric server for the real number.
 
@@ -117,7 +117,7 @@ pnpm example     # checks, flow model, .litematic and viewer for the example far
 redstack check   <module.js>                  # static checks
 redstack flow    <module.js>                  # flow model
 redstack build   <module.js> -o farm.litematic [--data-version n] [--settle]   # --settle: block states as the game settles them (Fabric test server)
-redstack render  <module.js> -o farm.html     # viewer (3D if assets exist) – or .svg
+redstack render  <module.js> -o farm.html     # viewer (3D if assets exist) – or .svg; --palette deepslate|timber|quartz for a styled look
 redstack all     <module.js> -o farm.litematic
 redstack inspect farm.litematic [-o farm.html|.svg] [--report r.json]  # analyse any schematic; a test report adds its findings in place
 redstack test    <scenarios.js> [name...]      # in-game tests

@@ -12,8 +12,13 @@ export interface WaterChannel {
 
 const sides = ["north", "south", "east", "west"] as const;
 
+/** Blocks of a channel's floor and walls: one id for both, or a block each (with their material roles). */
+export type ChannelBlocks = string | { readonly floor: BlockSpec; readonly wall: BlockSpec };
+
 /** Try both shortest axis orders. Each new source is isolated by a dry sign over ice. */
-export function planWaterChannel(world: RoutingWorld, start: Vec3, receiver: Vec3, solid: string, sign = M.streamSign.default): WaterChannel | undefined {
+export function planWaterChannel(world: RoutingWorld, start: Vec3, receiver: Vec3, solid: ChannelBlocks, sign = M.streamSign.default): WaterChannel | undefined {
+  const floorBlock = typeof solid === "string" ? B.of(solid) : solid.floor;
+  const wallBlock = typeof solid === "string" ? B.of(solid) : solid.wall;
   if (start[1] !== receiver[1] + 1 || world.blockAt(receiver) !== "minecraft:hopper" || world.powered?.(receiver)) return;
   const above = add(start, [0, 1, 0]);
   const feeder = world.blockAt(above);
@@ -58,10 +63,10 @@ export function planWaterChannel(world: RoutingWorld, start: Vec3, receiver: Vec
       if (facing) place(pos, B.of(sign, { facing }));
       else if (sources.has(i)) place(pos, B.water());
       else clear.push(pos);
-      if (i < path.length - 1) place(floor, facing ? B.of("minecraft:packed_ice") : B.of(solid));
+      if (i < path.length - 1) place(floor, facing ? B.of("minecraft:packed_ice") : floorBlock);
       for (const dir of sides) {
         const wall = add(pos, DIR_VECTORS[dir]);
-        if (!lane.has(key(wall))) place(wall, B.of(solid));
+        if (!lane.has(key(wall))) place(wall, wallBlock);
       }
     }
     if (clear.every((p) => !world.occupied(p)) && [...blocks.values()].every((b) => !world.occupied(b.pos))) {
