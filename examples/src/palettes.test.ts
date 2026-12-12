@@ -97,7 +97,7 @@ describe("decoration on every example", () => {
         assert.ok(!powered.has(k), `${file} ${k}: not powered`);
         for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
           const n = styled.blocks.get(key([b.pos[0] + d[0], b.pos[1] + d[1], b.pos[2] + d[2]]));
-          assert.ok(!n || !REDSTONE_RELEVANT.has(n.block.id), `${file} ${k}: next to ${n?.block.id}`);
+          assert.ok(!n || !(REDSTONE_RELEVANT.has(n.block.id) || /sculk_sensor|slime_block|honey_block/.test(n.block.id)), `${file} ${k}: next to ${n?.block.id}`);
         }
         const below = styled.blocks.get(key([b.pos[0], b.pos[1] - 1, b.pos[2]]))?.block.id;
         assert.ok(!below || !isContainer(below), `${file} ${k}: on a container`);
