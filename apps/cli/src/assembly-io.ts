@@ -1,0 +1,54 @@
+/**
+ * Loading designs from modules and writing the viewer: shared by the commands that take a module (check, render,
+ * compare, release, …).
+ */
+
+import { existsSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { Assembly, type ComponentSpec, type ComponentType, type ResolvedAssembly } from "@redstack/core";
+import { defaultResourcePackPath, loadThreeSources, meshGlb } from "@redstack/nucleation";
+import type { TestReport } from "@redstack/testing";
+import { type TestSummary, toHtml, type toVizModel } from "@redstack/viz";
+
+type Exported = Assembly | ComponentType<object> | ComponentSpec<object>;
+
+export function toAssembly(x: Exported, name: string): Assembly {
+  if (x instanceof Assembly) return x;
+  const a = new Assembly(name);
+  a.add(x as ComponentType<object>);
+  return a;
+}
+
+/** A module's default export, or a named one with `module.js#name` (a design, a component, or a function that makes one) */
+export async function loadAssembly(target: string): Promise<Assembly> {
+  const [path, name] = target.split("#") as [string, string | undefined];
+  const mod = (await import(pathToFileURL(resolve(path)).href)) as Record<string, unknown>;
+  if (name !== undefined && !(name in mod)) throw new Error(`${path} has no export "${name}". Exports: ${Object.keys(mod).join(", ")}.`);
+  let d = name !== undefined ? mod[name] : mod["default"];
+  if (typeof d === "function" && !("componentName" in d)) d = (d as () => unknown)();
+  if (d instanceof Assembly || (typeof d === "function" && "componentName" in d) || (typeof d === "object" && d !== null && "type" in d)) {
+    return toAssembly(d as Exported, basename(path).replace(/\.[^.]+$/, "") + (name ? `#${name}` : ""));
+  }
+  throw new Error(`${target} is not an Assembly or a component.`);
+}
+
+/** Viewer HTML, with a textured 3D tab when the resource pack is available. */
+export function viewer(resolved: ResolvedAssembly, model: ReturnType<typeof toVizModel>, with3d: boolean): string {
+  if (!with3d || !existsSync(defaultResourcePackPath())) return toHtml(model);
+  const three = loadThreeSources();
+  if (!three) console.warn('three.js is not in the cache: the 3D tab will load it from jsDelivr. Run "pnpm assets" to embed it.');
+  return toHtml(model, { glb: meshGlb(resolved), ...(three ? { three } : {}) });
+}
+
+/** A test report's result for the viewer's headline */
+export function testSummary(r: TestReport): TestSummary {
+  return {
+    scenario: r.scenario,
+    backend: r.backend,
+    passed: r.passed,
+    measuredPerHour: Object.fromEntries(Object.entries(r.summary).map(([item, s]) => [item, s.mean])),
+    ticks: r.runs[0]?.ticks ?? 0,
+    runs: r.runs.length,
+  };
+}

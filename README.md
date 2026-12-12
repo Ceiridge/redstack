@@ -124,6 +124,9 @@ redstack test    <scenarios.js> [name...]      # in-game tests
 redstack probe   <scenarios.js> <name> [--at 0,100]   # a mechanism experiment in seconds: every block and item after n ticks
 redstack shrink  <scenarios.js> <name> [--ticks n]   # remove blocks the game test does not need; output must stay the same
 redstack compare <a.js> <b.js#export> …          # candidates side by side: profit/h, build cost, blocks, hand steps, box; Pareto front
+redstack release <module.js> -o out/dir [--backend fabric|mc-tick] [--data-version n] [--palette p] [--decor] [--ticks n]
+#   ready to publish? checks for every palette, the module's game tests (skipped = not passed), the schematic for the
+#   target client read back, the viewer; release.json, exit 0 ready / 1 failed / 3 a test was skipped
 #   --backend horizon --parallel 4 --converge  # on a pool of Horizon servers, each run stopped once its rate is steady
 redstack economy <module.js> [--prices p.json] # in/out per hour, build cost, break-even, profit
 redstack optimize <plan.json>                  # which farms how often at which AFK spot
