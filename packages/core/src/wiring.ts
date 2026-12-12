@@ -267,6 +267,24 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
     return { ok: false, message: `wire: the start cell (${start.join(",")}) is occupied.` };
   }
 
+  /**
+   * The whole wire as it would be built: no element on a support or on a cell a dust stair needs free, and no
+   * support where an element is (a support under the last dust once landed on an earlier dust of the same wire).
+   */
+  const consistent = (path: readonly Node[]): boolean => {
+    const els = path.map((n) => key(n.el.pos));
+    const supports = path.map((n) => add(n.el.pos, DOWN)).filter((p) => free(p) && !eq(p, target)).map(key);
+    const clear: string[] = [];
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!.el.pos;
+      const b = path[i]!.el.pos;
+      if (b[1] > a[1]) clear.push(key(add(a, UP)));
+      if (b[1] < a[1]) clear.push(key(add(b, UP)));
+    }
+    const built = new Set([...els, ...supports]);
+    return built.size === els.length + new Set(supports).size && !clear.some((c) => built.has(c));
+  };
+
   let nodes = 0;
   while (open.length && nodes < maxNodes) {
     const cur = pop()!;
@@ -285,11 +303,11 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
               towards(d) &&
               (prevPos ? prevPos[1] !== cur.el.pos[1] || eq(sub(cur.el.pos, prevPos), DIR_VECTORS[d]) : !sourceDir || sourceDir === d),
           );
-    if (aim && towards(aim) && cur.out >= 1 && targetQuiet(cur.el.pos) && valid(cur.el, prevPos, target, before)) {
+    if (aim && towards(aim) && cur.out >= 1 && targetQuiet(cur.el.pos) && valid(cur.el, prevPos, target, before) && consistent(path)) {
       return finish(path, opts.minDelayTicks ?? 0);
     }
     // Or dust lying on the target powers it from above
-    if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && targetQuiet(cur.el.pos) && valid(cur.el, prevPos, add(cur.el.pos, DIR_VECTORS[cur.dir]), before)) {
+    if (cur.el.kind === "dust" && eq(cur.el.pos, add(target, UP)) && cur.out >= 1 && targetQuiet(cur.el.pos) && valid(cur.el, prevPos, add(cur.el.pos, DIR_VECTORS[cur.dir]), before) && consistent(path)) {
       return finish(path, opts.minDelayTicks ?? 0);
     }
     // Or dust lying on a block beside the target: that block is powered and activates the target, which stays an
@@ -298,7 +316,7 @@ export function routeWire(world: WireWorld, start: Vec3, target: Vec3, sourceDir
       const sup = add(cur.el.pos, DOWN);
       const beside = HORIZONTAL.some((d) => eq(add(sup, DIR_VECTORS[d]), target)) || eq(add(sup, DOWN), target);
       const solid = free(sup) || usableSupport(sup);
-      if (beside && solid && !eq(sup, target) && valid(cur.el, prevPos, sup, before)) {
+      if (beside && solid && !eq(sup, target) && valid(cur.el, prevPos, sup, before) && consistent(path)) {
         return finish(path, opts.minDelayTicks ?? 0);
       }
     }

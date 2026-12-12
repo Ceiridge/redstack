@@ -62,6 +62,32 @@ describe("wire router", () => {
     assert.ok(([[5, 0, 0], [6, 0, -1], [7, 0, 0]] as Vec3[]).some((p) => powered.has(key(p)) && r.supports.some((s) => key(s) === key(p))), "a support beside the dropper carries the power");
   });
 
+  it("never builds a wire whose parts overlap: elements, supports and the cells stairs need free", () => {
+    // Targets at other heights force stairs; a dropper with neighbours forces the end on a block beside it
+    const worlds = [
+      world({ "4,3,0": "dropper[facing=down]", "4,4,0": "hopper[facing=down]", "3,3,1": "hopper[facing=east]" }),
+      world({ "0,3,3": "dropper[facing=down]", "-1,3,3": "hopper[facing=east]", "0,3,4": "dropper[facing=down]" }),
+      world({ "5,2,2": "dropper[facing=down]", "5,3,2": "hopper[facing=down]", "4,2,1": "hopper[facing=south]" }),
+    ];
+    let checked = 0;
+    for (const w of worlds) {
+      for (const start of [[0, 0, 0], [0, 0, -3], [2, 0, -2], [-2, 1, 0]] as Vec3[]) {
+        for (const target of [[4, 3, 0], [0, 3, 3], [5, 2, 2]] as Vec3[]) {
+          if (!w.occupied(target)) continue;
+          const r = routeWire(w, start, target, undefined);
+          if (!r.ok) continue;
+          checked++;
+          const els = r.elements.map((e) => key(e.pos));
+          const sups = r.supports.map(key);
+          const built = new Set([...els, ...sups]);
+          assert.equal(built.size, els.length + sups.length, `overlap from ${start} to ${target}`);
+          for (const c of r.clear) assert.ok(!built.has(key(c)), `stair cell ${c} built over (from ${start} to ${target})`);
+        }
+      }
+    }
+    assert.ok(checked >= 4, `only ${checked} routes found`);
+  });
+
   it("runs dust and puts a repeater in before the signal dies", () => {
     const r = routeWire(world({ "20,0,0": "dropper" }), [0, 0, 0], [20, 0, 0], "east");
     assert.ok(r.ok, !r.ok ? r.message : "");
