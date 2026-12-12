@@ -30,7 +30,8 @@ import {
   sub,
 } from "./geometry.js";
 import { type MaterialChoices, type MaterialSlot, chooseMaterial, isMaterialSlot } from "./materials.js";
-import { type FreeItem, type LayoutEnd, type LayoutLink, solveLayout } from "./layout.js";
+import { type CrosstalkBlock, type CrosstalkWorld, crosstalkAround } from "./crosstalk.js";
+import { type FreeItem, type LayoutEnd, type LayoutLink, type LayoutPlacement, solveLayout } from "./layout.js";
 import { type HopperCell, type RouteResult, type RoutingWorld, hopperSplit, hopperTarget, hopperTree, poweredCells, routeHoppers } from "./routing.js";
 import { M } from "./materials.js";
 import { type WireOptions, routeWire } from "./wiring.js";
@@ -606,6 +607,35 @@ export function templateShape(t: ComponentTemplate, rotation: Rotation): Templat
 type TemplateShape = { readonly blocks: ReadonlyArray<{ readonly pos: Vec3; readonly block: BlockSpec }>; readonly clear: readonly Vec3[] };
 /** Templates are immutable, so their flattened shapes can be cached. */
 const SHAPES = new WeakMap<ComponentTemplate, TemplateShape[]>();
+
+/**
+ * A template's blocks with the part that places each (a path below the template, "" for its own blocks, as
+ * `resolve()` names instances), and the cells of each part's signal ports: what the crosstalk rules need.
+ */
+type TemplateParts = {
+  readonly blocks: ReadonlyArray<{ readonly pos: Vec3; readonly block: BlockSpec; readonly part: string }>;
+  readonly signals: ReadonlyArray<{ readonly part: string; readonly cell: Vec3 }>;
+};
+const PARTS = new WeakMap<ComponentTemplate, TemplateParts[]>();
+
+function templateParts(t: ComponentTemplate, rotation: Rotation): TemplateParts {
+  const cached = PARTS.get(t)?.[rotation];
+  if (cached) return cached;
+  const blocks: Array<TemplateParts["blocks"][number]> = [];
+  const signals: Array<TemplateParts["signals"][number]> = [];
+  const visit = (tt: ComponentTemplate, part: string, origin: Vec3, rot: Rotation) => {
+    const toFrame = (v: Vec3) => add(origin, rotateVec(v, rot));
+    for (const b of tt.blocks) blocks.push({ pos: toFrame(b.pos), block: rotateBlock(b.block, rot), part });
+    for (const p of tt.ports.values()) if (p.kind === "signal") for (const c of p.cells) signals.push({ part, cell: toFrame(c) });
+    for (const c of tt.children) visit(c.template, part ? `${part}/${c.id}` : c.id, toFrame(c.origin), normalizeRotation(rot + c.rotation));
+  };
+  visit(t, "", [0, 0, 0], rotation);
+  const parts = { blocks, signals };
+  const perRotation = PARTS.get(t) ?? [];
+  perRotation[rotation] = parts;
+  PARTS.set(t, perRotation);
+  return parts;
+}
 
 const ROUTE_LABELS = { route: "HopperRoute", collect: "HopperCollector", distribute: "HopperSplitter" } as const;
 
@@ -1538,6 +1568,7 @@ export class ComponentBuilder {
       ...(this.#layoutOpts.weights ? { weights: this.#layoutOpts.weights } : {}),
       ...(this.#layoutOpts.routeRadius !== undefined ? { routeRadius: this.#layoutOpts.routeRadius } : {}),
       ...(this.#layoutOpts.maxNodes !== undefined ? { maxNodes: this.#layoutOpts.maxNodes } : {}),
+      admissible: this.#crosstalkGuard(fixedChildren, relative, instById),
       evaluate: (placements) => {
         const routed = this.#routeAll(placedChildren(placements)).filter((r) => !r.unplaced);
         if (routed.some((r) => !r.hoppers && !r.channel)) return undefined;
@@ -1563,6 +1594,74 @@ export class ComponentBuilder {
       code: "layout",
       message: `Layout: ${free.length} component(s) placed, volume ${sol.volume}, ${sol.hoppers} routed hopper(s), ${sol.nodes} search nodes – ${sol.optimal ? "optimal for the objective" : "best found within the search budget, not proven optimal"}.`,
     });
+  }
+
+  /**
+   * The layout search's crosstalk rule: a free group may not go where its redstone acts on a block of another part,
+   * or another part's redstone on one of its blocks (crosstalk.ts, the rules of the `possible-crosstalk` check plus
+   * power through a block between them). Pairs within one group, or among the fixed parts, are the design's own
+   * business. Incremental: only the new group's blocks are looked at, against the fixed parts and the groups placed.
+   */
+  #crosstalkGuard(
+    fixedChildren: readonly ChildTemplate[],
+    relative: ReadonlyMap<string, ReadonlyMap<Rotation, ReadonlyMap<string, ChildPlacement>>>,
+    instById: ReadonlyMap<string, Instance>,
+  ): (item: string, placements: ReadonlyMap<string, LayoutPlacement>) => boolean {
+    type Part = CrosstalkBlock & { readonly group: string };
+    const FIXED = "";
+    const partId = (child: string, part: string) => (part ? `${child}/${part}` : child);
+    // Fixed parts, and this component's own blocks (part "")
+    const fixed = new Map<string, Part>();
+    const fixedSignals = new Set<string>(); // "part@cell"
+    for (const p of this.#placed) fixed.set(key(p.pos), { pos: p.pos, block: p.block, instanceId: "", group: FIXED });
+    for (const p of this.#ports.values()) if (p.kind === "signal") for (const c of p.cells) fixedSignals.add(`@${key(c)}`);
+    for (const c of fixedChildren) {
+      const parts = templateParts(c.template, c.rotation);
+      for (const b of parts.blocks) {
+        const pos = add(c.origin, b.pos);
+        fixed.set(key(pos), { pos, block: b.block, instanceId: partId(c.id, b.part), group: FIXED });
+      }
+      for (const s of parts.signals) fixedSignals.add(`${partId(c.id, s.part)}@${key(add(c.origin, s.cell))}`);
+    }
+    // A group's parts relative to its root's origin, per rotation of the root
+    const groupParts = new Map<string, { blocks: Array<Omit<Part, "group">>; signals: Array<{ id: string; cell: Vec3 }> }>();
+    const partsOf = (root: string, rotation: Rotation) => {
+      const k = `${root}|${rotation}`;
+      let g = groupParts.get(k);
+      if (!g) {
+        g = { blocks: [], signals: [] };
+        for (const [id, rel] of relative.get(root)!.get(rotation)!) {
+          const parts = templateParts(instById.get(id)!.template, rel.rotation);
+          for (const b of parts.blocks) g.blocks.push({ pos: add(rel.origin, b.pos), block: b.block, instanceId: partId(id, b.part) });
+          for (const s of parts.signals) g.signals.push({ id: partId(id, s.part), cell: add(rel.origin, s.cell) });
+        }
+        groupParts.set(k, g);
+      }
+      return g;
+    };
+    return (item, placements) => {
+      const placed = new Map<string, Part>();
+      const signals = new Set<string>();
+      for (const [root, p] of placements) {
+        const g = partsOf(root, p.rotation);
+        for (const b of g.blocks) {
+          const pos = add(p.origin, b.pos);
+          placed.set(key(pos), { ...b, pos, group: root });
+        }
+        for (const s of g.signals) signals.add(`${s.id}@${key(add(p.origin, s.cell))}`);
+      }
+      const world: CrosstalkWorld<Part> = {
+        at: (p) => fixed.get(key(p)) ?? placed.get(key(p)),
+        onSignalPort: (id, cell) => fixedSignals.has(`${id}@${key(cell)}`) || signals.has(`${id}@${key(cell)}`),
+      };
+      for (const b of placed.values()) {
+        if (b.group !== item) continue;
+        for (const c of crosstalkAround(world, b)) {
+          if (c.a.group !== item || c.b.group !== item || (c.kind === "conductor" && c.via.group !== item)) return false;
+        }
+      }
+      return true;
+    };
   }
 
   #placeChildren(): Map<string, { origin: Vec3; rotation: Rotation }> {
