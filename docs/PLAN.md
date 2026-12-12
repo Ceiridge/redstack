@@ -188,7 +188,11 @@ Work, in this order:
 - [x] Wire router `wire(from, to)`: dust, repeaters, stairs; no crosstalk; delay in game ticks
 - [x] Observer chains (pulses through conducting walls and up without stairs), comparator and hopper clocks, repeater pulse extenders
 - [x] Package `logic`, first increment ([LOGIC.md](LOGIC.md)): cells with declared and measured delays (torch NOT/NOR, OR, fan-out, torch AND, comparator XOR, repeater-lock latch); gates in code (`xor`, `fullAdder`, `decoder`, `rom`) placed by logic level and wired by the router; `rippleAdder(n)` from tiled full-adder slices; testbenches against a TypeScript reference, tick by tick on mc-tick and Fabric ([experiment](experiments/logic-cells.md))
-- [ ] Compact cells on the community's 2-block pitch: a hand-made full-adder slice (2–4 ticks per bit instead of 12), registers and buses on `bus` ports, a barrel ROM
+- [x] Compact full-adder slice on the community's 2-block pitch: `compactAdder(n)` tiles slices without the router, 2 game ticks per bit (one comparator) instead of 12; 8 bits settle after 34 ticks; benches on mc-tick and Fabric ([LOGIC.md](LOGIC.md#compact-adder-on-a-2-block-pitch), [experiment](experiments/logic-cells.md#compact-adder-on-a-2-block-pitch))
+- [x] Bus ports: `c.bus(name, refs)` from children's signal ports, `connect` bit by bit with per-bit geometry and timing; the compact adder has bus ports a, b, s
+- [ ] A register on `bus` ports: repeater locks do not tile on a 2-block pitch (the lock's back is the neighbour's data repeater); needs bits that alternate in height
+- [ ] Barrel ROM: container fill levels → comparator strength → bits
+- [ ] Shorter compact slice: the community's best 2-wide adders are 2 × 6 × 11 blocks; ours is 19 × 11 × 2 because each XNOR unit takes 9 columns
 - [x] Limits with reasons (`c.limit`) and byproducts in the flow model; AfkClicker derives its cycle from game data (matches 16, 20.0, 21.2 game ticks at clicks every 4, 5, 7)
 - [x] Timing model as the counterpart of the flow model: `c.delay` per component, wire delays, `analyzeTiming` (settle time, slowest path, reconvergent paths) in `redstack check`
 - [ ] Timing through feedback loops (registers, clocks) and traced from blocks where no delay is declared

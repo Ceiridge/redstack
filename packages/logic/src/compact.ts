@@ -135,7 +135,8 @@ export const CompactFullAdder: ComponentType<Record<string, never>> = component(
   {
     name: "CompactFullAdder",
     description: "Full-adder bit slice on a 2-block pitch: comparator carry (2 game ticks per bit), torch XNORs. In: a, b, cin. Out: sum, cout.",
-    status: "draft",
+    // compact-full-adder, compact-adder-4 and compact-adder-8 pass on Fabric 26.3 with the same reports as on mc-tick
+    status: "game-tested",
   },
   (c) => {
     for (const [x, y, z, k] of sliceCells()) c.block(BLOCKS[k]()).at([x, y, z]);
@@ -161,7 +162,7 @@ export const CompactFullAdder: ComponentType<Record<string, never>> = component(
  */
 export function compactAdder(n: number, name = `CompactAdder${n}`): ComponentType<Record<string, never>> {
   if (!Number.isInteger(n) || n < 1) throw new Error("compactAdder: n must be a whole number ≥ 1.");
-  return component({ name, description: `${n}-bit adder from compact slices on a ${COMPACT_SLICE.pitch}-block pitch.`, status: "draft" }, (c) => {
+  return component({ name, description: `${n}-bit adder from compact slices on a ${COMPACT_SLICE.pitch}-block pitch.`, status: "game-tested" }, (c) => {
     const bits = Array.from({ length: n }, (_, i) => c.add(CompactFullAdder, undefined, `bit${i}`).at([0, 0, COMPACT_SLICE.pitch * i]));
     bits.forEach((b, i) => {
       c.expose(`a${i}`, b.port("a"));
