@@ -1,7 +1,7 @@
 # A kelp factory module that scales
 
 Fabric + Carpet test server, Minecraft 26.3. Code: [`kelp-factory.ts`](../../packages/stdlib/src/kelp-factory.ts)
-(components), [`examples/src/kelp-factory.ts`](../../examples/src/kelp-factory.ts) (module and test),
+(components), version 1's module, removed from the examples because version 2 below replaces it (`git show ab857d4:examples/src/kelp-factory.ts`),
 [`kelp-stem-experiments.ts`](../../examples/src/kelp-stem-experiments.ts) and
 [`smoker-lane-experiments.ts`](../../examples/src/smoker-lane-experiments.ts) (isolated experiments).
 
@@ -74,7 +74,7 @@ the dispenser buffers were still filling. 1.4–1.6 ms server time per tick. Fir
 
 ## The module
 
-[`KelpModule`](../../examples/src/kelp-factory.ts): the stem row on top, a glass shaft, a 78-cell `SmokerBank` (156 smokers, 14 crafters)
+`KelpModule` (version 1, removed): the stem row on top, a glass shaft, a 78-cell `SmokerBank` (156 smokers, 14 crafters)
 below, and a `FastShulkerLoader` that both block streams feed through routed hoppers. 19 × 30 × 99 blocks with its loader.
 
 | Per module | |
@@ -137,8 +137,7 @@ and every part of it has an in-game measurement.
 pnpm build
 node --env-file=.env apps/cli/dist/main.js test examples/dist/kelp-stem-experiments.js
 node --env-file=.env apps/cli/dist/main.js test examples/dist/smoker-lane-experiments.js bank-24-full lane-pane8-both-24 lane-sign-27-center
-node --env-file=.env apps/cli/dist/main.js test examples/dist/kelp-factory.js kelp-module kelp-factory-2
-node apps/cli/dist/main.js all examples/dist/kelp-factory-6.js -o out/kelp-factory-6-26.1.2.litematic --data-version 4790
+# version 1 itself (kelp-module, kelp-factory-2, kelp-factory-6): check out ab857d4
 ```
 
 ## Version 2: compact, one operating area (in progress)
