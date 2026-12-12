@@ -10,7 +10,7 @@ import { formatBenchReport, runTestbench, testbench } from "./testbench.js";
  * Every cell's truth table and delays, measured on mc-tick. The 4-bit adder takes half a minute; run it with
  * `redstack test examples/dist/logic-benches.js ripple-adder-4 --backend mc-tick`.
  */
-const QUICK = ["not", "or", "fanout", "and", "xor", "latch", "half-adder", "full-adder", "decoder", "rom"];
+const QUICK = ["not", "or", "fanout", "and", "xor", "latch", "half-adder", "full-adder", "decoder", "rom", "compact-full-adder"];
 
 describe("logic cells on mc-tick", { skip: !existsSync(defaultBinary()) && "native tool not built (pnpm mctick:build)" }, () => {
   for (const name of QUICK) {

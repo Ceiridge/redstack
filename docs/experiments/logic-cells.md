@@ -40,3 +40,35 @@ The adder's 16 glitches are the reconvergent paths that the analysis warns about
 4. **The tiled adder's carry crossed the next bit's a and b wires.** The carry input sat at the bottom of the slice. With the carry input first (top row) and the slices on a staircase, the carry wire is short.
 5. **A 4-bit adder bench did not build on Fabric** ("Could not set the block"). The test area of a 190-block-wide design is larger than the 1,000,000 blocks one `fill` may change. The fill failed with a message that names no error word, so the old build stayed. The area is now cleared in slices.
 6. **Fabric's glitch started one tick earlier than mc-tick's.** In the adder, s1 dipped at tick 23 instead of 24, an odd tick where every delay is even. Listing the sampled ticks explained it: every odd tick was missing. On 26.3, `tick sprint 1` on a frozen game runs two ticks even with nobody online, so each even tick was read twice. `tick step 1` runs exactly one tick (game time +1, checked over RCON). The Fabric tracer now steps. With stepping, all 10 small benches and the adder give reports equal to mc-tick's.
+
+## Compact adder on a 2-block pitch
+
+**Question.** Can a full-adder slice tile on the community's 2-block pitch with a fast carry, built from the same characterised parts? What do its delays measure?
+
+**Setup.** `compactAdder(n)` (`packages/logic/src/compact.ts`) on the same testbench: `compact-full-adder` (one slice, every vector to every other), `compact-adder-4` (all 512 vectors, every input toggled, the carry chains) and `compact-adder-8` (17 inputs: every input toggled from 5 start vectors, the edge cases and 200 fixed pseudo-random vectors from `adderVectors`, the carry chains: 301 input changes). The slice was drawn and checked in a scratch lab on mc-tick first, then moved into the package unchanged.
+
+**Result.**
+
+| Bench | mc-tick | Fabric |
+|---|---|---|
+| compact-full-adder | pass: carry in → out 2, a → out 8–10, carry in → sum 12, a → sum 18 = declared | same, tick by tick |
+| compact-adder-4 | pass, settles after 26 (declared 26); carry in → carry out 8 | the same report, line by line (glitch traces included) |
+| compact-adder-8 | pass, settles after 34 (declared 34) | the same report, line by line (3,858 samples, about 15 minutes) |
+| bus-adder-4 (b through a `bufferRow` joined by one bus `connect`) | pass, all 512 vectors, settles after 26 (analysis 30: b0 → s3 through the buffer; no traced toggle of b0 carries into s3, so the traces never see it) | pass, settles after 26 |
+
+The gate adder needs 54 game ticks for 4 bits; the compact one 26. One slice has 127 blocks in a 19 × 11 × 2 box per bit, against 537 blocks in 43 × 6 × 21 for the gate slice.
+
+### Why the slice looks the way it does
+
+On a 2-block pitch every cell of the second plane (z = 1) touches the first plane of its own slice (z = 0) and of the next slice (z = 2), which holds the same element shifted by one bit. Three consequences decided the design:
+
+1. **Comparators facing x have no side input of their own.** The side cells are shared with the neighbour's identical comparator: dust there feeds both; a repeater pointing into one side reads its back from the neighbour's comparator, which outputs nothing sideways. So a comparator XOR (the `Xor` cell) cannot tile. The only comparator with private side inputs faces z, and a z-facing comparator always reads the previous slice and powers the next: exactly the carry chain.
+2. **Repeater locks do not tile either.** The lock repeater must point into the data repeater's side (along z), so its back is the neighbour's data repeater. A 2-pitch register needs bits that alternate in height (odd bits 2 rows higher, so each lock repeater's back is free). Not built yet.
+3. **The two planes share one grid for dust.** Dust may not stand beside dust, a torch or a strongly powered block in the other plane at the same (x, y), and it joins dust one row higher or lower in the other plane unless a solid block covers the lower one. So both planes together are one routing layer; crossings are a dust line beside a repeater in the other plane, or a torch ("via") on the other plane's block. An XNOR with both inputs on the west and its output on the east is not planar (it contains K3,3), so the slice needs such crossings. The XNOR unit gets them for free: the torches on the input blocks' z faces form the NAND in the other plane.
+
+### Wrong turns
+
+1. **The carry node was always on.** The generate torch of slice i hangs under slice i + 1's carry node, so it belongs to slice i, placed at z = 2. A first draft placed it in every slice at z = 0 as well: in bit 0 it hung on nothing, stayed lit and powered the carry in. Every output with a or b set read carry out = 1.
+2. **A carry tap latched the carry.** Dust beside the carry node N picked up the carry for the sum, but dust beside a block also points into it: N powered the dust, the dust powered N, and the carry stayed on once set. The sum now takes NOT carry from a torch on top of N (a torch cannot feed back) and inverts once more in the second unit.
+3. **The XNOR net powered the generate block.** The dust that joins AND and NOR started beside the AND block, which therefore was powered whenever kill was on. The torch under the carry comparator's block (NOT G) went off, the generate torch came on: carry out = 1 for a = b = 0. A repeater between the AND block and the net fixed it.
+4. **The testbench could not wire the 4-bit adder.** Pins counted as taken per column (x, z), so the b pin (3 rows above the a pin) moved 2 blocks south into the next bit's column, and the wire found no route. Pins now take their two cells only.

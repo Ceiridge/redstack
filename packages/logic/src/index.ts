@@ -3,3 +3,4 @@ export * from "./netlist.js";
 export * from "./adders.js";
 export * from "./testbench.js";
 export * from "./benches.js";
+export * from "./compact.js";

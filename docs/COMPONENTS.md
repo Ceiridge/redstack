@@ -65,6 +65,7 @@ Delays in game ticks, declared from the game tables and measured tick by tick by
 | `InputPin`, `Probe` | game-tested | lever on a block, iron trapdoor: the frame of every bench, no delay |
 | `circuit(...).component()` | draft | gates placed by logic level and wired; half adder 8, full adder 18, decoder 14, ROM 4×2 16 ticks: analysis = measured on both backends. Each circuit is tested by its own bench |
 | `rippleAdder(n)` | draft | full-adder slices on a staircase; 4 bits: all 512 vectors, s3 settles after 54 ticks (analysis 54) on mc-tick and Fabric |
+| `CompactFullAdder`, `compactAdder(n)` | game-tested | bit slices on a 2-block pitch, carry through one subtracting comparator per bit (CCA idea by MagicalGentleman). One slice: carry 2, a → carry 8–10, carry in → sum 12, a → sum 18 ticks; 4 bits: all 512 vectors, settles after 26 (gate adder 54); 8 bits: 301 sampled changes, settles after 34; analysis = measured; the Fabric reports equal the mc-tick reports line by line. Bus ports a, b, s; `bufferRow(n)` drives a bus |
 
 *game-tested* = passes on the Fabric test server with Minecraft 26.3; not yet confirmed on a production server.
 
