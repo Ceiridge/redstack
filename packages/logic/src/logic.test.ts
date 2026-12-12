@@ -6,7 +6,7 @@ import { COMPACT_SLICE, CompactFullAdder, compactAdder } from "./compact.js";
 import { And, Latch, Not, Or, Xor } from "./cells.js";
 import { and, circuit, decoder, fullAdder, halfAdder, nor, not, or, placeCells, rom, xor } from "./netlist.js";
 import { REGISTER_DELAYS, lineRepeaters, register } from "./register.js";
-import { A2B_DELAYS, barrelFill, barrelRom, romCore, romFeedX, romLines } from "./rom.js";
+import { A2B_DELAYS, barrelFill, barrelRom, romCore, romKilled, romLineValues } from "./rom.js";
 import { testbench } from "./testbench.js";
 
 describe("netlists", () => {
@@ -245,13 +245,16 @@ describe("barrel ROM", () => {
     assert.throws(() => romCore([1, 16]), /not 0–15/);
   });
 
-  it("taps the literals a word does not match: a0 on the west side, ¬a0 on the east", () => {
-    const west = romLines(3, "west").map((l) => `${l.positive ? "" : "¬"}a${l.bit}@${l.x}`);
-    assert.deepEqual(west, ["a0@-2", "a1@-5", "¬a1@-8", "a2@-11", "¬a2@-14"]);
-    assert.deepEqual(romLines(2, "east").map((l) => `${l.positive ? "" : "¬"}a${l.bit}@${l.x}`), ["¬a0@6", "a1@9", "¬a1@12"]);
-    // Each bit's feed lies between its two lines
-    assert.equal(romFeedX(1, "west"), -6);
-    assert.equal(romFeedX(1, "east"), 10);
+  it("decodes the address as a signal strength: exactly the addressed word is alive", () => {
+    // 16 words, address 6 (a0 = 0, a1 = 1, a2 = 1): x_0 = 15 - 8 = 7 on the west line, 0 on the east line
+    assert.deepEqual(romLineValues(4, 6, "west"), [7, 5, 3, 1, 0, 0, 0, 0]);
+    assert.deepEqual(romLineValues(4, 6, "east"), [0, 0, 0, 0, 0, 0, 0, 0]);
+    for (const k of [1, 2, 3, 4]) {
+      for (let a = 0; a < 1 << k; a++) {
+        const alive = ["west", "east"].flatMap((side, s) => romLineValues(k, a, side as "west" | "east").flatMap((x, j) => (romKilled(x) ? [] : [2 * j + s])));
+        assert.deepEqual(alive, [a], `k = ${k}, address ${a}`);
+      }
+    }
   });
 
   it("builds 4 and 16 words without errors or warnings, every barrel with a fill note", () => {
@@ -262,7 +265,7 @@ describe("barrel ROM", () => {
     }
   });
 
-  it("declares the slowest read: address, decoder chain, the word chain and three decoder stages", () => {
+  it("declares the slowest read: address head, line, the word chain and three decoder stages", () => {
     const a = assembly("t", (x) => {
       const r = x.add(barrelRom(BARREL_ROM_WORDS));
       for (let i = 0; i < 4; i++) x.expose(`a${i}`, r.port(`a${i}`));
@@ -271,6 +274,6 @@ describe("barrel ROM", () => {
     const settle = Object.fromEntries(analyzeTiming(a).ends.map((e) => [e.end.label, e.maxTicks]));
     // b0 is last: three stages of at most A2B_DELAYS.passMax after the word chain
     assert.equal(settle["b0"]! - settle["b3"]!, 3 * A2B_DELAYS.passMax + 2 - A2B_DELAYS.toBit);
-    assert.equal(settle["b0"], 106);
+    assert.equal(settle["b0"], 114);
   });
 });

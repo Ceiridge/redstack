@@ -26,7 +26,7 @@ function read(x: Bits): Bits {
 export const BarrelRom = barrelRom(WORDS, { name: "BarrelRom" });
 
 export default withPins("barrel-rom", BarrelRom, inputs, outputs, {
-  glitchesHarmless: "a read is valid once the outputs have settled (106 game ticks); while the old word fades and the new one arrives, bits may flicker",
+  glitchesHarmless: "a read is valid once the outputs have settled (114 game ticks); while the old word fades and the new one arrives, bits may flicker",
 }).assembly;
 
 export const benches: Record<string, BenchSpec> = {

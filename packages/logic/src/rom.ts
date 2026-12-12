@@ -8,13 +8,13 @@
  *   comparator per word). A repeater S = (1 or 3, 0, 2w+1) points into C's side; its back, the kill port
  *   (1 or 3, 0, 2w+2), lies in the next word's plane, where that word has nothing at that x. On = the word reads 0.
  *   Alternating the barrels between x = 0 and x = 4 is what lets every C have a side of its own on the 2-block pitch.
- * - Decoders (`romDecoder`): west for even words, east for odd words. A word's kill is the OR of the address literals
- *   it does not match. Literal lines run along z at y = 1, 3 blocks apart in x. In a kill plane each line sits on a
- *   block of an OR chain at y = 0 (block, repeater, dust, next block): where the literal is a mismatch the line is
- *   dust and powers the block; elsewhere it is a repeater, which does not power the block under it. The chain ends in
- *   the kill port.
- * - Address head (`romAddress`): every address bit feeds its west and east lines through a dust U; the U's are nested,
- *   bit i at height 1 + 2i, so they never cross. Each bit's input is a block north of its U.
+ * - Lines (`romLine`): west for even words, east for odd words (the west line mirrored about x = 2, 2 blocks south).
+ *   Each side's line carries the address as a signal strength x and loses 2 per word; the word whose line value is
+ *   exactly 1 is the one alive. A repeater beside the line kills the words before it (x ≥ 2), a torch under the kill
+ *   port the words after it (x = 0). See "Decoder" below.
+ * - Address head (`romHead`): a chain of subtracting comparators north of word 0 computes 1 + 2·(address >> 1)
+ *   from a redstone block, with composters as the weights; a0 gates it onto the west or the east line. Its inputs
+ *   are blocks on the west face.
  * - Strength → bits (`AnalogToBinary`, after two copy comparators at the end of the chain): three stages of
  *   "b = r ≥ 2^k, r' = r − 2^k·b", built from comparators and barrels as constants; b0 is the last remainder.
  *
@@ -131,192 +131,150 @@ export function romCore(words: readonly number[], item = ROM_ITEM): ComponentTyp
   });
 }
 
-// ----- Decoders -----
-
-/** A literal line of one decoder side: bit, polarity (true = the line carries a_bit) and x */
-export interface RomLine {
-  readonly bit: number;
-  readonly positive: boolean;
-  readonly x: number;
-}
+// ----- Decoder: the address as a signal strength -----
 
 /**
- * The lines of a side, nearest the core first: west (even words) a0, a1, ¬a1, a2, ¬a2, …; east (odd words) ¬a0, a1,
- * ¬a1, … A word's kill taps the literals it does not match: a0 kills every even word, ¬a0 every odd word.
+ * The analog decoder. Each side (west: even words, east: odd words) has one line along z that carries a signal
+ * strength x. Word j of a side (j = w >> 1) reads the line at its plane: x_j = max(0, x_0 − 2j). The word is alive
+ * only where x_j = 1: a repeater that reads the line one dust later kills it when x_j ≥ 2 (words before the
+ * address), and a torch kills it when x_j = 0 (words after the address). The head sets x_0 = 1 + 2·(address >> 1)
+ * on the side that a0 selects and 0 on the other, so exactly one word is alive.
+ *
+ * The head computes U = 15 − 2·¬a1 − 4·¬a2 − 8·¬a3 (= 1 + 2·(address >> 1)) with a chain of subtracting comparators
+ * from a redstone block. Each stage subtracts a gate comparator's output: 2^i from a composter of level 2^i, which the
+ * address bit cancels from the side. Bits a ROM does not have subtract their weight always. The west line gets
+ * U − 15·a0, the east line U − 15·¬a0 (a torch on the a0 port, routed under the head). Composters hold their level
+ * as block state: the constants need no items.
  */
-export function romLines(k: number, side: "west" | "east"): RomLine[] {
-  const x = (m: number) => (side === "west" ? -2 - 3 * m : 6 + 3 * m);
-  const out: RomLine[] = [{ bit: 0, positive: side === "west", x: x(0) }];
-  for (let i = 1; i < k; i++) out.push({ bit: i, positive: true, x: x(2 * i - 1) }, { bit: i, positive: false, x: x(2 * i) });
-  return out;
+
+/** Words per side, the line's value at word j and whether the word is killed: the decoder's arithmetic */
+export function romLineValues(k: number, address: number, side: "west" | "east"): number[] {
+  const u = 15 - [1, 2, 3].reduce((s, i) => s + (i < k && (address >> i) & 1 ? 0 : 2 ** i), 0);
+  const x0 = (address & 1) === (side === "west" ? 0 : 1) ? u : 0;
+  return Array.from({ length: 1 << (k - 1) }, (_, j) => Math.max(0, x0 - 2 * j));
 }
 
-/** x of a bit's feed block (z = -5): between its two lines, or beside the a0 line */
-export function romFeedX(bit: number, side: "west" | "east"): number {
-  if (bit === 0) return side === "west" ? -1 : 5;
-  const a = side === "west" ? -2 - 3 * (2 * bit - 1) : 6 + 3 * (2 * bit - 1);
-  return side === "west" ? a - 1 : a + 1;
+/** A word is killed unless its line value is exactly 1 */
+export const romKilled = (x: number): boolean => x - 1 >= 1 || x === 0;
+
+type Side = "west" | "east";
+
+/** The east side is the west side mirrored in x (about x = 2) and moved 2 blocks south */
+function sideFrame(side: Side) {
+  const east = side === "east";
+  const at = (x: number, y: number, z: number): Vec3 => (east ? [4 - x, y, z + 2] : [x, y, z]);
+  const dir = (d: Dir): Dir => (east && (d === "east" || d === "west") ? (d === "east" ? "west" : "east") : d);
+  return { at, dir };
 }
 
-/** Whether a word's kill taps a line: the line's literal is 1 when the address does not match the word */
-const taps = (w: number, line: RomLine): boolean => (line.positive ? ((w >> line.bit) & 1) === 0 : ((w >> line.bit) & 1) === 1);
+/** Where a side's line starts (the cell its first value x_0 reaches) */
+export const romLineStart = (side: Side): Vec3 => sideFrame(side).at(-1, 0, 1);
 
 /**
- * One decoder side: inputs feed0… (blocks at z = -5), outputs kill<w> at the core's kill ports of its words. Lines
- * get a repeater in a plane that is not a kill plane where their strength would run out.
+ * One side's line for `m` words (west: even words 0, 2, …; east: odd words). Input `start` (the line's first dust,
+ * value x_0), outputs kill<w> at the core's kill ports. Per word j, in the west frame: a comparator Q (j ≥ 1) at
+ * (−1,0,4j) keeps the line lossless and the dust after it loses 2 per word; a comparator B at (0,−1,4j+1) reads the
+ * line's support block and powers the word's side-repeater support (1,−1,4j+1), on which a torch under the kill
+ * port hangs (on: x_j = 0); a repeater at (0,0,4j+2) reads the line one dust later (on: x_j ≥ 2) into the kill port.
  */
-export function romDecoder(k: number, side: "west" | "east"): ComponentType<Record<string, never>> {
-  const n = 1 << k;
-  return component({ name: `RomDecoder${n}${side === "west" ? "W" : "E"}`, description: `address decoder of a ${n}-word barrel ROM, ${side} side.`, status: "draft" }, (c) => {
-    const cells = new Cells(`RomDecoder ${side}`);
-    const words = Array.from({ length: n }, (_, w) => w).filter((w) => (w % 2 === 0) === (side === "west"));
-    const killZ = new Map(words.map((w) => [2 * w + 2, w]));
-    const lines = romLines(k, side);
-    const east = side === "east" ? -1 : 1; // the chain runs towards the core: +x on the west side, -x on the east
-    const zEnd = Math.max(...killZ.keys());
-    // Lines: start element at z = -2 on the start block (z = -3), dust from z = -1 (strength 15)
-    const lineDelay = new Map<string, number>(); // `${m},${z}` → repeaters passed before z
-    lines.forEach((line, m) => {
-      cells.block([line.x, 1, -3]);
-      if (line.positive) cells.repeater([line.x, 1, -2], "south");
-      else cells.put([line.x, 1, -2], B.of("minecraft:redstone_wall_torch", { facing: "south", lit: true }));
-      let strength = 15;
-      let reps = 0;
-      for (let z = -1; z <= zEnd; z++) {
-        const w = killZ.get(z);
-        lineDelay.set(`${m},${z}`, reps);
-        if (w !== undefined) {
-          cells.block([line.x, 0, z]); // the chain's block
-          if (taps(w, line)) {
-            cells.put([line.x, 1, z], B.of("minecraft:redstone_wire", {}));
-            strength--;
-            if (strength < 1) throw new Error(`romDecoder: line ${m} runs out at z = ${z}.`);
-          } else {
-            cells.put([line.x, 1, z], B.repeater(1).signalTowards("south"));
-            strength = 16;
-            reps++;
-          }
-        } else if (strength <= 3 && z < zEnd) {
-          cells.repeater([line.x, 1, z], "south");
-          strength = 16;
-          reps++;
-        } else {
-          cells.dust([line.x, 1, z]);
-          strength--;
-        }
-        if (strength === 16) strength = 15;
-      }
-    });
-    // OR chains in the kill planes: block (line), repeater, dust, … into the kill port
-    for (const [z] of killZ) {
-      lines.forEach((line, m) => {
-        cells.repeater([line.x + east, 0, z], side === "west" ? "east" : "west");
-        cells.dust([line.x + 2 * east, 0, z]);
-        // A cover keeps the chain dust from joining the next line's dust one block higher
-        if (m > 0) cells.block([line.x + 2 * east, 1, z]);
-      });
-    }
-    // Feeds: a block at z = -5, a repeater into the support of the dust that powers the start blocks
-    for (let bit = 0; bit < k; bit++) {
-      const fx = romFeedX(bit, side);
-      cells.block([fx, 0, -5]);
-      cells.repeater([fx, 0, -4], "south");
-      if (bit > 0) {
-        cells.dust([fx, 1, -3]);
-        cells.dust([fx - east, 1, -3]);
-      } else {
-        // Alone, it must be a cross to power the start block beside it (pasted as a dot it would not)
-        cells.onSupport([fx, 1, -3], B.of("minecraft:redstone_wire", { north: "side", east: "side", south: "side", west: "side", power: 0 }));
-      }
-      c.input(`feed${bit}`, [fx, 0, -5], { kind: "signal", description: `address bit ${bit}` });
+export function romLine(m: number, side: Side): ComponentType<Record<string, never>> {
+  return component({ name: `RomLine${m}${side === "west" ? "W" : "E"}`, description: `analog word select of a barrel ROM, ${side} side (${m} words).`, status: "draft" }, (c) => {
+    const { at, dir } = sideFrame(side);
+    const cells = new Cells(`RomLine ${side}`);
+    for (let j = 0; j < m; j++) {
+      const z = 4 * j;
+      if (j > 0) cells.comparator(at(-1, 0, z), "south", "compare");
+      for (const dz of j === m - 1 ? [1, 2] : [1, 2, 3]) cells.dust(at(-1, 0, z + dz));
+      cells.comparator(at(0, -1, z + 1), dir("east"), "compare");
+      cells.repeater(at(0, 0, z + 2), dir("east"));
+      // Under the kill port, hanging on the side repeater's support (the core's block)
+      cells.put(at(1, -1, z + 2), B.of("minecraft:redstone_wall_torch", { facing: "south", lit: true }));
     }
     cells.placeInto(c);
-    for (const w of words) {
-      const z = 2 * w + 2;
-      const at: Vec3 = side === "west" ? [ROM_CORE.kill(w)[0], 0, z] : [ROM_CORE.kill(w)[0], 0, z];
-      c.output(`kill${w}`, at, { kind: "signal", description: `kill of word ${w}` });
-      for (let bit = 0; bit < k; bit++) {
-        const tapped = lines.map((l, m) => ({ l, m })).filter(({ l }) => l.bit === bit && taps(w, l));
-        const ticks = tapped.map(({ l, m }) => R + (l.positive ? R : T) + R * lineDelay.get(`${m},${z}`)! + R * (m + 1));
-        c.delay(`feed${bit}`, `kill${w}`, { min: Math.min(...ticks), max: Math.max(...ticks) }, "game-mechanic", "feed repeater, line start (repeater or torch), line repeaters, the OR chain's repeaters");
-      }
+    c.input("start", romLineStart(side), { kind: "signal", description: "analog: x_0, the value of the side's first word" });
+    for (let j = 0; j < m; j++) {
+      const w = 2 * j + (side === "west" ? 0 : 1);
+      c.output(`kill${w}`, ROM_CORE.kill(w), { kind: "signal", description: `kill of word ${w}: the repeater (x ≥ 2) or the torch (x = 0)` });
+      c.delay("start", `kill${w}`, { min: C * j + R, max: C * j + C + T }, "game-mechanic", "the line's comparators, then the repeater or the comparator and the torch");
     }
   });
 }
 
-// ----- Address head -----
+/** The head's subtract chain along x = −1 (north of word 0): R_1 at z = −2 and every 4 blocks north, relays between */
+const HEAD_STAGE_Z = (i: number): number => -2 - 4 * (i - 1);
+/** Composter levels: the weight 2^i of stage i */
+const HEAD_STAGES = [1, 2, 3] as const;
 
-interface PathCell {
-  readonly at: Vec3;
+/** The head's input port of address bit i */
+export function romAddressPort(i: number): Vec3 {
+  return i === 0 ? [-3, 0, 0] : [-2, 0, HEAD_STAGE_Z(i) - 2];
+}
+
+/** Comparators from stage i's subtracter down to the chain's end (R_1), relays included */
+const chainComparators = (i: number): number => 2 * i - 1;
+
+/** Head delays: a_i → x_0 of each side */
+export function romHeadDelay(i: number, side: Side): number {
+  // The east value leaves the chain's end through 3 relays, its gate, 2 relays and the line's first comparator
+  const tail = side === "west" ? C : 7 * C;
+  if (i === 0) return side === "west" ? R + C : T + R + 4 * C;
+  return R + C + C * chainComparators(i) + tail;
 }
 
 /**
- * The dust U of one address bit: from its input (north of the crossbar, at x = 2) along the crossbar at height
- * 1 + 2·bit to both feed columns, down a staircase and south to dust on top of the feed blocks. Repeaters go on flat
- * cells where the strength would run out. Returns the repeater count on the longer side.
+ * The address head of a 2^k-word ROM: inputs a0… (blocks on the west face), outputs west and east (the lines'
+ * starts, analog). See the decoder comment above.
  */
-function addressU(cells: Cells, bit: number): { reps: number; port: Vec3 } {
-  const h = 1 + 2 * bit;
-  const zc = -6 - 3 * bit;
-  const mid = 2;
-  cells.block([mid, h, zc - 2]);
-  cells.repeater([mid, h, zc - 1], "south");
-  let worst = 0;
-  for (const side of ["west", "east"] as const) {
-    const fx = romFeedX(bit, side);
-    const dir = side === "west" ? -1 : 1;
-    // The path from the crossbar's middle: along x, then down the staircase, then flat south to the feed
-    const path: PathCell[] = [];
-    for (let x = mid; x !== fx + dir; x += dir) path.push({ at: [x, h, zc] });
-    for (let s = 1; s <= h - 1; s++) path.push({ at: [fx, h - s, zc + s] });
-    for (let z = zc + h; z <= -5; z++) path.push({ at: [fx, 1, z] });
-    // A repeater may stand where the path runs straight on one level; the level of each dust falls by 1
-    const capable = path.map((p, i) => {
-      const prev = path[i - 1]?.at;
-      const next = path[i + 1]?.at;
-      return !!prev && !!next && prev[1] === p.at[1] && next[1] === p.at[1] && next[0] - p.at[0] === p.at[0] - prev[0] && next[2] - p.at[2] === p.at[2] - prev[2];
-    });
-    const nextStop = (i: number) => {
-      for (let j = i + 1; j < path.length; j++) if (capable[j]) return j;
-      return path.length - 1;
-    };
-    let level = 16; // the input repeater's dust gets 15
-    let reps = 0;
-    path.forEach((p, i) => {
-      const last = i === path.length - 1;
-      if (capable[i] && level - 1 - (nextStop(i) - i) < 1) {
-        const next = path[i + 1]!.at;
-        const towards: Dir = next[0] !== p.at[0] ? (next[0] > p.at[0] ? "east" : "west") : next[2] > p.at[2] ? "south" : "north";
-        cells.repeater(p.at, towards);
-        level = 16;
-        reps++;
-        return;
+export function romHead(k: number): ComponentType<Record<string, never>> {
+  return component({ name: `RomHead${k}`, description: `${k} address bits → the two lines' start values of a barrel ROM.`, status: "draft" }, (c) => {
+    const cells = new Cells(`RomHead${k}`);
+    // The chain: redstone block, R_3, dust, relay, dust, R_2, …, R_1, D (the value U), the west gate
+    const top = HEAD_STAGE_Z(3) - 1;
+    cells.put([-1, 0, top], B.of("minecraft:redstone_block", {}));
+    for (let z = top + 1; z <= -1; z++) {
+      const stage = HEAD_STAGES.find((i) => HEAD_STAGE_Z(i) === z);
+      if (stage) cells.comparator([-1, 0, z], "south", "subtract");
+      else if ((z - HEAD_STAGE_Z(1)) % 4 === 2 || (z - HEAD_STAGE_Z(1)) % 4 === -2) cells.comparator([-1, 0, z], "south", "compare");
+      else cells.dust([-1, 0, z]);
+    }
+    for (const i of HEAD_STAGES) {
+      const z = HEAD_STAGE_Z(i);
+      // The gate: a composter of level 2^i read into the stage's side; the address bit cancels it
+      cells.put([-3, 0, z], B.of("minecraft:composter", { level: 2 ** i }));
+      cells.comparator([-2, 0, z], "east", "subtract");
+      c.note(`Composter at level ${2 ** i} (${2 ** i} layers of compost): the weight of address bit ${i}.`, [-3, 0, z]);
+      if (i < k) {
+        cells.repeater([-2, 0, z - 1], "south");
+        cells.block(romAddressPort(i));
       }
-      level--;
-      if (level < 1) throw new Error(`romAddress: bit ${bit} runs out of strength at ${p.at.join(",")}.`);
-      if (side === "east" && i === 0) return; // the middle cell is shared with the west side
-      // The last dust lies on the decoder's feed block
-      if (last) cells.put(p.at, B.of("minecraft:redstone_wire", {}));
-      else cells.dust(p.at);
-    });
-    worst = Math.max(worst, reps);
-  }
-  return { reps: worst, port: [mid, h, zc - 2] };
-}
-
-/** The address head: inputs a0… (blocks north of the U's), outputs west<i> and east<i> on the feed blocks */
-export function romAddress(k: number): ComponentType<Record<string, never>> {
-  return component({ name: `RomAddress${k}`, description: `${k} address bits, each fed to both decoder sides.`, status: "draft" }, (c) => {
-    const cells = new Cells(`RomAddress${k}`);
-    const us = Array.from({ length: k }, (_, bit) => addressU(cells, bit));
+    }
+    // West: the gate Q_0 subtracts a0 (a repeater from the a0 port)
+    cells.comparator([-1, 0, 0], "south", "subtract");
+    cells.block(romAddressPort(0));
+    cells.repeater([-2, 0, 0], "east");
+    // East: three relays (not dust: dust at (2,0,-1) would take the strength of the chain's first block K south of
+    // it), the gate (side: NOT a0), a relay, down to the east line's first comparator
+    for (const x of [0, 1, 2]) cells.comparator([x, 0, -1], "east", "compare");
+    cells.comparator([3, 0, -1], "east", "subtract");
+    cells.comparator([4, 0, -1], "east", "compare");
+    cells.dust([5, 0, -1]);
+    cells.comparator([5, 0, 0], "south", "compare");
+    cells.dust([5, 0, 1]);
+    cells.comparator([5, 0, 2], "south", "compare");
+    // NOT a0: a torch on the a0 port, dust under the head to a repeater into the east gate's side
+    cells.put([-3, 0, -1], B.of("minecraft:redstone_wall_torch", { facing: "north", lit: true }));
+    cells.dust([-3, -1, -1]);
+    cells.dust([-3, -2, -2]);
+    for (let x = -3; x <= 1; x++) cells.dust([x, -2, -3]);
+    cells.dust([2, -1, -3]);
+    cells.dust([3, 0, -3]);
+    cells.repeater([3, 0, -2], "south");
     cells.placeInto(c);
-    us.forEach((u, bit) => {
-      c.input(`a${bit}`, u.port, { kind: "signal", description: `address bit ${bit}: a block, any power` });
-      for (const side of ["west", "east"] as const) {
-        c.output(`${side}${bit}`, [romFeedX(bit, side), 0, -5], { kind: "signal", description: `bit ${bit} into the ${side} decoder's feed block` });
-        c.delay(`a${bit}`, `${side}${bit}`, { min: R, max: R * (1 + u.reps) }, "game-mechanic", "input repeater and the U's repeaters");
-      }
-    });
+    for (let i = 0; i < k; i++) c.input(`a${i}`, romAddressPort(i), { kind: "signal", description: `address bit ${i}: a block, any power` });
+    for (const side of ["west", "east"] as const) {
+      c.output(side, romLineStart(side), { kind: "signal", description: `analog: the ${side} line's first value` });
+      for (let i = 0; i < k; i++) c.delay(`a${i}`, side, romHeadDelay(i, side), "game-mechanic", i ? "the bit's repeater and gate, the subtract chain, the side's relays and gate" : "the gate's side input (repeater, or torch and repeater)");
+    }
   });
 }
 
@@ -399,17 +357,13 @@ export function barrelRom(words: readonly number[], opts: { readonly name?: stri
   const item = opts.item ?? ROM_ITEM;
   return component({ name: opts.name ?? `BarrelRom${n}`, description: `${n}-word barrel ROM, 4-bit words, address a0…a${k - 1}.`, status: "draft" }, (c) => {
     const core = c.add(romCore(words, item), undefined, "core").at([0, 0, 0]);
-    const west = c.add(romDecoder(k, "west"), undefined, "west").at([0, 0, 0]);
-    const east = c.add(romDecoder(k, "east"), undefined, "east").at([0, 0, 0]);
-    const head = c.add(romAddress(k), undefined, "address").at([0, 0, 0]);
+    const head = c.add(romHead(k), undefined, "head").at([0, 0, 0]);
+    const lines = { west: c.add(romLine(n / 2, "west"), undefined, "west").at([0, 0, 0]), east: c.add(romLine(n / 2, "east"), undefined, "east").at([0, 0, 0]) };
     // The strength decoder: its chain runs south from the core's output (its x is the ROM's z, its north the ROM's east)
     const bits = c.add(analogToBinary(item), undefined, "bits").at(ROM_CORE.out(n)).rotated(1);
-    for (let w = 0; w < n; w++) c.connect((w % 2 === 0 ? west : east).port(`kill${w}`), core.port(`kill${w}`));
-    for (let bit = 0; bit < k; bit++) {
-      c.connect(head.port(`west${bit}`), west.port(`feed${bit}`));
-      c.connect(head.port(`east${bit}`), east.port(`feed${bit}`));
-      c.expose(`a${bit}`, head.port(`a${bit}`));
-    }
+    for (const side of ["west", "east"] as const) c.connect(head.port(side), lines[side].port("start"));
+    for (let w = 0; w < n; w++) c.connect(lines[w % 2 === 0 ? "west" : "east"].port(`kill${w}`), core.port(`kill${w}`));
+    for (let bit = 0; bit < k; bit++) c.expose(`a${bit}`, head.port(`a${bit}`));
     c.connect(core.port("out"), bits.port("s"));
     for (let b = 0; b < 4; b++) c.expose(`b${b}`, bits.port(`b${b}`));
   });
