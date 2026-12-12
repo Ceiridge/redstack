@@ -9,7 +9,7 @@
  *   the player picks up drops meant for the hoppers.
  */
 
-import { B, M, component, material } from "@redstack/core";
+import { B, M, component, hopperItemsPerHour, material } from "@redstack/core";
 import { itemFacts, vibrationFrequency } from "@redstack/mechanics";
 
 /** Game ticks between the clicks of a held right-click (vanilla client) */
@@ -44,11 +44,16 @@ export const AfkClicker = component(
       /** Game event of using the tool on the placed block (shears on a pumpkin: shear) */
       useSound: "shear",
       dropsPerUse: 4,
-      /** Game ticks per placed-and-used block, measured with the trigger that clears P */
-      ticksPerUse: 16,
+      /** Game ticks between clicks: a held right-click repeats every 4 */
+      clickTicks: HELD_CLICK_TICKS,
+      /**
+       * Game ticks from the use until P is free again, set by what clears it: the trigger holds the piston out, then
+       * the piston retracts (SculkPair: a sensor's 10 active ticks + 2)
+       */
+      clearTicks: 12,
     },
   },
-  (c, { placed, tool, product, drop, useSound, dropsPerUse, ticksPerUse }) => {
+  (c, { placed, tool, product, drop, useSound, dropsPerUse, clickTicks, clearTicks }) => {
     // Uses before the tool breaks: its durability (shears 238)
     const toolUses = itemFacts(tool).maxDamage;
     const reach = 3;
@@ -80,10 +85,14 @@ export const AfkClicker = component(
     c.output("dropsWest", west.down, { item: drop });
     c.output("dropsDown", below.down, { item: drop });
 
-    const perHour = 72_000 / ticksPerUse;
-    c.converts("offhand", "product", { input: placed, output: product, maxPerHour: perHour }, "measured", `one per ${ticksPerUse} game ticks with right-click held`);
-    c.consumes(tool, perHour / toolUses, "game-mechanic", `one wears out per ${toolUses} uses`, { port: "mainhand" });
-    for (const port of ["dropsWest", "dropsDown"]) c.produces(port, drop, (dropsPerUse * perHour) / 2, "game-mechanic", `${dropsPerUse} per use, split between two hoppers`);
+    // The cycle: use, P is free `clearTicks` later, the next click on the click grid places, the one after uses
+    const cycle = Math.ceil(clearTicks / clickTicks) * clickTicks + clickTicks;
+    const byproducts = [{ to: "dropsWest", item: drop, perInput: dropsPerUse / 2 }, { to: "dropsDown", item: drop, perInput: dropsPerUse / 2 }];
+    c.converts("offhand", "product", { input: placed, output: product, maxPerHour: 72_000 / cycle, byproducts }, "game-mechanic",
+      `cycle ${cycle} game ticks: P free ${clearTicks} after the use, then the next click (every ${clickTicks}) places and the one after uses`);
+    c.limit("offhand", "product", 72_000 / (2 * clickTicks), "game-mechanic", `clicks: two per use (place, use), one every ${clickTicks} game ticks`);
+    c.limit("offhand", "product", (2 * hopperItemsPerHour(c.env)) / dropsPerUse, "game-mechanic", `drops: ${dropsPerUse} per use leave through two hoppers of ${hopperItemsPerHour(c.env).toLocaleString("en-US")}/h`);
+    c.consumes(tool, 72_000 / cycle / toolUses, "game-mechanic", `one wears out per ${toolUses} uses`, { port: "mainhand" });
     c.viewpoint([0, 0, 0], "player");
     c.note("Stand here, look at the middle of P's front face and hold right-click. Do not sneak: a sneaking player does not use the main hand on the block.", [0, 0, 0]);
   },

@@ -108,7 +108,14 @@ export type RateDecl =
       readonly output: string;
       readonly outputPerInput: number;
       readonly maxPerHour: number;
+      /** Further outputs per input at other ports (4 seeds per carved pumpkin, split over two hoppers) */
+      readonly byproducts?: ReadonlyArray<{ readonly to: string; readonly item: string; readonly perInput: number }>;
     })
+  /**
+   * One reason why `from → to` (a passes or converts) cannot go faster, with its own rate: clicks, a busy time, the
+   * hoppers that take a byproduct away. The flow uses the lowest; the report lists all, the binding one first.
+   */
+  | (RateMeta & { readonly type: "limit"; readonly from: string; readonly to: string; readonly perHour: number; readonly reason: string })
   /**
    * A recipe with several ingredients, each arriving at its own port: crafts
    * per hour are set by the scarcest ingredient (inflow ÷ amount per craft),
@@ -882,12 +889,27 @@ export class ComponentBuilder {
   converts(
     from: string,
     to: string,
-    conversion: { readonly input: string; readonly output: string; readonly outputPerInput?: number; readonly maxPerHour: number },
+    conversion: {
+      readonly input: string;
+      readonly output: string;
+      readonly outputPerInput?: number;
+      readonly maxPerHour: number;
+      readonly byproducts?: ReadonlyArray<{ readonly to: string; readonly item: string; readonly perInput: number }>;
+    },
     basis: RateBasis,
     note?: string,
   ): void {
-    const { input, output, maxPerHour } = conversion;
-    this.#rates.push({ type: "converts", from, to, input, output, outputPerInput: conversion.outputPerInput ?? 1, maxPerHour, basis, ...(note ? { note } : {}) });
+    const { input, output, maxPerHour, byproducts } = conversion;
+    this.#rates.push({
+      type: "converts", from, to, input, output, outputPerInput: conversion.outputPerInput ?? 1, maxPerHour, basis,
+      ...(byproducts?.length ? { byproducts } : {}),
+      ...(note ? { note } : {}),
+    });
+  }
+
+  /** A reason why `from → to` cannot go faster (see RateDecl "limit"). */
+  limit(from: string, to: string, perHour: number, basis: RateBasis, reason: string): void {
+    this.#rates.push({ type: "limit", from, to, perHour, basis, reason });
   }
 
   /**
@@ -995,8 +1017,10 @@ export class ComponentBuilder {
     }
     for (const r of this.#rates) {
       const used =
-        r.type === "passes" || r.type === "converts"
+        r.type === "passes" || r.type === "limit"
           ? [r.from, r.to]
+          : r.type === "converts"
+          ? [r.from, r.to, ...(r.byproducts ?? []).map((b) => b.to)]
           : r.type === "crafts"
             ? [...r.inputs.map((i) => i.from), r.to]
             : r.type === "consumes"

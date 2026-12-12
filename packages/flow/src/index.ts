@@ -7,7 +7,7 @@
  * Does not cover: timing, redstone logic, random variation. The tests do.
  */
 
-import type { Diagnostic, RateBasis, ResolvedAssembly } from "@redstack/core";
+import type { Diagnostic, RateBasis, RateDecl, ResolvedAssembly } from "@redstack/core";
 
 export type ItemRates = Readonly<Record<string, number>>;
 
@@ -50,7 +50,16 @@ export interface FlowAnalysis {
   readonly externalItems: ReadonlySet<string>;
   /** Where the numbers come from – "estimate" means backed by neither game mechanics nor measurement */
   readonly bases: ReadonlySet<RateBasis>;
+  /** Every from → to with declared limits: all reasons, the lowest (binding) first */
+  readonly limits: readonly LimitReport[];
   readonly diagnostics: readonly Diagnostic[];
+}
+
+export interface LimitReport {
+  readonly instanceId: string;
+  readonly from: string;
+  readonly to: string;
+  readonly entries: ReadonlyArray<{ readonly perHour: number; readonly reason: string }>;
 }
 
 function addRates(a: Record<string, number>, b: ItemRates, k = 1): void {
@@ -86,6 +95,15 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
   }
 
   const rates = (id: string) => a.instances.get(id)?.template.rates ?? [];
+  /** The declared maximum of from → to, lowered by every limit on it; each limited pair is reported once */
+  const limits: LimitReport[] = [];
+  const effectiveMax = (id: string, from: string, to: string, declared: number, note: string | undefined): number => {
+    const own = rates(id).filter((x): x is Extract<RateDecl, { type: "limit" }> => x.type === "limit" && x.from === from && x.to === to);
+    if (own.length === 0) return declared;
+    const entries = [{ perHour: declared, reason: note ?? "declared maximum" }, ...own.map((l) => ({ perHour: l.perHour, reason: l.reason }))].sort((p, q) => p.perHour - q.perHour);
+    if (!limits.some((l) => l.instanceId === id && l.from === from && l.to === to)) limits.push({ instanceId: id, from, to, entries });
+    return entries[0]!.perHour;
+  };
 
   function outFlow(id: string, port: string): ItemRates {
     const k = portKey(id, port);
@@ -107,19 +125,29 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
         bases.add(r.basis);
         const inflow = inFlow(id, r.from);
         const t = total(inflow);
-        if (t > r.maxPerHour) {
-          bottlenecks.push({ instanceId: id, from: r.from, to: r.to, inflowPerHour: t, capacityPerHour: r.maxPerHour, utilization: t / r.maxPerHour });
+        const max = effectiveMax(id, r.from, r.to, r.maxPerHour, r.note);
+        if (t > max) {
+          bottlenecks.push({ instanceId: id, from: r.from, to: r.to, inflowPerHour: t, capacityPerHour: max, utilization: t / max });
         }
-        addRates(acc, inflow, t > r.maxPerHour ? r.maxPerHour / t : 1);
+        addRates(acc, inflow, t > max ? max / t : 1);
       }
       if (r.type === "converts" && r.to === port) {
         bases.add(r.basis);
         const t = inFlow(id, r.from)[r.input] ?? 0;
-        if (t > r.maxPerHour) {
-          bottlenecks.push({ instanceId: id, from: r.from, to: r.to, inflowPerHour: t, capacityPerHour: r.maxPerHour, utilization: t / r.maxPerHour });
+        const max = effectiveMax(id, r.from, r.to, r.maxPerHour, r.note);
+        if (t > max) {
+          bottlenecks.push({ instanceId: id, from: r.from, to: r.to, inflowPerHour: t, capacityPerHour: max, utilization: t / max });
         }
-        acc[r.output] = (acc[r.output] ?? 0) + Math.min(t, r.maxPerHour) * r.outputPerInput;
-        converted[r.input] = (converted[r.input] ?? 0) + Math.min(t, r.maxPerHour);
+        acc[r.output] = (acc[r.output] ?? 0) + Math.min(t, max) * r.outputPerInput;
+        converted[r.input] = (converted[r.input] ?? 0) + Math.min(t, max);
+      }
+      if (r.type === "converts" && r.to !== port) {
+        // Byproducts leave at other ports, at the same pace as the main output
+        for (const b of r.byproducts ?? []) {
+          if (b.to !== port) continue;
+          const t = inFlow(id, r.from)[r.input] ?? 0;
+          acc[b.item] = (acc[b.item] ?? 0) + Math.min(t, effectiveMax(id, r.from, r.to, r.maxPerHour, r.note)) * b.perInput;
+        }
       }
       if (r.type === "crafts" && r.to === port) {
         bases.add(r.basis);
@@ -247,7 +275,7 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
     });
   }
 
-  return { ports, bottlenecks, sinks, inputsPerHour: inputs, storedPerHour: stored, convertedPerHour: converted, externalItems: external, bases, diagnostics };
+  return { ports, bottlenecks, sinks, inputsPerHour: inputs, storedPerHour: stored, convertedPerHour: converted, externalItems: external, bases, limits, diagnostics };
 }
 
 /** Count bought feed only when a converter uses it. A supply chest states a capacity, not a purchase rate. */
@@ -273,6 +301,11 @@ export function formatFlowReport(f: FlowAnalysis): string {
   lines.push(f.bottlenecks.length ? "Bottlenecks:" : "Bottlenecks: none");
   for (const b of f.bottlenecks) {
     lines.push(`  ${b.instanceId} ${b.from}→${b.to}: ${fmt(b.inflowPerHour)}/h in, max ${fmt(b.capacityPerHour)}/h (${fmt(b.utilization * 100)}%)`);
+  }
+  if (f.limits.length) lines.push("Limits (the lowest binds):");
+  for (const l of f.limits) {
+    lines.push(`  ${l.instanceId} ${l.from}→${l.to}:`);
+    for (const [i, e] of l.entries.entries()) lines.push(`    ${i === 0 ? "binds" : "     "} ${fmt(e.perHour)}/h – ${e.reason}`);
   }
   lines.push("Storage:");
   for (const s of f.sinks) lines.push(`  ${s.instanceId}: ${fmt(s.inflowPerHour)}/h, full after ${fmt(s.hoursToFull)} h`);

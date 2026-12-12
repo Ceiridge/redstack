@@ -92,6 +92,27 @@ describe("flow model", () => {
     assert.equal(requiredInputs(flow)["minecraft:shears"], 19);
   });
 
+  it("lets the lowest limit bind, reports every reason, and sends byproducts at the same pace", () => {
+    const Machine = component({ name: "Machine" }, (c) => {
+      c.input("in", c.block(B.hopper().outputTo("down")).at([0, 0, 0]), { item: "minecraft:pumpkin" });
+      c.output("out", [0, -2, 0], { item: "minecraft:carved_pumpkin" });
+      c.output("side", [2, -2, 0], { item: "minecraft:pumpkin_seeds" });
+      c.converts("in", "out", { input: "minecraft:pumpkin", output: "minecraft:carved_pumpkin", maxPerHour: 6_000, byproducts: [{ to: "side", item: "minecraft:pumpkin_seeds", perInput: 4 }] }, "game-mechanic", "cycle");
+      c.limit("in", "out", 4_500, "game-mechanic", "seed hoppers");
+      c.limit("in", "out", 9_000, "game-mechanic", "clicks");
+    });
+    const a = assembly("t", (f) => {
+      const m = f.add(Machine).at([0, 0, 0]);
+      f.add(ItemSrc, { item: "minecraft:pumpkin", rate: 8_000 }).attach("out", m.port("in"));
+      f.add(Store).attach("in", m.port("out"));
+      f.add(Store).attach("in", m.port("side"));
+    }).resolve();
+    const flow = analyzeFlow(a);
+    assert.equal(flow.storedPerHour["minecraft:carved_pumpkin"], 4_500);
+    assert.equal(flow.storedPerHour["minecraft:pumpkin_seeds"], 18_000);
+    assert.deepEqual(flow.limits[0]!.entries.map((e) => e.reason), ["seed hoppers", "cycle", "clicks"]);
+  });
+
   it("finds the bottleneck and fill time", () => {
     const f = analyzeFlow(assembly("t", (a) => void a.add(Src({ rate: 200 })).to(Pipe({ max: 50 })).to(Store)).resolve());
     assert.equal(f.bottlenecks.length, 1);
