@@ -80,22 +80,33 @@ export const FlatStream = component(
  * e.g. down a dry shaft into a lane's inlet pocket.
  *
  * `hole`: the roof over the second run cell stays open (`drop`): items a player drops in there ride the run to the exit.
+ *
+ * `entrySide: "front"`: the entry is on the +x side, under the top run (a stream that arrives along the run's axis,
+ * from the side the items leave at the top). `cage: false` (gate exit): the cell under the gate gets no walls, for a
+ * caller whose own blocks surround it (a lane's inlet pocket right under the gate). `into` (hopper exit): where the
+ * top hopper puts the items, `down` (a container under it) or `north`/`south` (a container beside it, e.g. a chest set
+ * into a floor that a player opens from above).
  */
 export const BubbleLift = component(
   {
     name: "BubbleLift",
     description: "Bubble column item elevator with a side exit over a hopper. Input: in (bottom, from -z). Output: out (container under the hopper).",
     status: "draft",
-    params: { height: 24, item: "minecraft:shulker_box", exit: "hopper" as "hopper" | "gate", entry: "open" as "open" | "joint", hole: false },
+    params: { height: 24, item: "minecraft:shulker_box", exit: "hopper" as "hopper" | "gate", entry: "open" as "open" | "joint", hole: false, entrySide: "back" as "back" | "front", cage: true, into: "down" as "down" | "north" | "south" },
   },
-  (c, { height, item, exit, entry, hole }) => {
+  (c, { height, item, exit, entry, hole, entrySide, cage, into }) => {
     if (!Number.isSafeInteger(height) || height < 3) throw new Error("BubbleLift: use a height of at least 3.");
     const glass = () => c.materialBlock(M.window);
+    // The entry cell beside the bottom water cell, and the two walls beside the entry cell
+    const front = entrySide === "front";
+    const inCell: [number, number, number] = front ? [1, 1, 0] : [0, 1, -1];
+    const inFloor: [number, number, number] = [inCell[0], 0, inCell[2]];
+    const inSides: ReadonlyArray<[number, number, number]> = front ? [[1, 1, 1], [1, 1, -1]] : [[1, 1, -1], [-1, 1, -1]];
     c.block(B.of("soul_sand")).at([0, 0, 0]);
     for (let y = 1; y <= height; y++) {
       c.block(B.water()).at([0, y, 0]);
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        if (y === 1 && dz === -1) continue;
+        if (y === 1 && dx === inCell[0] && dz === inCell[2]) continue;
         if (y === height && dx === 1) continue;
         c.block(glass()).at([dx, y, dz]);
       }
@@ -116,30 +127,34 @@ export const BubbleLift = component(
     if (exit === "gate") {
       // The flowing top cells carry the items through the open gate; they fall into the cell below it
       c.block(B.of("oak_fence_gate", { facing: "east", open: true, in_wall: false, powered: false })).at([run, height, 0]);
-      c.block(glass()).at([2, height - 1, 0]);
-      c.keepClear([run, height - 1, 0]);
-      for (const p of [[run + 1, height - 1, 0], [run, height - 1, 1], [run, height - 1, -1]] as const) c.block(glass()).at(p);
-    } else c.block(B.hopper().outputTo("down")).at([2, height - 1, 0]);
+      if (cage) {
+        c.block(glass()).at([2, height - 1, 0]);
+        c.keepClear([run, height - 1, 0]);
+        for (const p of [[run + 1, height - 1, 0], [run, height - 1, 1], [run, height - 1, -1]] as const) c.block(glass()).at(p);
+      }
+    } else c.block(B.hopper().outputTo(into)).at([2, height - 1, 0]);
     // The entry cell: floor and side walls, or the stream's water (and the items) would fall past the column.
     // Open, the column's water flows out into it and pushes the items back: 6,600 charcoal stayed in front of
     // the column on Fabric and on Horizon (lift-to-lane). `entry: "joint"` makes it a dry joint instead, a sign
     // (it holds the water back, items pass it) over packed ice that the items slide across into the column.
     if (entry === "joint") {
-      c.block(B.of(c.material(M.streamSign), { facing: "east" })).at([0, 1, -1]);
-      c.block(B.of("packed_ice")).at([0, 0, -1]);
+      // A wall sign hangs on the glass beside the entry cell
+      c.block(B.of(c.material(M.streamSign), { facing: front ? "south" : "east" })).at(inCell);
+      c.block(B.of("packed_ice")).at(inFloor);
     } else {
-      c.keepClear([0, 1, -1]);
-      c.block(glass()).at([0, 0, -1]);
+      c.keepClear(inCell);
+      c.block(glass()).at(inFloor);
     }
-    for (const p of [[1, 1, -1], [-1, 1, -1]] as const) c.block(glass()).at(p);
-    c.input("in", [0, 1, -1], { item, description: "Loose items carried into the bottom cell from -z." });
+    for (const p of inSides) c.block(glass()).at(p);
+    c.input("in", inCell, { item, description: `Loose items carried into the bottom cell from ${front ? "+x" : "-z"}.` });
     if (hole) c.input("drop", [2, height + 1, 0], { item, optional: true, description: "Loose items dropped through the hole in the roof into the run." });
     if (exit === "gate") {
       c.output("out", [3, height - 1, 0], { item, description: "Loose items falling below the top gate." });
       c.passes("in", "out", 72_000, "estimate", "Stacks of items ride the column; no hopper limits the exit.");
       if (hole) c.passes("drop", "out", 72_000, "estimate", "Dropped items ride the run to the gate.");
     } else {
-      c.output("out", [2, height - 2, 0], { item, description: "The hopper at the top puts the items into a container here." });
+      const target: [number, number, number] = into === "down" ? [2, height - 2, 0] : [2, height - 1, into === "north" ? -1 : 1];
+      c.output("out", target, { item, description: "The hopper at the top puts the items into a container here." });
       c.passes("in", "out", 9_000, "game-mechanic", "The top hopper takes 2.5 items/s.");
       if (hole) c.passes("drop", "out", 9_000, "game-mechanic", "The top hopper takes 2.5 items/s.");
     }
