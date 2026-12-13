@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
+import { Schematic } from "nucleation";
 import { B, CLASS_TAGS, M, STONE_LIKE, WINDOW_LIKE, WOOD_LIKE, assembly, billOfMaterials, component, formatBlock, runChecks } from "@redstack/core";
 import {
   blockEntityFields,
@@ -9,6 +10,7 @@ import {
   nucleationReader,
   nucleationWriter,
   readHopperMinecarts,
+  readItemFrames,
   registry,
   schematicComponent,
   toNucleationSchematic,
@@ -196,5 +198,45 @@ describe("block classes against the registry", () => {
 
   it("the registry serves the curated classes as redstack tags", () => {
     for (const [tag, ids] of Object.entries(CLASS_TAGS)) assert.deepEqual(registry.withTag(`#${tag}`), ids);
+  });
+});
+
+/** A chest labelled with pumpkins and a reference dropper labelled with what it holds */
+const Labelled = component({ name: "Labelled" }, (c) => {
+  const chest = c.block(B.chest().with({ facing: "south" })).at([0, 0, 0]);
+  c.label(chest, "minecraft:pumpkin");
+  const dropper = c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing(["minecraft:cobblestone", 5])).at([3, 0, 0]);
+  c.label(dropper);
+});
+
+describe("item frames", () => {
+  for (const rotation of [0, 1, 2, 3]) {
+    it(`survive write and read, with their items (rotation ${rotation}, data version 4790)`, () => {
+      const r = assembly("frames", (f) => void f.add(Labelled).at([-7, 2, 5]).rotated(rotation)).resolve();
+      assert.equal(r.frames?.length, 2);
+      const { bytes, losses } = nucleationWriter.write(r, { format: "litematic", targetDataVersion: 4790 });
+      assert.deepEqual(losses, []);
+      const got = readItemFrames(bytes, "litematic").map((f) => `${f.at.join(",")} ${f.facing} ${f.item}`).sort();
+      assert.deepEqual(got, r.frames!.map((f) => `${f.at.join(",")} ${f.facing} ${f.item}`).sort());
+      assert.ok(got.some((g) => g.endsWith("minecraft:cobblestone")), "the dropper's frame shows what it holds");
+      // The blocks are unchanged
+      assert.equal(nucleationReader.read(bytes, "litematic").length, r.blocks.size);
+    });
+  }
+
+  it("writes the entity as Litematica stores it: block_pos relative to the region, Facing as a byte", () => {
+    const r = assembly("frames", (f) => void f.add(Labelled).at([-7, 2, 5])).resolve();
+    const { bytes } = nucleationWriter.write(r, { format: "litematic", targetDataVersion: 4790 });
+    // The region starts at the lowest block or frame cell
+    const lo = [0, 1, 2].map((k) => Math.min(...[...r.blocks.values()].map((b) => b.pos[k]!), ...r.frames!.map((f) => f.at[k]!)));
+    const s = Schematic.fromLitematic(Array.from(bytes));
+    try {
+      const stored = (JSON.parse(s.getEntitiesSnbtJson()) as string[]).map((e) => /block_pos:\[I;(-?\d+),(-?\d+),(-?\d+)\]/.exec(e)!.slice(1).map(Number).join(","));
+      const expected = r.frames!.map((f) => f.at.map((v, k) => v - lo[k]!).join(","));
+      assert.deepEqual(stored.sort(), expected.sort());
+      assert.ok((JSON.parse(s.getEntitiesSnbtJson()) as string[]).every((e) => /Facing:[2-5]B/.test(e) && /Fixed:0B/.test(e)));
+    } finally {
+      s.clearContents();
+    }
   });
 });

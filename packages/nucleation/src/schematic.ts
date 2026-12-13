@@ -5,6 +5,8 @@ import {
   type ComponentType,
   type ExportOptions,
   type ExportResult,
+  type HorizontalDir,
+  type ItemFrame,
   type ItemSlot,
   type Placed,
   type ResolvedAssembly,
@@ -15,6 +17,7 @@ import {
   component,
   formatBlock,
   blockEntitySnbt,
+  framePosition,
 } from "@redstack/core";
 import { Schematic } from "nucleation";
 
@@ -41,7 +44,51 @@ export function toNucleationSchematic(assembly: ResolvedAssembly, meta: { author
     const nbt = blockEntitySnbt(b.block);
     s.setBlockFromString(b.pos[0], b.pos[1], b.pos[2], formatBlock(b.block) + nbt);
   }
+  const frames = assembly.frames ?? [];
+  if (frames.length) {
+    // Litematica keeps an entity's position relative to the region's corner, and a hanging entity's `block_pos` too
+    // (LitematicaSchematic#takeEntitiesFromWorld). Nucleation moves `Pos` into the region but writes `block_pos` as
+    // given; its region starts at the lowest block or entity cell.
+    const lo = [Infinity, Infinity, Infinity];
+    for (const p of [...[...assembly.blocks.values()].map((b) => b.pos), ...frames.map((f) => f.at)]) for (let k = 0; k < 3; k++) lo[k] = Math.min(lo[k]!, p[k]!);
+    for (const f of frames) s.addEntityFromSnbt(itemFrameSnbt(f, [f.at[0] - lo[0]!, f.at[1] - lo[1]!, f.at[2] - lo[2]!]));
+  }
   return s;
+}
+
+/** `Direction#get3DDataValue`, the `Facing` byte of an item frame */
+const FACING_BYTE: Readonly<Record<HorizontalDir, number>> = { north: 2, south: 3, west: 4, east: 5 };
+const BYTE_FACING = new Map(Object.entries(FACING_BYTE).map(([d, b]) => [b, d as HorizontalDir]));
+
+/**
+ * An item frame as entity SNBT, as `ItemFrame#addAdditionalSaveData` writes it in 26.1.2 (data version 4790) and
+ * 26.3: `Facing` (byte), `Item` ({id, count}), `ItemRotation`, `ItemDropChance`, `Fixed`, `Invisible`, and
+ * `block_pos` (`BlockAttachedEntity`), here relative to the region (`blockPos`). `Pos` is absolute; Nucleation makes
+ * it relative. Not fixed: a player hangs a normal frame by hand, and the test server should see the same.
+ */
+export function itemFrameSnbt(f: ItemFrame, blockPos: Vec3): string {
+  const pos = framePosition(f);
+  return `{id:"minecraft:item_frame",Pos:[${pos.map((v) => `${v}d`).join(",")}],Facing:${FACING_BYTE[f.facing]}b,block_pos:[I;${blockPos.join(",")}],Item:{id:"${f.item}",count:1},ItemRotation:0b,ItemDropChance:1.0f,Fixed:0b,Invisible:0b}`;
+}
+
+/** The item frames of a schematic: the cell each hangs in, where it faces and its item (other entities are left out). */
+export function readItemFrames(bytes: Uint8Array, format: SchematicFormat): Array<{ at: Vec3; facing: HorizontalDir; item: string }> {
+  const schematic = parse(bytes, format);
+  try {
+    const out: Array<{ at: Vec3; facing: HorizontalDir; item: string }> = [];
+    for (const snbt of JSON.parse(schematic.getEntitiesSnbtJson()) as string[]) {
+      const fields = snbtFields(snbt);
+      if (fields.get("id")?.replace(/["']/g, "") !== "minecraft:item_frame") continue;
+      const pos = splitTopLevel(fields.get("Pos")!.slice(1, -1)).map((v) => Number.parseFloat(v));
+      const facing = BYTE_FACING.get(Number.parseInt(fields.get("Facing") ?? "", 10));
+      const item = snbtFields(fields.get("Item") ?? "{}").get("id")?.replace(/["']/g, "");
+      if (!facing || !item || pos.length !== 3) throw new Error(`Item frame without facing, item or position: ${snbt}`);
+      out.push({ at: pos.map(Math.floor) as unknown as Vec3, facing, item });
+    }
+    return out;
+  } finally {
+    schematic.clearContents();
+  }
 }
 
 export const nucleationWriter: SchematicWriter = {
