@@ -621,6 +621,11 @@ export interface RouteOptions {
   readonly id?: string;
   /** Hopper search margin (default 4). Water routes try the two shortest horizontal axis orders. */
   readonly margin?: number;
+  /**
+   * Cells of hoppers that may sit under a route hopper: catchers (`StrayCatcher`) that pull only a stray item out of
+   * the route. Any other foreign hopper there would drain the route, so the router avoids it.
+   */
+  readonly drains?: readonly Vec3[];
 }
 
 interface RouteRequest {
@@ -1375,7 +1380,7 @@ export class ComponentBuilder {
       } else {
         // Several target cells (e.g. a hopper line): try each, keep the shortest
         for (const t of targets) {
-          const r = req.kind === "route" ? routeHoppers(world, starts[0]!, t, feeds) : hopperTree(world, starts as Vec3[], t, feeds);
+          const r = req.kind === "route" ? routeHoppers(world, starts[0]!, t, feeds, req.opts.drains) : hopperTree(world, starts as Vec3[], t, feeds);
           if (r.ok && (!best?.ok || r.hoppers.length < best.hoppers.length)) best = r;
           else if (!best) best = r;
         }
