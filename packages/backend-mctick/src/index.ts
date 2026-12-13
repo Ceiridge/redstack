@@ -169,6 +169,7 @@ export class McTickBackend implements TestBackend, SignalTracer {
     const out: string[] = [];
     if (s.actions.some((x) => x.type === "hopper-minecart")) out.push("hopper minecarts are not supported");
     if (s.measure.player) out.push("mc-tick has no players: items picked up by the AFK player cannot be counted");
+    if (s.measure.groups && Object.keys(s.measure.groups).length) out.push("per-group counts (measure.groups) are not supported");
     if (s.actions.some((x) => x.type === "hold-use")) out.push("mc-tick has no players: nobody can hold right-click");
     if (s.actions.some((x) => x.type === "set")) out.push('"set" actions are not supported yet');
     // Drops spawn stack entities at a cell's centre (native `drop`); feeds (drops on a timer) are not supported yet
@@ -293,7 +294,7 @@ export class McTickBackend implements TestBackend, SignalTracer {
           type: "ground-items",
           at: at[0]!,
           message: `${total} item(s) in ${out.groundItems.length} stack(s) on the ground at ${at.slice(0, 10).map((p) => `(${p.join(",")})`).join(" ")}.`,
-          data: { items: total, stacks: out.groundItems.length, positions: at.slice(0, 10) },
+          data: { items: total, stacks: out.groundItems.length, positions: at.slice(0, 64) },
         });
       }
       const ticks = out.samples[out.samples.length - 1]?.tick ?? 0;

@@ -510,8 +510,14 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     const collect = (s.measure.collect ?? []).map(w);
     const collected: Record<string, number> = {};
     const samples: Sample[] = [];
+    const groups = Object.entries(s.measure.groups ?? {}).map(([name, cells]) => [name, cells.map(w)] as const);
     const measure = async (tick: number) => {
       const stored = await this.#countStored(server, sinks, items);
+      // Each group on its own, as item@group
+      for (const [name, cells] of groups) {
+        const got = await this.#countStored(server, cells, items);
+        for (const item of items) stored[`${item}@${name}`] = got[item] ?? 0;
+      }
       if (collect.length) {
         // The game stands still between commands: count, then empty, as an operator taking the output away
         const got = await this.#countStored(server, collect, items);
@@ -585,7 +591,8 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     if (ground.length > 0) {
       const items = ground.reduce((x, y) => x + y, 0);
       // Positions in assembly coordinates, so the viewer and an AI can point at the leak
-      const raw = await server.command(`execute as @e[type=item,${area},limit=10] run data get entity @s Pos`);
+      // Every stack's cell (up to 64), so an expectation can allow some cells (a spare tool on its plate)
+      const raw = await server.command(`execute as @e[type=item,${area},limit=64] run data get entity @s Pos`);
       const at = [...raw.matchAll(/\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]/g)].map(
         (m) => [Math.floor(Number(m[1])) - this.#opts.origin[0], Math.floor(Number(m[2])) - this.#opts.origin[1], Math.floor(Number(m[3])) - this.#opts.origin[2]] as const,
       );
@@ -593,7 +600,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
         tick,
         type: "ground-items",
         ...(at[0] ? { at: at[0] } : {}),
-        message: `${items} item(s) in ${ground.length} stack(s) on the ground${at.length ? ` at ${at.map((p) => `(${p.join(",")})`).join(" ")}` : ""}.`,
+        message: `${items} item(s) in ${ground.length} stack(s) on the ground${at.length ? ` at ${at.slice(0, 10).map((p) => `(${p.join(",")})`).join(" ")}` : ""}.`,
         data: { items, stacks: ground.length, positions: at },
       });
     }
@@ -672,13 +679,19 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
   async #holdUse(server: Server, act: Extract<Action, { type: "hold-use" }>, afk: Vec3): Promise<void> {
     const bot = this.#opts.botName;
     const [tx, ty, tz] = this.#opts.origin.map((o, i) => o + act.lookAt[i]!) as [number, number, number];
-    await server.ok(`tp ${bot} ${afk[0] + 0.5} ${afk[1]} ${afk[2] + 0.5}`, /Teleported/);
+    const stand = act.standAt ? this.#opts.origin.map((o, i) => o + act.standAt![i]!) : [afk[0] + 0.5, afk[1], afk[2] + 0.5];
+    await server.ok(`tp ${bot} ${stand.join(" ")}`, /Teleported/);
     // Survival: items and tool durability are used up as for a real player
     await server.command(`gamemode survival ${bot}`);
     const fill = act.fill ?? "minecraft:cobblestone";
     await server.command(`item replace entity ${bot} hotbar.0 with ${act.mainHand}`);
     for (let i = 1; i < 9; i++) await server.command(`item replace entity ${bot} hotbar.${i} with ${fill} 64`);
     for (let i = 0; i < 27; i++) await server.command(`item replace entity ${bot} inventory.${i} with ${fill} 64`);
+    // The partial stacks take the last inventory slots
+    for (const [i, p] of (act.partial ?? []).entries()) {
+      if (i >= 27) throw new Error("hold-use: at most 27 partial stacks.");
+      await server.ok(`item replace entity ${bot} inventory.${26 - i} with ${p.item} ${p.count}`, /Replaced/);
+    }
     await server.command(act.offHand ? `item replace entity ${bot} weapon.offhand with ${act.offHand.item} ${act.offHand.count}` : `item replace entity ${bot} weapon.offhand with minecraft:air`);
     await server.command(`player ${bot} hotbar 1`);
     await server.command(`player ${bot} look at ${tx} ${ty} ${tz}`);

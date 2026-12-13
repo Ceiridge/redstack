@@ -89,6 +89,17 @@ describe("expectations", () => {
     assert.ok(!evaluateExpectations(delivery, [shipment(3456), shipment(3455)])[0]!.passed);
   });
 
+  it("allows items on the ground only in the cells it names", () => {
+    const ground = { ...s, expectations: [{ type: "no-ground-items" as const, except: [[0, 1, 1] as const] }] };
+    const lying = (positions: Array<readonly [number, number, number]>, stacks = positions.length) =>
+      ({ ...run({}), events: [{ tick: 1, type: "ground-items" as const, at: positions[0] ?? [0, 0, 0], message: "", data: { items: stacks, stacks, positions } }] });
+    assert.ok(evaluateExpectations(ground, [lying([[0, 1, 1]])])[0]!.passed);
+    assert.ok(!evaluateExpectations(ground, [lying([[0, 1, 1], [2, 0, 0]])])[0]!.passed);
+    // A stack whose cell the backend did not list is never taken as allowed
+    assert.ok(!evaluateExpectations(ground, [lying([[0, 1, 1]], 2)])[0]!.passed);
+    assert.ok(!evaluateExpectations({ ...s, expectations: [{ type: "no-ground-items" }] }, [lying([[0, 1, 1]])])[0]!.passed);
+  });
+
   it("defaults to placement with updates and storage-port measurement", () => {
     assert.equal(s.placement, "with-updates");
     assert.deepEqual(s.measure, {});
