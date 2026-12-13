@@ -151,6 +151,7 @@ Work, in this order:
 - [x] **Survey first** (AGENTS.md §3 step 0), first brief: [designs/sugar-cane.md](designs/sugar-cane.md). For every farm, a design brief in `docs/designs/<farm>.md`. It lists
   the known designs per axis (harvest, collection, trigger, layout pattern) with their best known numbers, sources
   and the best design to beat.
+- [ ] Raid farm: brief [designs/raid-farm.md](designs/raid-farm.md), candidates in `examples/src/raid-farm.ts`, Fabric runs in [experiments/raid-farm.md](experiments/raid-farm.md) (spawn strip over the bed, 105-block drop, bulb-divided omen clock 4,352 ticks, drop sorter v6; model 16.5 raids/h, 132 totems/h, 774 blocks). On Fabric: every raider spawns on the strip and dies, 8 waves per raid, held right-click drinks, sorter benches exact (also with the totem path blocked), 47 of 48 totems at Bad Omen II. Open: at Raid Omen III–V about 30 % of the totems land outside the kill floor (cause not found; arrows ruled out); S5 (6 h) not run; the fed sorter bench to rerun with sorter v6.
 - [x] **`redstack compare <a.js> <b.js#export> …`** (profit, build cost, payback, blocks, hand steps, box, Pareto front; still open: value per chunk of simulation area, entities): candidates side by side, computed statically in seconds. Columns:
   output value per hour (game mechanic × measured efficiency), build cost from the market sheet, cost per
   production unit, payback time, blocks to place (build effort), footprint and volume, value per hour per chunk
