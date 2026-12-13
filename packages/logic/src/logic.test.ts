@@ -7,7 +7,8 @@ import { And, Latch, Not, Or, Xor } from "./cells.js";
 import { and, circuit, decoder, fullAdder, halfAdder, nor, not, or, placeCells, rom, xor } from "./netlist.js";
 import { REGISTER_DELAYS, lineRepeaters, register } from "./register.js";
 import { A2B_DELAYS, barrelFill, barrelRom, romCore, romKilled, romLineValues } from "./rom.js";
-import { testbench } from "./testbench.js";
+import type { SignalSample, SignalTraceRequest, SignalTracer } from "@redstack/testing";
+import { runTestbench, testbench } from "./testbench.js";
 
 describe("netlists", () => {
   it("record one gate per call, nets wired into a port are ORed", () => {
@@ -278,5 +279,27 @@ describe("barrel ROM", () => {
     // b0 is last: three stages of at most A2B_DELAYS.passMax after the word chain
     assert.equal(settle["b0"]! - settle["b3"]!, 3 * A2B_DELAYS.passMax + 2 - A2B_DELAYS.toBit);
     assert.equal(settle["b0"], 114);
+  });
+});
+
+describe("testbench", () => {
+  it("the reference gets the inputs of every step before, oldest first", async () => {
+    const seen: string[] = [];
+    // A tracer that reports every probe off: only the reference's arguments matter here
+    const tracer: SignalTracer = {
+      id: "fake",
+      traceSignals: async (reqs: readonly SignalTraceRequest[]) => reqs.map((r) => r.ticks.map((tick): SignalSample => ({ tick, powered: r.probes.map(() => false) }))),
+    };
+    const tb = testbench("history", Not, {
+      inputs: ["in"],
+      outputs: ["out"],
+      reference: (x, _prev, history) => {
+        seen.push(`${history.map((h) => Number(h["in"])).join("")}>${Number(x["in"])}`);
+        return { out: false };
+      },
+    });
+    await runTestbench(tb, tracer, { sequence: [1, 0, 1] });
+    // Case 3 (step 1, 0, then 1) replays the history: the start, then the steps before with their own histories
+    assert.ok(seen.includes(">0") && seen.includes(">1") && seen.includes("1>0") && seen.includes("10>1"), seen.join(" "));
   });
 });

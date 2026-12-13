@@ -9,6 +9,7 @@ import { bufferRow, compactAdder } from "./compact.js";
 import { And, Dff, Fanout, Latch, Not, Or, Xor } from "./cells.js";
 import { circuit, decoder, fullAdder, halfAdder, rom } from "./netlist.js";
 import { register } from "./register.js";
+import { registerFile, registerFileModel } from "./regfile.js";
 import { barrelRom } from "./rom.js";
 import { type Bits, type RunOptions, type Testbench, pseudoRandom, testbench } from "./testbench.js";
 
@@ -102,6 +103,66 @@ export function registerBench(n: number): Testbench {
     inputs,
     outputs,
     reference: (x, prev) => Object.fromEntries(outputs.map((q, i) => [q, x["we"] ? !!x[`d${i}`] : !!prev[q]])),
+  });
+}
+
+/** Input names of a k × n register file, bit 0 of the vectors first: d0…, wa0…, we, ra0… */
+export function registerFileInputs(k: number, n: number): string[] {
+  const bits = Math.log2(k);
+  return [...Array.from({ length: n }, (_, i) => `d${i}`), ...Array.from({ length: bits }, (_, j) => `wa${j}`), "we", ...Array.from({ length: bits }, (_, j) => `ra${j}`)];
+}
+
+/**
+ * Input vectors that drive a k × n register file through writes and reads: every register written with its own word
+ * (all ones, alternating bits, their complement, zero, pseudo-random), every register read back; d and wa changed with
+ * we off (nothing is written); one register rewritten and the others read unchanged; a register read while it is
+ * written (q follows d, every d bit toggled alone). d and wa change only while we is off, never in the step in which we rises or falls.
+ */
+export function registerFileSequence(k: number, n: number): number[] {
+  const bits = Math.log2(k);
+  const ones = (1 << n) - 1;
+  const alt = Array.from({ length: n }, (_, i) => (i % 2) << i).reduce((x, y) => x | y, 0);
+  const pool = [ones, alt, ones & ~alt, 0, ...pseudoRandom(n, k)];
+  const v = (d: number, wa: number, we: boolean, ra: number) => d | (wa << n) | ((we ? 1 : 0) << (n + bits)) | (ra << (n + bits + 1));
+  const out: number[] = [];
+  let ra = 0;
+  const write = (r: number, d: number) => out.push(v(d, r, false, ra), v(d, r, true, ra), v(d, r, false, ra));
+  // Write every register (read register 0 meanwhile: q changes only when register 0 is written)
+  for (let r = 0; r < k; r++) write(r, pool[r % pool.length]!);
+  // Read every register; d and wa change with we off: nothing is written
+  for (let r = 0; r < k; r++) {
+    ra = r;
+    out.push(v(pool[(r + 4) % pool.length]!, (r + 1) % k, false, ra));
+  }
+  // Rewrite register 1 (with zero, then all ones), read every register after each
+  for (const d of [0, ones]) {
+    write(1, d);
+    for (let r = 0; r < k; r++) {
+      ra = r;
+      out.push(v(d, 1, false, ra));
+    }
+  }
+  // Read the register being written: q follows d while we is on
+  ra = k - 1;
+  out.push(v(alt, k - 1, false, ra), v(alt, k - 1, true, ra));
+  let d = alt;
+  for (let i = 0; i < n; i++) out.push(v((d ^= 1 << i), k - 1, true, ra));
+  out.push(v(d, k - 1, false, ra));
+  // Address change with we off, then read back the last register
+  out.push(v(0, 0, false, ra), v(ones, 0, false, ra));
+  return out;
+}
+
+/** A k × n register file's bench: q equals the word of register ra in `registerFileModel` */
+export function registerFileBench(k: number, n: number): Testbench {
+  const outputs = Array.from({ length: n }, (_, i) => `q${i}`);
+  return testbench(`register-file-${k}x${n}`, registerFile(k, n), {
+    inputs: registerFileInputs(k, n),
+    outputs,
+    reference: (x, _prev, history) => {
+      const { q } = registerFileModel(k, n, [...history, x]);
+      return Object.fromEntries(outputs.map((o, i) => [o, ((q >> i) & 1) === 1]));
+    },
   });
 }
 
@@ -252,5 +313,32 @@ export const BENCHES: Readonly<Record<string, BenchSpec>> = {
   "register-4": { make: () => registerBench(4), run: { sequence: registerSequence(4) } },
   // Long enough for a repeater in each hold line
   "register-8": { make: () => registerBench(8), run: { sequence: registerSequence(8) } },
+  "register-file-2x4": { make: () => registerFileBench(2, 4), run: { sequence: registerFileSequence(2, 4) } },
+  "register-file-4x4": { make: () => registerFileBench(4, 4), run: { sequence: registerFileSequence(4, 4) } },
+  // The register file's read bus drives the compact adder's a bus with one connect (b = 0, cin = 0): s shows q
+  "register-file-adder": {
+    make: () => {
+      const k = 2;
+      const n = 4;
+      const design = component({ name: "RegisterFileAdder", description: "register file on the adder's a bus", status: "draft" }, (c) => {
+        const file = c.add(registerFile(k, n), undefined, "file").at([0, 0, 0]);
+        const q0 = file.template.portView.get("q")!.cells[0]!;
+        const adder = c.add(compactAdder(n), undefined, "adder").at([q0[0], q0[1], q0[2] - 1]);
+        c.connect(file.port("q"), adder.port("a"));
+        for (const p of registerFileInputs(k, n)) c.expose(p, file.port(p));
+        for (let i = 0; i < n; i++) c.expose(`s${i}`, adder.port(`s${i}`));
+      });
+      const outputs = Array.from({ length: n }, (_, i) => `s${i}`);
+      return testbench("register-file-adder", design, {
+        inputs: registerFileInputs(k, n),
+        outputs,
+        reference: (x, _prev, history) => {
+          const { q } = registerFileModel(k, n, [...history, x]);
+          return Object.fromEntries(outputs.map((o, i) => [o, ((q >> i) & 1) === 1]));
+        },
+      });
+    },
+    run: { sequence: registerFileSequence(2, 4) },
+  },
   "compact-adder-8": { make: () => adderBench(8, "compact"), run: { transitions: "toggles", vectors: adderVectors(8, 200), extra: carryChains(8) } },
 };

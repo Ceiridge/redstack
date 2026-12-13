@@ -119,6 +119,29 @@ Each bit stores in a repeater R that a second repeater L locks from the side (th
 
 [`examples/src/four-bit-register.ts`](../examples/src/four-bit-register.ts) is the template: the register, levers and trapdoors, the reference and the bench.
 
+## Register file
+
+`registerFile(k, n)` ([`regfile.ts`](../packages/logic/src/regfile.ts)) is k registers of n bits (k = 2, 4 or 8) with one write port and one read port. Ports: the buses `d` (write data) and `q` (read data) with their bits `d0`…, `q0`…, the write enable `we`, the write address `wa0`… and the read address `ra0`… (bit 0 first). While `we` is on, register `wa` follows d. q shows register `ra`; while that register is written, q shows the new word. The buses are on the 2-block pitch (bit i at z = 2i), so one `connect` joins q to the compact adder's a bus (bench `register-file-adder`).
+
+| | 2 × 4 | 4 × 4 | 8 × 4 | 4 × 8 |
+|---|---|---|---|---|
+| Box, blocks | 18 × 19 × 18, 565 | 29 × 35 × 18, 1,412 | 41 × 67 × 18, 3,354 | 29 × 35 × 26, 2,324 |
+| d → q (the top register, read while written) | 24 | 40 | 72 | 40 |
+| we → q | 34 / 36 | 50 / 52 | 82 / 84 | 50–54 |
+| ra → q | 18–24 | 34–40 | 66–72 | 34–42 |
+| Settles after (analysis) | 44 | 70 | 112 | 72 |
+
+All delays in game ticks, declared from the game tables and measured equal on mc-tick (Fabric not yet). How it works:
+
+- **Registers.** One `register(n)` per word, stacked 8 rows apart: register r stands at (1, 8r, 0). Each register's hold lines lie 8 rows tall, so the stack has no gaps.
+- **Write data.** Per bit a torch tower at x = -1 in the bit's plane. Its blocks alternate between d and NOT d every 2 rows, so every 4 rows (and every register row) a block carries d. A repeater copies it into the register's d block. The bus port `d` is the bottom block of each tower. d reaches register r after 2 + 8r game ticks.
+- **Read.** Per register and bit, the register's q powers a block; a torch on it gives NOT q into a dust that powers a block X. X is also the support under a dust line along z that carries kill_r = NOT (ra = r) through every plane of register r. A torch on X gives NOT (NOT q OR kill_r) = q AND selected. Per bit, a torch tower at x = 15 ORs the registers: each AND torch feeds a d-polarity block of it. A repeater gives q at the top, east. An 8-bit kill line gets a repeater in an odd plane (`killLineRepeaters`).
+- **Address decoders** (`registerFileWriteDecoder`, `registerFileReadDecoder`), north of the registers. Each address bit climbs two torch towers: one carries a_j, the other (fed through a wall torch and a dust from the first one's bottom block) NOT a_j, on the rows where the registers need them. Per register, an OR chain of blocks and repeaters taps the literals that do not match it, like the barrel ROM's decoder. The read chain ends in the block that starts kill_r. The write chain also taps a tower of NOT we; a torch on its end is we_r = NOR(NOT we, mismatches), and a dust carries it into register r's we block. The dust powers the we block only weakly: a strongly powered we block would power the hold line of the register below it.
+
+**Hold rule.** Set d and wa while we is off. Do not change them in the step in which we rises or falls, and do not change wa while we is on. After we falls, keep d unchanged for the we → register path plus the register's 8 game ticks (the timing analysis of we → q includes the path). The bench `registerFileSequence(k, n)` obeys the rule; its unit test checks it.
+
+The bench checks q against `registerFileModel`, which replays every write so far: the reference gets the inputs of all earlier steps (`history`). [`examples/src/register-file.ts`](../examples/src/register-file.ts) is the template (4 × 4).
+
 ## Barrel ROM
 
 `barrelRom(words)` ([`rom.ts`](../packages/logic/src/rom.ts)) stores 2, 4, 8 or 16 words of 4 bits, one barrel per word. Each barrel holds the fewest items for which a comparator reads the word as signal strength. `barrelFill(value, item)` computes the count from the game's formula (`containerSignal` in `@redstack/mechanics`). The count depends only on the item's stack size: a barrel reads 15 when every slot holds a full stack, and each slot adds count / stack size. So the default filler is an unstackable item, the wooden shovel: 1 item reads 1, 2 read 2, 14 read 8 and 27 read 15 (64-stack cobblestone needs 1, 124, 864 and 1,728). Every strength 0–15 once takes 210 shovels against 12,967 cobblestone. Every barrel carries a note with its count. Ports: `a0`… (address, bit 0 first) and `b0`…`b3` (the word).
@@ -209,7 +232,7 @@ The bench puts a lever pin west of every input port and a trapdoor probe east of
 
 - **all-pairs** (the default up to 4 inputs): every vector to every other vector, traced at every tick up to the settle time plus 4.
 - **toggles** (the default above 4 inputs): every input toggled alone from all-zero, from all-one and from 3 fixed pseudo-random vectors, traced at every tick. In addition, every vector is reached from all-zero and checked once it has settled.
-- **sequence**: given vectors one after another, for sequential cells. The reference also receives the outputs from before the change.
+- **sequence**: given vectors one after another, for sequential cells. The reference also receives the outputs from before the change and the inputs of every earlier step (for state that the outputs do not show, such as the words of a register file).
 - **extra**: given transitions, such as the longest carry chains (`carryChains(n)`).
 - **vectors** (with toggles): only these vectors are reached from all-zero and checked, instead of every vector. Above 16 inputs this is required: an 8-bit adder has 17 inputs. `adderVectors(n, count)` gives the edge cases (all ones, alternating bits, the ends of the carry chains) and `count` fixed pseudo-random vectors.
 
