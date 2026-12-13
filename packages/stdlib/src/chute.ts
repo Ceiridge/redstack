@@ -95,6 +95,8 @@ export const SettleChute = component(
  * One item per pulse, dropped onto the cell below the dropper at the origin. A hopper west of the dropper and a
  * double chest on the hopper keep it stocked; beside the dropper rather than above it, they add no layer on top.
  *
+ * `chest: false`: no chest; the hopper is fed only through `stock` (a stock elsewhere that fills itself).
+ *
  * Ports: `fire` (signal): the dropper. `out` (items): the cell below it.
  */
 export const PulseFeeder = component(
@@ -102,17 +104,19 @@ export const PulseFeeder = component(
     name: "PulseFeeder",
     description: "Dropper fed from a double chest: drops one item per pulse into the cell below.",
     status: "game-tested",
-    params: { item: "minecraft:pumpkin" },
+    params: { item: "minecraft:pumpkin", chest: true },
   },
-  (c, { item }) => {
+  (c, { item, chest }) => {
     const dropper = c.block(B.dropper().outputTo("down")).at([0, 0, 0]);
     const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
-    // Facing east, a right half joins the half north of it
-    const left = c.block(B.chest().with({ facing: "east", type: "right" })).above(hopper);
-    const right = c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(left, "north");
-    c.note(`Fill this double chest with ${item}.`, left);
-    c.label([left, right], item);
-    c.viewpoint(left, "operator");
+    if (chest) {
+      // Facing east, a right half joins the half north of it
+      const left = c.block(B.chest().with({ facing: "east", type: "right" })).above(hopper);
+      const right = c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(left, "north");
+      c.note(`Fill this double chest with ${item}.`, left);
+      c.label([left, right], item);
+      c.viewpoint(left, "operator");
+    }
     c.input("fire", dropper, { kind: "signal", description: "one item per rising edge" });
     c.input("stock", hopper, { item, optional: true, description: "more stock: a hopper pointing into the feeding hopper" });
     c.passes("stock", "out", 72_000 / 8, "game-mechanic", "through the feeding hopper, one item per pulse");
