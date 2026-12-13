@@ -150,6 +150,25 @@ describe("SettleChute", () => {
     assert.deepEqual(errorsAndWarnings(r).filter((d) => d.code !== "unconnected-port"), []);
   });
 
+  // While the player is away, a spare on the plate despawns every 6,000 game ticks and the next one drops: 12 shears
+  // an hour (docs/experiments/pumpkin-carving.md, 2026-12-13, pause lever)
+  it("pauses with a lever that powers the plate's support, as a pressed plate does, and touches nothing else", () => {
+    const r = assembly("chute", (c) => void c.add(SettleChute).at([0, 0, 0])).resolve();
+    const levers = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:lever");
+    assert.equal(levers.length, 1);
+    const lever = levers[0]!;
+    assert.deepEqual(lever.pos, [1, -1, 0]);
+    assert.deepEqual(lever.block.props, { face: "wall", facing: "east", powered: false }, "off in the schematic, on the support's east face");
+    // A lever powers the block it hangs on and any component beside it: only the support may be there
+    const near = (["north", "south", "east", "west", "up", "down"] as const).map((d) => r.blocks.get(key(add(lever.pos, DIR_VECTORS[d])))).filter((b) => b);
+    assert.deepEqual(near.filter((b) => !/^minecraft:(stone|glass)$/.test(b!.block.id)).map((b) => b!.block.id), [], "no component beside the lever");
+    assert.equal(r.blocks.get(key([0, -1, 0]))?.block.id, "minecraft:stone", "it hangs on the plate's support");
+    const torch = r.blocks.get(key([0, -1, 1]))!;
+    assert.equal(torch.block.props["facing"], "south", "the support carries the clock's torch");
+    assert.ok(r.instances.get("SettleChute#1")!.template.locatedNotes?.some((n) => /^Shears pause: on = no spares drop/.test(n.text)));
+    const none = assembly("chute", (c) => void c.add(SettleChute, { pause: false }).at([0, 0, 0])).resolve();
+    assert.equal([...none.blocks.values()].filter((b) => b.block.id === "minecraft:lever").length, 0);
+  });
 });
 
 describe("AfkClicker", () => {

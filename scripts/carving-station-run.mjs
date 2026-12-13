@@ -20,6 +20,9 @@
 //            until the next pair lies on the plate). Then the pair in hand wears out: does the next pair come?
 //   landing  DROPS pairs, one at a time: where do they land, how long do they take? WEB=0 removes the cobweb,
 //            SEAL=1 closes the drop cell's west, east and top sides.
+//   pause    The chute's pause lever, switched by the fake player from the AFK cell: on with an empty plate for
+//            PAUSE game ticks (default 12,000), carving meanwhile for CARVE game ticks (default 800); off: when does
+//            the next pair lie on the plate, and does another follow? Then on and off with a pair on the plate.
 //
 // Builds the station through the Fabric backend first (unless --no-build) at ORIGIN (default 0,100,0). Only on a
 // test server: it kills item entities in the test area and spawns a fake player "taker".
@@ -285,8 +288,84 @@ if (mode === "late") {
   }
   times.sort((a, b) => a - b);
   console.log(`web ${process.env.WEB === "0" ? "removed" : "kept"}, sealed ${process.env.SEAL === "1"}: ${times.length} of ${times.length + misses.length} pressed the plate; game ticks from the torch's relight to the press min ${times[0]}, median ${times[times.length >> 1]}, max ${times.at(-1)}; misses at ${JSON.stringify(misses)}`);
+} else if (mode === "pause") {
+  const lever = block("minecraft:lever");
+  if (!lever) throw new Error("The station has no pause lever.");
+  const torchId = r.blocks.get(torch.join(",")).block.id;
+  const feeder = [...r.blocks.values()].find((b) => b.block.id === "minecraft:dropper" && b.instanceId.startsWith("PulseFeeder")).pos;
+  const hopper = [...r.blocks.values()].find((b) => b.block.id === "minecraft:hopper" && b.instanceId === chute.id).pos;
+  const state = async () => ({
+    lever: await is(lever, "minecraft:lever[powered=true]"),
+    plate: await is(plate, "minecraft:oak_pressure_plate[powered=true]"),
+    torch: await is(torch, `${torchId}[lit=true]`),
+    triggered: await is(dropper, "minecraft:dropper[triggered=true]"),
+    hopperLocked: await is(hopper, "minecraft:hopper[enabled=false]"),
+    feederTriggered: await is(feeder, "minecraft:dropper[triggered=true]"),
+  });
+  // Shears in every container: the chute's chests, hopper and dropper and the stock chest that feeds them
+  const stocked = async () => { let n = 0; for (const b of r.blocks.values()) if (/^minecraft:(chest|hopper|dropper)$/.test(b.block.id)) n += await shearsIn(b.pos); return n; };
+  const show = (st) => Object.entries(st).map(([k, v]) => `${k} ${v}`).join(", ");
+  const loose = async () => (await items(...area)).filter((i) => i.id === "minecraft:shears").reduce((n, i) => n + i.count, 0);
+  const carved = async () => { let n = 0; for (const b of r.blocks.values()) if (/hopper|chest|shulker_box/.test(b.block.id) && b.pos[1] < 0) n += counts(await c(`data get block ${W(b.pos).join(" ")}`))["minecraft:carved_pumpkin"] ?? 0; return n; };
+  const held = async () => Number(/Found (\d+)/.exec(await c(`clear ${bot} minecraft:pumpkin 0`))?.[1] ?? 0);
+  // The fake player flips the lever from the AFK cell, as the operator does: aimed at the lever's north part, past
+  // the plate's support (a lever on S0's east face: x 0 … 6/16, z 5/16 … 11/16 of its cell)
+  const flip = async () => {
+    const before = await is(lever, "minecraft:lever[powered=true]");
+    await standAt(0.5, 0.5);
+    await c(`player ${bot} look at ${W([lever[0] + 0.37, lever[1] + 0.4, lever[2] + 0.32]).join(" ")}`);
+    await c(`player ${bot} use once`);
+    await step(1);
+    const after = await is(lever, "minecraft:lever[powered=true]");
+    if (after === before) throw new Error("The fake player did not reach the lever from the AFK cell.");
+    await lookAtP();
+    return after;
+  };
+  await resetBot();
+  await standAt(0.5, 0.5);
+  await lookAtP();
+  await removeItems(...area);
+  // The chute drops a pair by itself. Pause on while it lies there, then take it away: the plate is empty. (Taken away
+  // first, the release drops the next pair at once.)
+  await sprint(700);
+  const s0 = await state();
+  await flip();
+  await sprint(40);
+  await removeItems(...area);
+  await sprint(40);
+  const s1 = await state();
+  const d0 = await stocked();
+  console.log(`(a) pair on the plate: ${show(s0)}; pause on, pair taken away: ${show(s1)}, ${await loose()} loose`);
+  const PAUSE = Number(process.env.PAUSE ?? 12_000);
+  const CARVE = Number(process.env.CARVE ?? 800);
+  let most = 0;
+  for (let t = 0; t < PAUSE - CARVE; t += 500) { await sprint(500); most = Math.max(most, await loose()); }
+  // Carving during the pause: the pumpkin feeder still drops one per carving
+  const c0 = await carved(), f0 = await held();
+  await c(`player ${bot} use interval 4`);
+  await sprint(CARVE);
+  await c(`player ${bot} stop`);
+  await sprint(40);
+  const c1 = await carved(), f1 = await held();
+  most = Math.max(most, await loose());
+  const s2 = await state();
+  console.log(`  after ${PAUSE} game ticks: ${d0 - (await stocked())} shears left the stock, at most ${most} loose; carved ${c1 - c0} in ${CARVE} game ticks, pumpkins in the player's offhand ${f0} → ${f1} (the feeder drops one per carving); ${show(s2)}`);
+  // (b) Off with the plate empty: the next pair, and no second one while it lies
+  const d1 = await stocked();
+  await flip();
+  let t = 0;
+  while (!(await is(plate, "minecraft:oak_pressure_plate[powered=true]")) && t < 200) { await step(1); t++; }
+  await sprint(3000);
+  console.log(`(b) pause off, plate empty: the pair pressed the plate ${t} game ticks later; 3,000 game ticks on: ${d1 - (await stocked())} pair(s) left the stock, ${await loose()} loose; ${show(await state())}`);
+  // On and off again with the pair on the plate: nothing drops
+  const d2 = await stocked();
+  await flip();
+  await sprint(600);
+  await flip();
+  await sprint(1200);
+  console.log(`(b) pause on and off with a pair on the plate: ${d2 - (await stocked())} pair(s) left the stock, ${await loose()} loose; ${show(await state())}`);
 } else {
-  console.error("usage: carving-station-run.mjs <late|ready|stand|foreign|pickup|race|landing> [--no-build]");
+  console.error("usage: carving-station-run.mjs <late|ready|stand|foreign|pickup|race|landing|pause> [--no-build]");
   process.exitCode = 2;
 }
 rcon.close();

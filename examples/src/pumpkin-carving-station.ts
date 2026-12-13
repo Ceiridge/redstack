@@ -37,7 +37,9 @@
  *   south of the plate, and the new pair falls through a closed cell onto the plate (15 game ticks). No spare lies
  *   long enough to despawn while the player carves. The torch is also a torch clock: while the plate stays empty it
  *   drops another pair every 36 game ticks, so the chute recovers by itself when a pair was taken before it landed
- *   or a release was missed (docs/experiments/pumpkin-carving.md, 2026-12-13, despawn race).
+ *   or a release was missed (docs/experiments/pumpkin-carving.md, 2026-12-13, despawn race). A lever (1,0,1) on the
+ *   plate's support pauses the chute while the player is away: it holds the clock as a pressed plate does, so a
+ *   despawned spare is not replaced (12 shears an hour saved); switched off, an empty plate gets a pair at once.
  *   The plate's support block and a block north of the player hold the player between z = 0.3 and 0.7: from every
  *   such spot the player reaches the spare and never holds the plate down. The player's other slots must hold full
  *   stacks, or a spare is taken at once; one slot of a few seeds and one of a few carved pumpkins catch stray drops,
@@ -132,7 +134,7 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
     ? "Step 2 – Build with Litematica. Fill the two marked barrels exactly as their notes say (the comparators must give 6, the frequency of shearing), the shulker loaders' reference droppers and the two catcher hoppers in the seed lanes as their notes say. The copper bulb may be lit or not."
     : "Step 2 – Build with Litematica. Fill the two marked barrels exactly as their notes say (the comparators must give 6, the frequency of shearing). The copper bulb may be lit or not.");
   f.note("Step 3 – Inventory: shears in hotbar slot 1 (selected); about 32 pumpkins in the offhand, not a full stack, so an extra pumpkin from the feeder goes there; one slot with a few pumpkin seeds and one with a few carved pumpkins; every other slot a FULL stack of anything. Then a stray drop never takes the empty hand when the shears break, and a free slot never takes the spare shears early.");
-  f.note("Step 4 – Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click (the game window must keep focus). Do not sneak. A pair of shears drops onto the plate south of you by itself, and another every 2 seconds while the plate is empty: with a free inventory slot you collect them, so keep every slot full.");
+  f.note("Step 4 – Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click (the game window must keep focus). Do not sneak. A pair of shears drops onto the plate south of you by itself, and another every 2 seconds while the plate is empty: with a free inventory slot you collect them, so keep every slot full. Stopping for a while: switch the shears pause lever at your feet (south-east, on the plate's block) on, and off again before you carve.");
   f.note(stockNote);
   f.delivers("minecraft:carved_pumpkin", PUMPKINS_PER_HOUR, "measured", "docs/experiments/pumpkin-carving.md: 4,500/h for 3 h 50 min with shulker storage, until the pumpkin stock ran out");
   f.delivers("minecraft:pumpkin_seeds", 4 * PUMPKINS_PER_HOUR, "game-mechanic", "4 per carving, all collected in the test");
