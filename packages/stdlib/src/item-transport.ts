@@ -86,15 +86,18 @@ export const FlatStream = component(
  * caller whose own blocks surround it (a lane's inlet pocket right under the gate). `into` (hopper exit): where the
  * top hopper puts the items, `down` (a container under it) or `north`/`south` (a container beside it, e.g. a chest set
  * into a floor that a player opens from above).
+ *
+ * `contents`: items the flow model counts per carried item, e.g. 1,728 for full shulker boxes of a 64-stack item (the
+ * loaders count the items inside their boxes).
  */
 export const BubbleLift = component(
   {
     name: "BubbleLift",
     description: "Bubble column item elevator with a side exit over a hopper. Input: in (bottom, from -z). Output: out (container under the hopper).",
     status: "draft",
-    params: { height: 24, item: "minecraft:shulker_box", exit: "hopper" as "hopper" | "gate", entry: "open" as "open" | "joint", hole: false, entrySide: "back" as "back" | "front", cage: true, into: "down" as "down" | "north" | "south" },
+    params: { height: 24, item: "minecraft:shulker_box", exit: "hopper" as "hopper" | "gate", entry: "open" as "open" | "joint", hole: false, entrySide: "back" as "back" | "front", cage: true, into: "down" as "down" | "north" | "south", contents: 1 },
   },
-  (c, { height, item, exit, entry, hole, entrySide, cage, into }) => {
+  (c, { height, item, exit, entry, hole, entrySide, cage, into, contents }) => {
     if (!Number.isSafeInteger(height) || height < 3) throw new Error("BubbleLift: use a height of at least 3.");
     const glass = () => c.materialBlock(M.window);
     // The entry cell beside the bottom water cell, and the two walls beside the entry cell
@@ -155,8 +158,8 @@ export const BubbleLift = component(
     } else {
       const target: [number, number, number] = into === "down" ? [2, height - 2, 0] : [2, height - 1, into === "north" ? -1 : 1];
       c.output("out", target, { item, description: "The hopper at the top puts the items into a container here." });
-      c.passes("in", "out", 9_000, "game-mechanic", "The top hopper takes 2.5 items/s.");
-      if (hole) c.passes("drop", "out", 9_000, "game-mechanic", "The top hopper takes 2.5 items/s.");
+      c.passes("in", "out", 9_000 * contents, "game-mechanic", `The top hopper takes 2.5 items/s${contents > 1 ? ` (full boxes of ${contents})` : ""}.`);
+      if (hole) c.passes("drop", "out", 9_000 * contents, "game-mechanic", "The top hopper takes 2.5 items/s.");
     }
   },
 );
@@ -173,16 +176,18 @@ export const BubbleLift = component(
  * clock (period 12, the fastest TorchClock) south-west of the row fires all droppers through dust on the blocks
  * behind them: the dust runs straight along z, so it points into neither the droppers' hoppers nor anything else.
  * Saved off with its lever: saved running, the clock was dead after the blocks were placed (name-tag-factory-1).
- * Rate: 6,000 items/h per dropper (the hopper above it could pass 9,000).
+ * Rate: 6,000 items/h per dropper (the hopper above it could pass 9,000). `contents`: items the flow model counts per
+ * metered item (1,728 for full shulker boxes), as for BubbleLift. `operator: false`: hoppers fill the chests, not a
+ * player (no note, no frame).
  */
 export const MeteredInput = component(
   {
     name: "MeteredInput",
     description: "Chests, hoppers and clocked droppers that meter loose items into a stream. Input: in (the chests). Output: out.",
     status: "draft",
-    params: { droppers: 2, item: "minecraft:paper" },
+    params: { droppers: 2, item: "minecraft:paper", contents: 1, operator: true },
   },
-  (c, { droppers, item }) => {
+  (c, { droppers, item, contents, operator }) => {
     // Cell 0 is the source and cells 1 … droppers flow: in the source's still water the items stayed put
     // (name-tag-factory-1 with one dropper and no flowing cell). Seven cells run from one source.
     if (!Number.isSafeInteger(droppers) || droppers < 1 || droppers > 6) throw new Error("MeteredInput: use 1 to 6 droppers.");
@@ -218,11 +223,13 @@ export const MeteredInput = component(
     c.input("in", chests, { item, description: "Chests to empty an inventory into." });
     c.output("out", [0, 0, droppers + 1], { item, description: "Loose items leaving the stream." });
     const perHour = droppers * (72_000 / torchClockPeriod(12));
-    c.passes("in", "out", perHour, "game-mechanic", `${droppers} dropper(s), one item per clock pulse each, fed by one hopper each`);
-    c.note(`Empty inventories of ${item.replace("minecraft:", "").replace(/_/g, " ")} into these chests: up to ${perHour.toLocaleString("en-US")} per hour go on.`, chests[0]);
-    c.viewpoint(chests[0]!, "operator");
-    // One frame per double chest (a last single chest gets its own)
-    for (let n = 0; n < chests.length; n += 2) c.label(chests.slice(n, n + 2), item);
+    c.passes("in", "out", perHour * contents, "game-mechanic", `${droppers} dropper(s), one item per clock pulse each, fed by one hopper each${contents > 1 ? ` (full boxes of ${contents})` : ""}`);
+    if (operator) {
+      c.note(`Empty inventories of ${item.replace("minecraft:", "").replace(/_/g, " ")} into these chests: up to ${perHour.toLocaleString("en-US")} per hour go on.`, chests[0]);
+      c.viewpoint(chests[0]!, "operator");
+      // One frame per double chest (a last single chest gets its own)
+      for (let n = 0; n < chests.length; n += 2) c.label(chests.slice(n, n + 2), item);
+    } else c.accept("unlabelled-container", chests, "a buffer that hoppers fill; nobody opens it");
     c.note("Switch this lever on once to start the droppers.", [-5, 2, 0]);
   },
 );

@@ -465,6 +465,57 @@ The user rebuilt the station from the despawn-race schematic (188 blocks) and fo
 - The first pause run took the spare away and then switched the lever on. Taking it away released the plate, which dropped the next pair at once; that pair landed during the pause and looked like a pause that leaked. Now the lever goes on while the pair lies there.
 - The first `settle-chute-paused` scenario switched the lever from the east (the default cell for `use`): the ray hit the wall above the lever, nothing switched, and the run looked like the idle chute. The scenarios now switch it from the cell north of it.
 
+## The hub: one control area (2026-12-14)
+
+Design and candidates: [pumpkin-carving-hub.md](../designs/pumpkin-carving-hub.md). The machine is this station's;
+the pumpkins come from a carousel stock filled by dropping, the boxes from one drop hopper, the full boxes go up a
+lift into the control area.
+
+**Hypotheses:** (1) A carousel takes 15 stacks per tap per round, as in the kelp station, so 24 taps take a 5-hour
+delivery (352 stacks) at once. (2) A hopper with two outlets (its push, and a hopper under it that pulls) splits
+empty boxes half and half.
+
+**Results (Horizon unless marked):**
+
+| Test | Result |
+|---|---|
+| Lap probe: taps blocked with cobblestone, one stack dropped | one lap in about 128 game ticks; 3–4 game ticks per lane cell |
+| 14 taps, 210 stacks as one clump | 172 in (12.3 per tap); the taps passed on 1.73 items per game tick (14 × 1/8) for the whole round |
+| 14 taps, 210 stacks in loads of 36 every 100 game ticks | 210 in |
+| 24 taps, 352 and 360 as one clump into an empty stock | all in |
+| 24 taps, 2 × 352 five minutes apart | 352 + 286 |
+| 30 taps, 2 × 352; 2 × 420 | 704 of 704 (also Fabric); 420 + 363 |
+| 110 empty boxes dropped one by one onto the box hopper | 73 seed side, 37 carved side (also Fabric) |
+| Fabric, the whole hub for 72,000 game ticks | 4,500.5 carved/h, 17,998 seeds/h, 12.5 full boxes/h in the control area |
+
+**What the numbers say:**
+- (1) holds only for an empty stock. A tap that passes items on looks for new ones once per 8 game ticks, and the
+  clump crosses its cell in 3 or 4, so it takes a stack on about 3 of 8 laps. Into an empty stock the hoppers under
+  the lower taps pull too (the line to the feeder still has room), and 24 taps took 352. With pumpkins in the stock
+  the line is full and each tap passes on only what it pushes into its chest: 12 stacks per round. The default stock
+  has 30 taps for that reason.
+- (2) does not hold: the hopper under the drop hopper pulls each box out before the drop hopper may push again, so
+  the seed side fills first and the carved side gets the rest. That is what the operator needs (seeds use four boxes
+  for each carved one), and returning every empty box refills both.
+
+**Wrong turns:**
+- **A wall cut the seed loader's dust stair.** The trough's wall on the control area's side stood above the lower dust
+  of a stair in the seed loader's circuit. A dust steps up only when the block above it does not conduct
+  (`RedstoneWireBlock.getConnectingSide`), so the loader filled its box and never broke it; the seed path backed up
+  after 3 boxes and seeds piled up on the guard. The wall is glass now, and the new static check `dust-cut` reports
+  such a stair (it reports the old wall).
+- **The pause lever, clicked from the wrong side.** The fake player clicked the lever from the cell east of it and it
+  did not switch; from the AFK cell's east neighbour (where a player reaches it) it did. The scenario now switches it
+  from there, after the first pair lies on the plate.
+- **A player beside the box hopper took the boxes.** One hour run made 3 full boxes and stopped: both loaders ran out
+  of empty boxes. The scenario dropped the 110 boxes while the fake player still had an empty inventory (it came from a
+  run without a player); it stands next to the box hopper, picked most boxes up before the hopper took them (one per
+  8 game ticks), and the next `hold-use` replaced its inventory. Dropped after the player holds a full inventory, two
+  runs in a row after the same kind of run passed (12.5 full boxes/h). A real operator with free slots who stays
+  beside the hopper does the same after the 2-second pickup delay: drop the boxes and step away.
+- **The first lane design** was a 2-tier stock with 14 taps: 172 of 210 stacks as one clump. More taps, not a longer
+  lap, raise a round.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
