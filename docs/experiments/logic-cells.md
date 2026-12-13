@@ -246,7 +246,15 @@ The consequence is more than a missing glitch. In a schematic pasted with its sa
 
 **Check.** `restStateMismatches(bench, tracer)` (`testbench.ts`) lists every torch, repeater and comparator whose saved state differs from its state at rest on the tracer. The mc-tick tests require none for the cells, the gate adders, `register(1, 4, 8)` and the register files 2 × 4, 4 × 4, 8 × 4 and 4 × 8. Before the fix, register-8 and the four register files failed. After the fix, Fabric gives `register-file-2x4` the same report as mc-tick, the 6 glitches included.
 
-**Not yet at rest:** the gate decoder and ROM (`decoder`, `rom`), the compact adder slice and the barrel ROM have torches and repeaters saved in another state than at rest (8 per compact slice). Their Fabric reports equal mc-tick's, so in these benches the blocks settle during the build or at the first input change. A pasted schematic of them can still start wrong.
+**Not yet at rest:** the gate decoder and ROM (`decoder`, `rom`), the compact adder slice and the barrel ROM have torches and repeaters saved in another state than at rest (`decoder` 16, `rom` 17, 8 per compact slice, `barrel-rom-4` 45). On Fabric they reach their state at rest during the bottom-up build: right after the build, 0 blocks differ from mc-tick's rest state in each of them (the register file before the fix: 7). A block placed later beside them gives them the update. Their Fabric reports equal mc-tick's. A schematic pasted without block updates can still start wrong; saving them at rest is open.
+
+## The counter on Fabric: a sequence needs a fresh placement (2026-12-13)
+
+**Observation.** `yosys-counter4` failed on Fabric with 61 wrong final levels, from the second change on: after the first rising edge q0 read 0 and q1 read 1. On mc-tick it passes.
+
+**Cause.** The design was right; the bench was not. A `sequence` bench traces case k as "steps 1 … k − 1 from all-off, then step k". mc-tick runs every case from a fresh placement. Fabric built each bench once and, before each case, only returned the levers to off and replayed the steps. A register or register file ends in the same state after the replay, because its state is what its inputs wrote. A counter counts every rising edge of every earlier case too. Right after the build, the counter's torches and repeaters matched mc-tick's state at rest (checked block by block). So the state at the start was right, and the drift came from the replay.
+
+**Fix.** A trace request can ask for a fresh placement (`SignalTraceRequest.fresh`). `runTestbench` sets it for every case of a sequence, and the Fabric tracer then builds the design again (unit test: sequence cases are fresh, all-pairs cases are not). `yosys-counter4` then passes on Fabric with mc-tick's report: 0 … 15, 0, 1, clk → q0 18, q1 16, q2 14, q3 12.
 
 ## Shorter slice (open)
 

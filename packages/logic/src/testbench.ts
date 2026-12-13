@@ -230,6 +230,8 @@ export async function runTestbench(tb: Testbench, tracer: SignalTracer, opts: Ru
     flip: levers(c.to ^ (c.history[c.history.length - 1] ?? 0)),
     ticks: c.ticks,
     probes,
+    // A sequence replays its steps from the start: on a reused placement a counter would go on counting
+    ...(opts.sequence ? { fresh: true } : {}),
   }));
   const results = await tracer.traceSignals(requests);
   const off: Bits = Object.fromEntries(tb.outputs.map((o) => [o.name, false]));
