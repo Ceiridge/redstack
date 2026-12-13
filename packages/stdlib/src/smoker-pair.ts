@@ -128,6 +128,7 @@ export const SmokerPair = component(
         }
         // Inlet: waterlogged chest (wet cell), trapdoor over packed ice (dry cell), the pocket's cell and its source
         put(1, y, zIn, B.chest().with({ waterlogged: true, facing: W }));
+        c.accept("blocked-lid", at(1, y, zIn), "a waterlogged chest that stops items in the inlet; nobody opens it");
         put(2, y, zIn, B.of("iron_trapdoor", { half: "top", open: false, waterlogged: false, facing: "north", powered: false }));
         put(2, y - 1, zIn, B.of("packed_ice"));
         clear(3, y, zIn);
@@ -136,6 +137,7 @@ export const SmokerPair = component(
         // overshoots the pocket cannot enter it. A plain source between two pockets has no current of its own, and
         // items that slid into it stayed there (docs/experiments/kelp-station-pocket.md).
         put(4, y, zIn, B.chest().with({ waterlogged: true, facing: "north" }));
+        c.accept("blocked-lid", at(4, y, zIn), "a waterlogged chest as the shared water source; nobody opens it");
         wall(4, y - 1, zIn);
         wall(4, y, firstCell);
         wall(1, y - 1, zIn);

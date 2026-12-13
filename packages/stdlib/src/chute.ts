@@ -31,17 +31,24 @@ export const SETTLE_CHUTE_REFIRE_TICKS = 36;
  *   and a full block north of it (`north`, or the neighbour's block, such as a dropper above the player's head), stop
  *   the item; it falls onto the plate. A cobweb there (before) took 360–410 game ticks to let an item through,
  *   longer than any torch clock; in 80 drops through the closed cell, 80 landed on the plate.
+ * - **Pause** (`pause`): a lever on S0's east face powers S0 as a pressed plate does: the torch goes out and the clock
+ *   stands still, so nothing drops, however long the plate stays empty. Switching it on is a falling edge at the
+ *   dropper, which fires on rising edges only, so it drops nothing either. Switched off, S0 is free again: on an
+ *   empty plate the torch relights and the next item drops at once; an item on the plate keeps S0 powered and
+ *   nothing drops. While an AFK player is away, a spare on the plate despawns every 6,000 game ticks and the
+ *   chute drops the next: the lever saves those (docs/experiments/pumpkin-carving.md, 2026-12-13, pause lever).
  *
- * Ports: `out` (items): the plate. Fill the chest with the items; the first one drops by itself.
+ * Ports: `out` (items): the plate. `pause` (signal): the lever. Fill the chest with the items; the first one drops
+ * by itself.
  */
 export const SettleChute = component(
   {
     name: "SettleChute",
     description: "Dropper, closed drop cell, raised pressure plate and a torch clock: keeps exactly one item on the plate and drops another every 36 game ticks while it is empty. Out: the plate.",
     status: "game-tested",
-    params: { item: "minecraft:shears", perHour: 19, double: false, north: true },
+    params: { item: "minecraft:shears", perHour: 19, double: false, north: true, pause: true },
   },
-  (c, { item, perHour, double, north }) => {
+  (c, { item, perHour, double, north, pause }) => {
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     // S0: carries the plate and stops the player's body before the plate's detection box
     const support = c.block(M.wall).below(plate);
@@ -54,6 +61,13 @@ export const SettleChute = component(
     c.block(M.support).below(out);
     const back = c.block(B.repeater(4).signalTowards("east")).nextTo(support, "west");
     c.block(M.support).below(back);
+    if (pause) {
+      // Off in the schematic. Its other neighbours are free cells: a lever powers only the block it hangs on.
+      const lever = c.block(B.of("minecraft:lever", { face: "wall", facing: "east", powered: false })).nextTo(support, "east");
+      const name = item.replace(/^minecraft:/, "").replace(/_/g, " ");
+      c.note(`${name[0]!.toUpperCase()}${name.slice(1)} pause: on = no spares drop. Off: the chute keeps one on the plate again.`, lever);
+      c.input("pause", lever, { kind: "signal", optional: true, description: "the lever: on, the chute drops nothing" });
+    }
     for (const p of [[-2, -1, 1], [-2, -1, 0]] as const) c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
     // The drop cell above the plate, closed on every side but the dropper's
     const cell: [number, number, number] = [0, 1, 0];

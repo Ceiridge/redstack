@@ -33,6 +33,11 @@ export default assembly("kelp-factory-v2-add-module", (f) => {
       seen.add(`${at.join(",")}|${n.text}`);
       f.note(n.text, at);
     }
+    // … and the findings the components judged acceptable there (waterlogged chests nobody opens)
+    for (const n of i.template.accepted ?? []) {
+      const at = add(i.origin, rotateVec(n.at, i.rotation));
+      if (at[0] >= ADD_FROM_X && at[0] <= ADD_TO_X && two.blocks.has(at.join(","))) f.accept(n.code, at, n.reason);
+    }
   }
   // Litematica places a schematic by its lowest north-west corner: where that goes, relative to the first build's
   const [dx, dy, dz] = [0, 1, 2].map((i) => sliceLo[i]! - lo[i]!) as [number, number, number];

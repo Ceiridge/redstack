@@ -77,6 +77,40 @@ export function settleChuteIdleScenario() {
   });
 }
 
+/**
+ * The SettleChute's pause lever (2026-12-13). The first item drops by itself and lies on the plate; then the lever is
+ * switched on. `paused`: the item despawns after 6,000 game ticks, and for the 6,000 after it nothing drops: the
+ * stock stays at 26. `resume`: paused until the item has despawned, then switched off with the plate empty: exactly
+ * one more item drops and stays (it lives 6,000 game ticks, longer than the run). The lever is switched from the cell
+ * north of it, beside the player's: from the AFK cell the operator aims past the plate's support; from the east a
+ * ray to the lever hits the wall above it.
+ */
+export function settleChutePauseScenario(mode: "paused" | "resume") {
+  const r = assembly(`settle-chute-${mode}`, (f) => void f.add(SettleChute).at([0, 0, 0])).resolve();
+  const item = "minecraft:shears";
+  const chest: Vec3 = [-1, 2, 1];
+  const lever = [...r.blocks.values()].find((b) => b.block.id === "minecraft:lever")!.pos;
+  const flip = { type: "use" as const, at: lever, from: [lever[0], lever[1], lever[2] - 1] as Vec3 };
+  const stock = [chest, [-1, 1, 1], [0, 1, 1]] as Vec3[];
+  const paused = mode === "paused";
+  return scenario(r, {
+    requires: ["items", "redstone", "block-updates"],
+    world: { terrain: "flat", groundY: -3 },
+    durationTicks: paused ? 12_000 : 3_000,
+    sampleEveryTicks: 500,
+    actions: [
+      { type: "insert", at: chest, item, count: 27, stack: 1 },
+      { type: "wait", ticks: 200 },
+      flip,
+      ...(paused ? [] : [{ type: "wait" as const, ticks: 6_500 }, flip]),
+    ],
+    measure: { containers: stock, items: [item] },
+    expectations: paused
+      ? [{ type: "stock-range", item, min: 26, max: 26 }, { type: "no-ground-items" }]
+      : [{ type: "stock-range", item, min: 25, max: 26 }, { type: "stock-range", item, min: 25, max: 25, at: "end" }, { type: "no-ground-items", except: [[0, 0, 0]] }],
+  });
+}
+
 /** A second discharge must work without touching the latch. The last 22 items must stay upstream. */
 export function batchHopperScenario() {
   const r = assembly("batch-hopper", (c) => c.add(BatchHopper).at([0, 0, 0]).to(Chest)).resolve();
@@ -614,6 +648,8 @@ export const scenarios: Record<string, () => Scenario> = {
   "kelp-farm-mirrored": () => kelpFarmScenario(true),
   "kelp-twin": kelpTwinScenario,
   "settle-chute-idle": settleChuteIdleScenario,
+  "settle-chute-paused": () => settleChutePauseScenario("paused"),
+  "settle-chute-resume": () => settleChutePauseScenario("resume"),
   // These take a design variant (`redstack squeeze`) and pass it on to resolve()
   "pumpkin-carving-station": (v: ResolveOptions = {}) => carvingStationScenario(undefined, 6_000, v),
   // A palette restyles 25 blocks and decoration adds 9; the station must work the same

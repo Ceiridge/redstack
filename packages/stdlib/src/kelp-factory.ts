@@ -23,6 +23,7 @@ export function seamInlet(c: ComponentBuilder, wet: Vec3, dry: Vec3, dir: 1 | -1
   const solid = () => c.materialBlock(M.wall);
   const [, y, z] = wet;
   c.block(B.chest().with({ waterlogged: true, facing: dir > 0 ? "west" : "east" })).at(wet);
+  c.accept("blocked-lid", wet, "a waterlogged chest that stops items on the seam; nobody opens it");
   c.block(B.of("iron_trapdoor", { half: "top", open: false, waterlogged: false, facing: "north", powered: false })).at(dry);
   c.block(B.of("packed_ice")).at([dry[0], y - 1, z]);
   const end: Vec3 = [dry[0] + 3 * dir, y, z];
