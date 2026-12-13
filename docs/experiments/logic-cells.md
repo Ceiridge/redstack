@@ -103,16 +103,46 @@ The register was drawn on paper against the plane rules of the compact adder and
 
 **Question.** Do barrels filled by the game's formula give the intended signal strengths? Does a ROM that gates them on the 2-block pitch and decodes the strength into bits read every address correctly, within its declared delays?
 
-**Setup.** `barrelRom(words)` (`packages/logic/src/rom.ts`) on the testbench with every address change traced tick by tick (all pairs): `barrel-rom-4` (the first 4 words) and `barrel-rom-16` (16 words holding every strength 0–15 once: 5, 12, 0, 15, 9, 3, 14, 6, 1, 10, 7, 13, 2, 8, 11, 4). The barrels hold 64-stack cobblestone; the counts come from `barrelFill`, which follows `AbstractContainerMenu.getRedstoneSignalFromContainer` in the 26.3 bytecode (float sum of count / stack size, divided by the slots, `Mth.lerpDiscrete(f, 0, 15)`).
+**Setup.** `barrelRom(words)` (`packages/logic/src/rom.ts`) on the testbench with every address change traced tick by tick (all pairs): `barrel-rom-4` (the first 4 words) and `barrel-rom-16` (16 words holding every strength 0–15 once: 5, 12, 0, 15, 9, 3, 14, 6, 1, 10, 7, 13, 2, 8, 11, 4). The barrels hold unstackable wooden shovels (first runs: 64-stack cobblestone); the counts come from `barrelFill`, which follows `AbstractContainerMenu.getRedstoneSignalFromContainer` in the 26.3 bytecode (float sum of count / stack size, divided by the slots, `Mth.lerpDiscrete(f, 0, 15)`).
 
 **Result (mc-tick).**
 
 | Bench | Address changes | Settles after (analysis) | Single-bit delays |
 |---|---|---|---|
-| barrel-rom-4 | 12 (all pairs) | 66 (70) | a0 → b0 38–66 (declared 38–68), a1 → b2 36 (34–44) |
-| barrel-rom-16 | 240 (all pairs), 26,640 samples | 98 (106) | every measured range inside the declared one; a3 → b0 72–90 (60–106) |
+| barrel-rom-4, literal-line decoder | 12 (all pairs) | 66 (70) | a0 → b0 38–66 (declared 38–68), a1 → b2 36 (34–44) |
+| barrel-rom-16, literal-line decoder | 240 (all pairs), 26,640 samples | 98 (106) | every measured range inside the declared one; a3 → b0 72–90 (60–106) |
+| barrel-rom-4, analog decoder | 12 (all pairs), 1,044 samples | 74 (82) | a0 → b0 48–74 (40–74), a1 → b2 36 (34–56) |
+| barrel-rom-16, analog decoder | 240 (all pairs), 28,560 samples | 104 (114) | every measured range inside the declared one; a3 → b0 70–90 (64–114) |
 
 Every output equals the word after every change, so all 16 strengths decode to the right bits. The outputs glitch on most changes (588 traces in the 16-word bench): the old word fades through the chain while the new one arrives. Fabric: not run yet (benches `barrel-rom-4`, `barrel-rom-16`, `barrel-rom`).
+
+### A smaller decoder and fewer items
+
+The literal-line decoder and its address head took 1,835 of the 2,072 blocks of 16 words: each side had 2k − 1 lines along the whole ROM, 3 blocks apart, and an OR chain across all of them in every kill plane. The analog decoder replaces them with one line per side that carries the address as a signal strength (docs/LOGIC.md). The core and the strength decoder did not change.
+
+| 16 words | Literal lines | Analog line |
+|---|---|---|
+| Decoders and head, blocks | 764 + 791 + 280 = 1,835 | 100 + 100 + 83 = 283 |
+| ROM, box and blocks | 45 × 9 × 73, 2,072 | 10 × 4 × 68, 520 |
+| Read, analysis (measured) | 106 (98) | 114 (104) |
+
+The items: a container's comparator signal depends only on count / stack size per slot, so any 64-stack item needs the same count and an unstackable one the fewest (27 fill a barrel). For the 16 strengths 0–15 once:
+
+| Filler | Barrel (27 slots) | Dropper (9) | Hopper (5) |
+|---|---|---|---|
+| 64-stack | 12,967 | 4,327 | 2,407 |
+| 16-stack | 3,247 | 1,087 | 607 |
+| unstackable | 210 | 75, but 6 strengths unreachable | 45, but 10 strengths unreachable |
+
+Barrels with wooden shovels need the fewest items and reach every strength exactly. The 16-word ROM now holds 283 items (210 in the words, 73 in the strength decoder's 6 constant barrels) instead of 17,414 cobblestone. The head's weights are composters at levels 2, 4 and 8: their level is block state, so they hold no items.
+
+#### Wrong turns
+
+1. **mc-tick was thought to count every item as stacking to 64.** The note in its inventory module says so, but its comparator reads go through a stack-size table (`max_stack` in vanilla.rs: unstackables, 16-stack items, 64 otherwise). A 4-word ROM filled with snowballs (16) and one filled with wooden shovels (1) both passed `barrel-rom-4`; with counts read as 64-stack, word 5 would have read 2.
+2. **A one-line decoder cannot hold 16 words.** A word is alive at line value 1, and the words before it need at least 2, so 16 words need 17 levels. Two lines (one per side) with 8 words each, losing 2 per word, fit into 1–15.
+3. **One threshold per word is not enough.** A repeater kills the words before the address (x ≥ 2), but the words after it read 0, and only an inverter turns 0 into a kill: the torch under the kill port, on a block that a comparator reading the line powers. That block is the side repeater's support, the one free block next to the kill port.
+4. **A dust tap would have fed the line from the kill port.** The first draft on paper reached the kill port with dust from the line. When the torch under the kill port powered it strongly, the dust took 15 and fed it back into the line, which would then read too high for every later word. The tap is a repeater.
+5. **The east value passed a dust next to the chain's first block.** The relay from the head to the east line had one dust at (2,0,−1), beside K of word 0, which word 0's comparator powers strongly. When word 0 was alive with 5, the east line started at 5 instead of 1 and kept the next word dead for 6 game ticks: `barrel-rom-4` measured a0 → b3 40 against 34 declared. A comparator there fixed it; dust beside a strongly powered block takes its level, whether it points at it or not.
 
 ### How the layout was found
 

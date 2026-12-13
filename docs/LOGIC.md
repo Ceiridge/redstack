@@ -121,23 +121,27 @@ Each bit stores in a repeater R that a second repeater L locks from the side (th
 
 ## Barrel ROM
 
-`barrelRom(words)` ([`rom.ts`](../packages/logic/src/rom.ts)) stores 2, 4, 8 or 16 words of 4 bits, one barrel per word. Each barrel holds the fewest items for which a comparator reads the word as signal strength. `barrelFill(value)` computes the count from the game's formula (`containerSignal` in `@redstack/mechanics`): a barrel of 64-stack items reads 1 with 1 item, 2 with 124, 8 with 864 and 15 with 1,728. Every barrel carries a note with its count. Ports: `a0`… (address, bit 0 first) and `b0`…`b3` (the word).
+`barrelRom(words)` ([`rom.ts`](../packages/logic/src/rom.ts)) stores 2, 4, 8 or 16 words of 4 bits, one barrel per word. Each barrel holds the fewest items for which a comparator reads the word as signal strength. `barrelFill(value, item)` computes the count from the game's formula (`containerSignal` in `@redstack/mechanics`). The count depends only on the item's stack size: a barrel reads 15 when every slot holds a full stack, and each slot adds count / stack size. So the default filler is an unstackable item, the wooden shovel: 1 item reads 1, 2 read 2, 14 read 8 and 27 read 15 (64-stack cobblestone needs 1, 124, 864 and 1,728). Every strength 0–15 once takes 210 shovels against 12,967 cobblestone. Every barrel carries a note with its count. Ports: `a0`… (address, bit 0 first) and `b0`…`b3` (the word).
 
 | | 4 words | 16 words |
 |---|---|---|
-| Box, blocks | 21 × 5 × 43, 402 blocks | 45 × 9 × 73, 2,072 blocks |
-| Address change → word settled | 70 game ticks | 106 game ticks |
-| Items (cobblestone; the decoder's 6 constant barrels take 4,447) | 8,027 | 17,414 (every strength 0–15 once) |
+| Box, blocks | 10 × 4 × 43, 250 blocks (was 21 × 5 × 43, 402) | 10 × 4 × 68, 520 blocks (was 45 × 9 × 73, 2,072) |
+| Address change → word settled: analysis; measured on mc-tick | 82; 74 (was 70; 66) | 114; 104 (was 106; 98) |
+| Items: wooden shovels (the strength decoder's 6 constant barrels take 73) | 130 (was 8,027 cobblestone) | 283 (was 17,414 cobblestone; every strength 0–15 once) |
 
 How it works:
 
 - **Core.** Words lie 2 blocks apart along z, all at y = 0. Each barrel is read by a subtracting comparator C. Even words have the barrel at x = 0 and C facing east; odd words have the barrel at x = 4 and C facing west. Both power the block K at x = 2. A chain of comparators along x = 2 (one per word) carries the strongest word that is not killed. A repeater points into C's side from its own word's second plane. Its back, the *kill port*, lies in the next word's plane, where that word has nothing at that x. When the kill port is on, the word reads 0. Alternating the barrels between x = 0 and x = 4 is what gives every C a side of its own on the 2-block pitch.
-- **Decoders.** The west side kills the even words, the east side the odd words. A word's kill is the OR of the address literals it does not match. Literal lines run along z at y = 1, 3 blocks apart. In a kill plane each line lies on a block of an OR chain (block, repeater, dust, next block) that ends in the kill port. Where the literal is a mismatch, the line is dust and powers the block. Elsewhere it is a repeater, which does not power the block under it. The west side's a0 line kills every even word when a0 = 1, and the east side's ¬a0 line kills every odd word when a0 = 0.
-- **Address head.** Each address bit feeds its two pairs of lines (west and east) through a dust U. The U's are nested: bit i runs at height 1 + 2i, so no two U's cross. Each bit's input is a block north of its U.
+- **Lines (`romLine`): the address as a signal strength.** The west side kills the even words, the east side the odd words. Each side has one line along z, one block outside the barrels. It carries a signal strength x and loses 2 per word: a comparator beside each barrel passes the value on unchanged, and the 3 dust after it lose 1 each. Word j of a side reads x_j = max(0, x_0 − 2j). Two parts per word decide whether it lives:
+  - A repeater reads the line one dust after the word's value (x_j − 1) and points into the kill port. It kills the words with x_j ≥ 2: the ones before the address.
+  - A comparator reads the block under the line (x_j) and powers the support block of the word's side repeater. A torch hangs on that block, under the kill port. It kills the words with x_j = 0: the ones after the address.
+
+  So only the word with x_j = 1 lives. The east line is the west line mirrored about x = 2 and moved 2 blocks south, like the barrels.
+- **Address head (`romHead`).** A chain of subtracting comparators north of word 0 computes U = 15 − 2·¬a1 − 4·¬a2 − 8·¬a3 = 1 + 2·(address >> 1). It starts at a redstone block. Each stage subtracts a gate comparator that reads a composter at level 2, 4 or 8. The stage's address bit cancels the weight through a repeater into the gate's side. A ROM with fewer address bits always subtracts the missing weights. The west line starts with U − 15·a0: a subtracting comparator with a0 at its side. The east line starts with U − 15·¬a0: a torch on the a0 input, and dust under the head to the east gate. Composters keep their level as block state, so the weights need no items. The inputs are blocks on the west face.
 - **Strength → bits (`analogToBinary`).** Three stages, for k = 3, 2, 1: T = J − (2^k − 1) (a subtracting comparator with a constant barrel at its side) gives b_k. A gate comparator G reads 15 from a block that b_k powers and subtracts the constant 15 − 2^k, so it gives 2^k while b_k is on. The remainder R = J − G goes on to the next stage. b0 is the last remainder. The constants are barrels too.
 - **No container behind a read block.** A comparator that reads a block with less than 15 reads a container behind that block instead. Every block that a comparator reads (K, J) has no barrel behind it.
 
-Delays: the address bit through the U and a decoder line and chain (at most 2 game ticks per repeater), the kill repeater and C, one comparator per word to the end of the chain, two copy comparators, and each decoder stage (6 to 14 game ticks). The output bits glitch while the old word fades and the new one arrives. Read them after they settle.
+Delays: the address bit through its repeater, its gate and the rest of the subtract chain (2 game ticks per comparator; the east line has 6 relay comparators more), 2 per word along the line, the line's repeater (2) or comparator and torch (4), the kill repeater and C, one comparator per word to the end of the chain, two copy comparators, and each decoder stage (6 to 14 game ticks). The output bits glitch while the old word fades and the new one arrives. Read them after they settle.
 
 [`examples/src/barrel-rom.ts`](../examples/src/barrel-rom.ts) is the template: 16 words, every strength 0–15 once.
 
@@ -229,7 +233,6 @@ Run the benches with `redstack test <module> [name…] --backend mc-tick` (or `-
 
 - **The gate adder is not compact.** Its full-adder slice is about 40 × 20 blocks and the carry takes 12 ticks per bit. Use `compactAdder` (2-block pitch, 2 ticks per bit). The compact slice is still longer than the best community designs (2 × 6 × 11 blocks with a 2-tick carry): it spends 9 columns on each of its two XNOR units.
 - **Routing is the fragile part.** Wired ORs with many inputs, and nets that must cross, need wider spacing. A circuit that finds no route at any spacing fails with `wire-failed` at the stuck wire.
-- **The barrel ROM is large.** Its decoders and the address head take most of the 2,072 blocks of 16 words. The 106 game ticks of a read come mostly from the comparator chain (one per word) and the strength decoder (up to 14 game ticks per stage).
-- **mc-tick counts every item as stacking to 64.** Fill barrels with 64-stack items for its benches. `barrelRom(words, { item })` computes counts for any item from the game's stack sizes. Only Fabric shows the result for 16-stack or unstackable items.
+- **The barrel ROM reads slowly.** A 16-word read takes 114 game ticks. They come from the address head and the line (2 game ticks per comparator), the word chain (one comparator per word) and the strength decoder (up to 14 game ticks per stage). Small ROMs keep the full three-stage head: 4 words take 82 game ticks.
 - **Wires only.** `c.wire` lays dust and repeaters. It does not lay observer chains or vertical torch towers for logic yet.
 - **Fabric benches are slow.** Each sample costs a `tick step` and one command per probe. The 4-bit adder (3,854 samples) takes about 15 minutes. Confirm on Fabric. Iterate on mc-tick.
