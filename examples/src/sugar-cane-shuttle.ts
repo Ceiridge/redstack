@@ -146,6 +146,7 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil 
     let y = -12;
     for (let i = 0; i < outputChests; i++) {
       f.block(B.chest()).at([HUB_X, y, 0]);
+      f.label([HUB_X, y, 0], "minecraft:paper");
       if (i < outputChests - 1) f.block(B.hopper().outputTo("down")).at([HUB_X, y - 1, 0]);
       y -= 2;
     }

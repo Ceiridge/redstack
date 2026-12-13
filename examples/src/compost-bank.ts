@@ -13,7 +13,7 @@ export function compostBank(segments = 2, recipe = mossCompost.block, feedPerHou
       c.connect(stream.port("out"), cell.port("in"));
       return cell.port("out");
     });
-    const store = c.add(Chest).at([0, -5, 0]);
+    const store = c.add(Chest, { item: "minecraft:bone_meal" }).at([0, -5, 0]);
     c.collect(outputs, store.port("in"));
   });
 }
@@ -31,7 +31,7 @@ export function compostBankScenario(v: ResolveOptions = {}) {
 
 export function compostCellScenario(recipe = mossCompost.block) {
   const r = assembly("compost-cell", (c) => {
-    c.add(SupplyChest, { item: recipe.item }).at([0, 1, 0]).to(CompostCell({ recipe })).to(Chest);
+    c.add(SupplyChest, { item: recipe.item }).at([0, 1, 0]).to(CompostCell({ recipe })).to(Chest({ item: "minecraft:bone_meal" }));
   }).resolve();
   return scenario(r, {
     requires: ["items", "block-updates", "composting"],

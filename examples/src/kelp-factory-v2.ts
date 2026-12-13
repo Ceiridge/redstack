@@ -37,6 +37,7 @@ export function placeModuleV2(f: ComponentBuilder, stems = 7, layers = 6, cells 
   f.block(B.hopper().outputTo("down")).at([ox + origin[0], oy + origin[1] - 1, oz + origin[2]]);
   f.block(B.chest()).at([ox + origin[0], oy + origin[1] - 2, oz + origin[2]]);
   f.note("Surplus kelp collects in this chest.", [ox + origin[0], oy + origin[1] - 2, oz + origin[2]]);
+  f.label([ox + origin[0], oy + origin[1] - 2, oz + origin[2]], "minecraft:kelp");
   // The stem row's exit gate is open to the south and east; kelp flung through it would land on the pocket's walls
   for (const p of [[ex, ey + 1, ez + 1], [ex + 1, ey + 1, ez]] as const) f.block(M.wall).at(p);
   const w = (p: Vec3): Vec3 => [p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]];
@@ -245,6 +246,7 @@ export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PIT
     boxes.push([x, FLOOR, LOADER_Z], [x, FLOOR, LOADER_Z + 1]);
   }
   f.note("Full shulker boxes arrive in these four double chests, the easternmost first (the stream comes from the east).", boxes[0]);
+  for (let n = 0; n < boxes.length; n += 2) f.label(boxes.slice(n, n + 2), "minecraft:dried_kelp_block");
   // Inputs: a lift for each lane, its gate exit over the lane's inlet pocket
   const px = start - 1;
   // From the south too: from the north its stream stood three cells out of the farm

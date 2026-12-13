@@ -81,7 +81,7 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
   // The pumpkin dropper above the player's head closes the north side of the chute's drop cell
   f.add(SettleChute, { item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / SHEARS_USES, double: long, north: false }).attach("out", player.port("mainhand"));
   if (storage === "chests") {
-    for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower).attach("in", player.port(output));
+    for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower, { item: output === "product" ? "minecraft:carved_pumpkin" : "minecraft:pumpkin_seeds" }).attach("in", player.port(output));
   } else {
     // Under the station, where the layout search put them (volume 600, optimal on 2026-12-12). They stay there, so
     // a station built before keeps its layout and takes only the changes of 2026-12-13.
@@ -100,9 +100,10 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
     f.route(player.port("product"), carved.port("in"));
     // Empty boxes as needed: one per 27 stacks. A full box fills one slot of the collecting double chest.
     const BOX = 27 * 64;
-    for (const [loader, perHour, double] of [[seeds, (4 * PUMPKINS_PER_HOUR) / BOX, true], [carved, PUMPKINS_PER_HOUR / BOX, false]] as const) {
+    // The collecting chests' frames show what the full boxes hold
+    for (const [loader, perHour, double, item] of [[seeds, (4 * PUMPKINS_PER_HOUR) / BOX, true, "minecraft:pumpkin_seeds"], [carved, PUMPKINS_PER_HOUR / BOX, false, "minecraft:carved_pumpkin"]] as const) {
       f.add(SupplyChest, { item: "minecraft:shulker_box", perHour, double }).attach("out", loader.port("boxes"));
-      f.add(DoubleChest, { stackSize: BOX }).attach("in", loader.port("out"));
+      f.add(DoubleChest, { stackSize: BOX, item }).attach("in", loader.port("out"));
     }
     // Stock for about four hours, at the feeder chest's height on the west side, so the box does not grow. Chests
     // face east; a left half joins the half south of it. Each chest half sits on a hopper.
@@ -119,6 +120,10 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
     // Shears: 18.9 an hour, as the chute keeps exactly one spare and none despawns. The chute's double chest and one
     // more chest in row x = -2, passing east into the chute's hopper: 81 shears, 4.3 hours, longer than the pumpkins.
     stock(-2, 2, "single", "east");
+    // Item frames: one at each pair of double chests of the pumpkin stock (the north-west chest has no free face of
+    // its own) and one at the shears chest
+    for (const z of [-3, -1]) f.label([[-3, 3, z], [-3, 3, z + 1], [-2, 3, z], [-2, 3, z + 1]], "minecraft:pumpkin");
+    f.label([-2, 3, 2], "minecraft:shears");
     f.note("Pumpkins: fill the double chest over the dropper and the four west of it (270 stacks, about 3.8 hours).", [-2, 3, 0]);
     f.note("Shears: fill this chest and the double chest east of it (81 shears, about 4.3 hours).", [-2, 3, 2]);
   }

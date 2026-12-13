@@ -7,7 +7,7 @@ import { registry } from "@redstack/nucleation";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { compactMossFarm } from "./compact-moss.js";
-import carvingStation, { standLimits } from "./pumpkin-carving-station.js";
+import carvingStation, { carvingStationChests, standLimits } from "./pumpkin-carving-station.js";
 import { barrelsFor, compactLapTicks, compactShape, kelpSmokerStation, stackShape, stationFigures } from "./kelp-smoker-station.js";
 import { containerSignal } from "@redstack/stdlib";
 
@@ -96,6 +96,34 @@ describe("example farms", () => {
       const reach = overlap(cx - 1.3, cx + 1.3, px + 0.375, px + 0.625) && overlap(-0.5, 2.3, py, py + 0.25) && overlap(cz - 1.3, cz + 1.3, pz + 0.375, pz + 0.625);
       assert.ok(reach, `the spare is out of reach from (${cx}, ${cz})`);
     }
+  });
+});
+
+describe("item frames at operator containers", () => {
+  const LABEL_FINDINGS = new Set(["unlabelled-container", "label-no-face", "label-no-item", "frame-forbidden"]);
+  const cases = [
+    ["pumpkin carving station", carvingStation],
+    ["pumpkin carving station with chest towers", carvingStationChests],
+    ...(["stack", "bank", "compact"] as const).map((packing) => [`kelp smoker station (${packing})`, kelpSmokerStation({ packing, smokers: 20 })] as const),
+  ] as const;
+  for (const [name, design] of cases) {
+    it(`${name}: every container the operator fills or empties has a frame with its item`, () => {
+      const r = design.resolve();
+      assert.deepEqual(runChecks(r).filter((d) => LABEL_FINDINGS.has(d.code)).map((d) => d.message), []);
+      assert.ok((r.frames?.length ?? 0) > 0);
+    });
+  }
+  it("pumpkin carving station: pumpkins, shears, empty boxes, the reference droppers and catchers, the pause lever", () => {
+    const r = carvingStation.resolve();
+    const items = (r.frames ?? []).map((f) => f.item.replace("minecraft:", "")).sort();
+    assert.deepEqual(items, [
+      "carved_pumpkin", "carved_pumpkin", "carved_pumpkin", "cobblestone", "cobblestone", "cobblestone", "cobblestone", "pumpkin", "pumpkin", "pumpkin",
+      "pumpkin_seeds", "shears", "shears", "shears", "shulker_box", "shulker_box",
+    ]);
+    // The pause lever's frame hangs right beside the lever
+    const lever = [...r.blocks.values()].find((b) => b.block.id === "minecraft:lever")!.pos;
+    const frame = r.frames!.find((f) => f.labels.some((c) => c.join() === lever.join()))!;
+    assert.ok(Math.max(...frame.at.map((v, k) => Math.abs(v - lever[k]!))) <= 1);
   });
 });
 

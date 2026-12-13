@@ -1,4 +1,4 @@
-import { add, assembly, rotateVec } from "@redstack/core";
+import { add, assembly, rotateVec, sliceLabels } from "@redstack/core";
 import { PITCH, nameTagHub } from "./name-tag-hub.js";
 
 /**
@@ -32,6 +32,8 @@ export function addCellSlice(n: number) {
         f.note(note.text, at);
       }
     }
+    // The item frames the whole build hangs on blocks of the slice, where it hangs them
+    for (const l of sliceLabels(next, (p) => p[0] >= from && p[0] <= to)) f.label(l.cells, l.item, { frame: l.frame });
     const one = nameTagHub(1).resolve();
     const lo = [Infinity, Infinity, Infinity];
     for (const b of one.blocks.values()) for (let k = 0; k < 3; k++) lo[k] = Math.min(lo[k]!, b.pos[k]!);

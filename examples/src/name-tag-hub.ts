@@ -250,6 +250,7 @@ export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
   f.note("Paper goes into these chests.", paperChests[0]);
   f.note("Copper nuggets go into these chests.", nuggetChests[0]);
   f.note("Name tags arrive in these double chests, the eastern ones first.", outputs.at(-2)!);
+  for (let n = 0; n < outputs.length; n += 2) f.label(outputs.slice(n, n + 2), "minecraft:name_tag");
   f.note("The crafters' clock: switch it on once after seeding (step 3).", [CLOCK_X, 1, -5]);
   f.note("Stand here while it runs (AFK): no loose items within reach.", AFK);
   // Where people look: the player's spot, the name tag chests and the crafters' lever (the input chests mark
