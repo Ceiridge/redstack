@@ -212,3 +212,31 @@ Fabric: not run yet (`dff`, `yosys-mux2`, `yosys-counter4`).
 6. **Fan-out cells of one net got the same id** (`clk'`), which the component builder refuses. The second and later ones are numbered.
 7. **Placing the counter took 65 s.** A CPU profile put all of it in the wire router: 29 s in the logic's 18 spacing tries (306 wires, 475,000 search nodes) and 39 s in the four q wires back to the logic (500,000 nodes, up to 200,000 for one wire). A node cost 60–80 µs, because every expanded node rebuilt the string-keyed cell sets of its whole path, asked the world about the same cells again and again, and checked each of its up to 16 moves from scratch. Now each world lookup is made once per cell and wire (cells are small numbers on a grid of the search box), the path's cells are marked incrementally, the checks that do not depend on the next cell run once per node, and a spacing try stops at its first wire without a route. The router expands the same nodes in the same order: every placed design is block for block the same (compared by a hash of the block list for mux2, the full adder, the decoder, the ROM, the 4-bit ripple adder and counter4). Times: counter4 65 s → 8 s, decoder and ROM 5 s → 0.3 s.
    A tie-break that expands deeper nodes first among equal costs needed 3 times fewer nodes for the long q wires, but it picks other wires among the equally short ones, in the farms too. It is not used: the game-tested wires stay as they are.
+
+## Horizon cross-check
+
+**Question.** Does Horizon (docs/experiments/horizon-backend.md) give the same tick-by-tick reports as mc-tick, so that it can stand in while Fabric is busy?
+
+**Setup.** `redstack test examples/dist/logic-benches.js <bench> --backend horizon --parallel 2` on two pool servers, then the same benches on mc-tick, and the two reports compared line by line.
+
+| Bench | Horizon | Same report as mc-tick |
+|---|---|---|
+| compact-full-adder, dff | pass | yes, glitch traces included |
+| register-1, register-4, register-8, register-adder-4 | pass, settle 12, 14, 16, 32 (analysis 12, 14, 16, 38) | yes |
+| barrel-rom-4 (wooden shovels) | pass, settle 74 (analysis 82) | yes |
+| register-file-2x4 | pass, settle 36 (analysis 44) | all lines but one: Horizon lists 4 glitches, mc-tick 6. In one read-address change mc-tick shows a 6-tick dip on q1 and q3 that Horizon does not. Final levels and delays are equal. |
+
+The six benches took 12 minutes on two servers. Horizon is the first run with real stack sizes for the barrel ROM. Fabric is still needed for `game-tested`.
+
+## Shorter slice (open)
+
+**Question.** Can the sum part of `CompactFullAdder` be shorter than its two 9-column XNOR units, with the 2-tick carry kept?
+
+**What was found on paper (not built yet).**
+
+- The sum needs only the net of unit 1 (NOT P = K OR G) and NOT carry in. S = XOR(NOT P, NOT cin) takes three torches as NOR gates: T1 = NOR(NOT P, NOT cin), Y1 = NOR(NOT P, T1), Y2 = NOR(NOT cin, T1), S = Y1 OR Y2. That is 3 torches instead of the second unit's 5 torches and 2 repeater pairs, and carry in → sum would fall from 12 to 6 game ticks.
+- A comparator XOR still cannot tile: a comparator facing x shares its sides with the neighbour's copy, and one facing z forms a chain from slice to slice (the carry chain is the only useful one). This holds for every translation-symmetric slice. Alternating two slice types (as the register does) would allow it, but at the cost of two layouts.
+- Every placement tried by hand failed on the same cells: unit 1 has only one exit for NOT P (the repeater at E(7,4)), NOT cin only leaves the carry node through the torch on top, and the kill line (O plane, x 2–7, y 3–6) forbids dust and torches at E(3..7, 5..6) and O(6..7, 5..6). The torch outputs of T1 point up or sideways, while the line supports that carry the other input lie below the lines.
+- A 2026 community design by RubenHillier fits a 2 × 6 × 8 box with torches and dust only, using an XOR without its last torch as an XNOR, and two XNORs for the sum. It tiles with a gap between adders, so not on a 2-block pitch.
+
+**Next step.** A small layout search over the E and O planes (the plane rules in docs/LOGIC.md as constraints, mc-tick as the check) instead of hand placement, or moving the carry comparator into the E plane so that the net can feed its side and the kill line disappears (G must then reach the comparator).
