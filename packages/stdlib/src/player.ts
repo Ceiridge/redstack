@@ -70,9 +70,13 @@ export const AfkClicker = component(
     const stop = c.block(M.wall).at([0, 0, -1]);
     c.essential([stop], "keeps the player within reach of the spare tool (docs/experiments/pumpkin-carving.md, 2026-12-13)");
 
-    // P: the backstop the offhand places against, the piston above, the hopper below. Walls beside P are not
-    // needed (redstack shrink, 2026-12-12).
+    // P: the backstop the offhand places against, the piston above, the hopper below. A drop that the hopper does
+    // not take at once is pushed out of P by the piston head or the next block. The walls beside P leave it only
+    // one way out, west onto the guard and into the drop hoppers, instead of onto the floor below
+    // (docs/experiments/pumpkin-carving.md, 2026-12-13).
     c.block(M.support).at([reach + 1, 0, 0]);
+    const sides = [c.block(M.wall).at([reach, 0, -1]), c.block(M.wall).at([reach, 0, 1])];
+    c.essential(sides, "a drop that the hopper under P misses lands in the drop hoppers, not on the floor (docs/experiments/pumpkin-carving.md, 2026-12-13)");
     const piston = c.block(B.piston().pushing("down")).at([reach, 1, 0]);
     const collector = c.block(B.hopper().outputTo("down")).at([reach, -1, 0]);
 
