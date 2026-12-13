@@ -428,6 +428,43 @@ The break-storm bounds come from the first run: 80 % of its rate, and no more th
 - A player with a free inventory slot in the AFK cell collects a pair every 36 game ticks until the slot is full. The station's note says to keep every slot full.
 - When the shears run out, the clock fires the empty dropper every 36 game ticks. It makes a click, which the sensors (tuned to shearing) do not hear.
 
+## Glass under the player and a pause lever (2026-12-13)
+
+The user rebuilt the station from the despawn-race schematic (188 blocks) and found two problems.
+
+**1. The box supply chest did not open.** The layout search had put the seed loader's supply chest (empty shulker boxes, filled by hand) at (0,-2,0), right under the block the AFK player stands on, `M.accent` (stone). A chest does not open when the block above it conducts redstone: `ChestBlock.isChestBlockedAt` → `isBlockedChestByBlock` asks `isRedstoneConductor` of the block above (26.3 game code, read with `javap`); `EnderChestBlock` does the same, and a double chest needs both halves free.
+- **Fix:** `AfkClicker` always puts `M.window` (glass) under the player. The window class conducts nothing in any palette (checked against the game tables in `palettes.test`), so the chest opens in the deepslate variant too. No option: the drop hoppers always run under the player, and containers often sit there.
+- **Check:** `blocked-lid` (error) reports every chest, trapped chest and ender chest under a conductor, and every shulker box with an operator viewpoint or a note at it whose lid faces a block with a collision box (`ShulkerBoxBlock.canOpen`). A chest nobody opens accepts the code. `palettes.test` runs it over every example, plain and in deepslate with decoration.
+- **Other hits:** none in a chest that people open. The kelp factory v2 and the kelp smoker station use waterlogged chests as water sources and item stops in their inlets (42 hits in the 6-module factory); they now accept the code, and the add-module slice carries the acceptances along.
+
+**2. A pause for the spare shears.** While the player stands by without carving, the spare on the plate despawns every 6,000 game ticks and the torch clock drops the next: 12 shears an hour (about 2,400 $/h at 204 each).
+- **Candidates:** a lever on the dropper keeps it powered, so the clock's edges no longer fire it. But switching it on is a rising edge when the clock is in its off half: one more pair drops. It also locks the feeding hopper.
+- **Chosen:** a lever on the east face of the plate's support S0, at (1,0,1) (player's feet at (0,0,0), looking east). It powers S0 exactly as a pressed plate does: the torch goes out and the clock stands still. Switching on is a falling edge at the dropper, so it drops nothing. Switched off, S0 is free: on an empty plate the torch relights and a pair drops at once; a pair on the plate keeps S0 powered.
+- **Neighbours:** the lever powers only S0. Its other neighbours are air, the player's front cell (1,0,0) and the plate's east wall (1,1,1), a plain block it does not power. S0's neighbours are the plate, the torch (meant), the clock's last repeater (which points into S0 and does not read it) and air. The chute's dropper, its hopper, the pumpkin feeder's dropper and the closed drop cell are not next to the lever or S0. No quasi-connectivity: no dropper or piston has S0 or the lever beside the cell above it.
+- **Reach:** the operator flips it from the AFK cell, aiming at the lever's north part past S0 (the fake player does so in the runner). From the east, a ray to the lever hits the plate's east wall.
+- 189 blocks (+1), the same 10 × 10 × 6 box. The lever is saved off.
+
+**Results (Fabric, `scripts/carving-station-run.mjs pause` unless named):**
+
+| Test | Result |
+|---|---|
+| (a) Pause on while a pair lies on the plate, pair taken away: 12,000 game ticks with an empty plate | 0 shears left the stock, 0 loose items; torch off, dropper idle, the chute's hopper not locked |
+| (a) Carving during the pause, 800 game ticks | 50 carved, the offhand stayed at 33 pumpkins: the feeder dropped one per carving |
+| (b) Pause off, plate empty | the pair pressed the plate 17 game ticks later; 1 pair in the 3,000 game ticks after |
+| (b) Pause on and off with a pair on the plate | 0 pairs dropped in 1,800 game ticks |
+| `settle-chute-paused` (chute alone, mc-tick and Fabric): first item on the plate, pause on, it despawns | stock 26 for 12,000 game ticks, nothing on the ground at the end |
+| `settle-chute-resume` (mc-tick and Fabric): paused until the item despawned, then off | exactly one more item, on the plate |
+| `pumpkin-carving-station` and `-deepslate` (2 × 6,000) | 4,507 carved/h, 17,971 seeds/h, each item in its own path |
+| `-stuck-start`, `-hand-pickup` | 4,507 carved/h each |
+| `-break-storm` | 1,526 carved/h for 778 shears/h, as before |
+| `settle-chute-idle` (Fabric) | 5 pairs in 30,000 game ticks, as before |
+| `-shears` (72,000 game ticks) | 4,500 carved/h, 18,000 seeds/h, 18.5 shears/h |
+| `race` runner, lever off (K = 20, 120, 220; 9999) | next pair 18 game ticks after the despawn release; after each forced break 75 carved in 1,200 game ticks (full rate), a pair on the plate |
+
+**Wrong turns:**
+- The first pause run took the spare away and then switched the lever on. Taking it away released the plate, which dropped the next pair at once; that pair landed during the pause and looked like a pause that leaked. Now the lever goes on while the pair lies there.
+- The first `settle-chute-paused` scenario switched the lever from the east (the default cell for `use`): the ray hit the wall above the lever, nothing switched, and the run looked like the idle chute. The scenarios now switch it from the cell north of it.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
