@@ -34,7 +34,10 @@
  *   the dropper above the player, which drops one pumpkin into the offhand.
  * - **Shears:** Exactly one spare pair lies on a raised pressure plate south of the player, at waist height. When the
  *   shears in hand break, the player picks it up. The plate releases, a torch under it lights and fires the dropper
- *   beside the web, and the new pair sinks through the web onto the plate. No spare lies long enough to despawn.
+ *   south of the plate, and the new pair falls through a closed cell onto the plate (15 game ticks). No spare lies
+ *   long enough to despawn while the player carves. The torch is also a torch clock: while the plate stays empty it
+ *   drops another pair every 36 game ticks, so the chute recovers by itself when a pair was taken before it landed
+ *   or a release was missed (docs/experiments/pumpkin-carving.md, 2026-12-13, despawn race).
  *   The plate's support block and a block north of the player hold the player between z = 0.3 and 0.7: from every
  *   such spot the player reaches the spare and never holds the plate down. The player's other slots must hold full
  *   stacks, or a spare is taken at once; one slot of a few seeds and one of a few carved pumpkins catch stray drops,
@@ -73,7 +76,8 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
   const pumpkins = f.add(PulseFeeder, { item: "minecraft:pumpkin" }).attach("out", player.port("offhand"));
   f.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
   const long = storage === "shulkers";
-  f.add(SettleChute, { item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / SHEARS_USES, double: long }).attach("out", player.port("mainhand"));
+  // The pumpkin dropper above the player's head closes the north side of the chute's drop cell
+  f.add(SettleChute, { item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / SHEARS_USES, double: long, north: false }).attach("out", player.port("mainhand"));
   if (storage === "chests") {
     for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower).attach("in", player.port(output));
   } else {
@@ -128,7 +132,7 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
     ? "Step 2 – Build with Litematica. Fill the two marked barrels exactly as their notes say (the comparators must give 6, the frequency of shearing), the shulker loaders' reference droppers and the two catcher hoppers in the seed lanes as their notes say. The copper bulb may be lit or not."
     : "Step 2 – Build with Litematica. Fill the two marked barrels exactly as their notes say (the comparators must give 6, the frequency of shearing). The copper bulb may be lit or not.");
   f.note("Step 3 – Inventory: shears in hotbar slot 1 (selected); about 32 pumpkins in the offhand, not a full stack, so an extra pumpkin from the feeder goes there; one slot with a few pumpkin seeds and one with a few carved pumpkins; every other slot a FULL stack of anything. Then a stray drop never takes the empty hand when the shears break, and a free slot never takes the spare shears early.");
-  f.note("Step 4 – Press the button on the block under the pressure plate (south of you): one pair of shears sinks onto the plate. Press it again whenever the plate is empty and nothing sinks through the web (for example after you took a pair by hand with a free slot: you then also take the next one from the web). Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click (the game window must keep focus). Do not sneak.");
+  f.note("Step 4 – Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click (the game window must keep focus). Do not sneak. A pair of shears drops onto the plate south of you by itself, and another every 2 seconds while the plate is empty: with a free inventory slot you collect them, so keep every slot full.");
   f.note(stockNote);
   f.delivers("minecraft:carved_pumpkin", PUMPKINS_PER_HOUR, "measured", "docs/experiments/pumpkin-carving.md: 4,500/h for 3 h 50 min with shulker storage, until the pumpkin stock ran out");
   f.delivers("minecraft:pumpkin_seeds", 4 * PUMPKINS_PER_HOUR, "game-mechanic", "4 per carving, all collected in the test");
@@ -164,6 +168,20 @@ export interface CarvingTest {
    * spares as before.
    */
   readonly handPickup?: boolean;
+  /**
+   * The chute starts stuck: the plate is empty, the dropper is triggered and full, nothing falls. That is the state
+   * after a release edge was eaten or a pair was taken in flight, and the state a chute is built in: the torch lights
+   * while the dropper is still empty and fires it empty (checked on Fabric: the dropper is triggered after placement).
+   * Nobody throws the first pair. The player starts with shears that break after 8 carvings. A chute that only fires
+   * on the plate's release never delivers a pair.
+   */
+  readonly stuckStart?: boolean;
+  /**
+   * Shears with this damage in the stock: they break every few carvings, so pairs are often taken before they land
+   * (the despawn race of 2026-12-13 many times over). Damage 236 gives a break every 2 carvings. The station must
+   * keep carving at `minCarvedPerHour` at least: a chute that waits for a pair that never landed stops.
+   */
+  readonly storm?: { readonly damage: number; readonly minCarvedPerHour: number };
 }
 
 /**
@@ -258,9 +276,10 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
     ...(empty ? { empty } : {}),
     ...(standAt ? { standAt } : {}),
   });
+  // A chute with a button (2026-12-13 and before) needs the first pair by hand; one that re-fires drops it itself
   const button = [...r.blocks.values()].find((b) => b.block.id === "minecraft:stone_button" && b.instanceId.startsWith("SettleChute"))?.pos;
-  if (test.handPickup && !button) throw new Error("carvingStationScenario: handPickup needs the chute's button.");
-  const shears = spares ? `minecraft:shears[damage=${spares.spareDamage}]` : "minecraft:shears";
+  const damage = spares?.spareDamage ?? test.storm?.damage;
+  const shears = damage !== undefined ? `minecraft:shears[damage=${damage}]` : "minecraft:shears";
   return scenario(r, {
     requires: ["items", "block-updates", "redstone", "fake-player"],
     world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
@@ -278,20 +297,18 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
       ...chestsOf("SupplyChest").map((at) => ({ type: "insert" as const, at, item: "minecraft:shulker_box", count: 27, stack: 1 })),
       // Strays while the seed hoppers are empty: they pass on into the lanes at once
       ...(test.straysPerHour ? [{ type: "drop" as const, at: guard, item: carved, count: 30 }, { type: "wait" as const, ticks: 300 }] : []),
-      hold("minecraft:shears"),
-      // One spare on the plate, thrown while the player holds shears
-      { type: "drop", at: chute, item: "minecraft:shears", count: 1 },
+      hold(test.stuckStart ? "minecraft:shears[damage=230]" : test.storm ? shears : "minecraft:shears"),
+      // One spare on the plate, thrown while the player holds shears, where the chute does not drop the first itself
+      ...(button && !test.stuckStart ? [{ type: "drop" as const, at: chute, item: test.storm ? shears : "minecraft:shears", count: 1 }] : []),
       // The player stops for longer than an item lives, then starts again with shears that break after 8 carvings
       ...(spares
         ? [{ type: "wait" as const, ticks: 200 }, { type: "stop-use" as const }, { type: "wait" as const, ticks: spares.idleTicks }, hold("minecraft:shears[damage=230]")]
         : []),
-      // Two free slots take the spare and the next one from the web; the button drops another; then AFK as usual
+      // Two free slots take the spare and the next ones before they land; then the player fills the slots and carves on
+      // with shears that break after 8 carvings: the chute must have a pair ready without help
       ...(test.handPickup
         ? [{ type: "stop-use" as const }, hold("minecraft:shears", 2), { type: "wait" as const, ticks: 600 }, { type: "stop-use" as const },
-          // The player fills the free slots again, then presses the button from the cell east of theirs (the plate's
-          // east wall stands above the button) and waits until the new pair lies on the plate
-          hold("minecraft:shears"), { type: "stop-use" as const },
-          { type: "use" as const, at: button!, from: [1, 0, 0] as Vec3 }, { type: "wait" as const, ticks: 600 }, hold("minecraft:shears[damage=230]")]
+          hold("minecraft:shears"), { type: "stop-use" as const }, { type: "wait" as const, ticks: 600 }, hold("minecraft:shears[damage=230]")]
         : []),
     ],
     feeds: test.straysPerHour ? [{ at: guard, item: carved, perHour: test.straysPerHour }] : [],
@@ -302,9 +319,9 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
       groups: { carved: paths.carved, seeds: paths.seeds, catchers: paths.catchers, seedBoxes: paths.seedBoxes },
     },
     expectations: [
-      { type: "rate-at-least", item: carved, perHour: 0.95 * PUMPKINS_PER_HOUR },
-      // Strays add to the carved pumpkins counted
-      ...(test.straysPerHour ? [] : [{ type: "matches-flow-model" as const, tolerance: 0.05 }]),
+      { type: "rate-at-least", item: carved, perHour: test.storm?.minCarvedPerHour ?? 0.95 * PUMPKINS_PER_HOUR },
+      // Strays add to the carved pumpkins counted; in a storm of breaks the player waits for shears
+      ...(test.straysPerHour || test.storm ? [] : [{ type: "matches-flow-model" as const, tolerance: 0.05 }]),
       // Consumption is a negative rate of the stock
       ...(countShears ? [{ type: "rate-at-least" as const, item: "minecraft:shears", perHour: -shearsPerHour }] : []),
       // Every item in its own path, nothing on the ground but the spare on its plate and seeds on their way in

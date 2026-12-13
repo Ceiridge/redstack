@@ -18,6 +18,7 @@ import {
   KelpBonemealCore,
   PatternCrafter,
   PlayerPickup,
+  SETTLE_CHUTE_REFIRE_TICKS,
   SettleChute,
   SupplyChest,
   cactusGrowthPerHour,
@@ -115,23 +116,35 @@ describe("HopperLine", () => {
 });
 
 describe("SettleChute", () => {
-  // The dropper must fire only when the plate releases. An observer on the plate fired on both edges and kept a
-  // second item there that despawned (docs/experiments/pumpkin-carving.md); mc-tick scenario settle-chute-idle.
-  it("drives the dropper with the plate's inverted level, not with edges", () => {
+  // The dropper must fire when the plate releases and again while it stays empty, never while an item lies there. An
+  // observer on the plate fired on both edges and kept a second item that despawned; the release alone left the chute
+  // stuck when a falling item was taken (docs/experiments/pumpkin-carving.md, 2026-12-12 and 2026-12-13).
+  it("drives the dropper with a torch clock that the pressed plate holds", () => {
     const r = assembly("chute", (c) => void c.add(SettleChute).at([0, 0, 0])).resolve();
     const at = new Map([...r.blocks.values()].map((b) => [key(b.pos), b.block]));
     const id = (p: readonly [number, number, number]) => at.get(key(p))?.id;
-    assert.equal([...r.blocks.values()].filter((b) => /observer|repeater|comparator|redstone_wire/.test(b.block.id)).length, 0);
     assert.equal(id([0, 0, 0]), "minecraft:oak_pressure_plate");
-    assert.equal(id([0, 1, 0]), "minecraft:cobweb");
     // A torch on the plate's support (which the pressed plate powers) powers the block under the dropper
     const torch = at.get(key([0, -1, 1]));
     assert.equal(torch?.id, "minecraft:redstone_wall_torch");
     assert.equal(torch?.props["facing"], "south", "the torch hangs on the plate's support");
+    // The loop: a repeater out of the torch, two dust, a repeater back into the support; 4 + 4 × 8 = 36 game ticks
+    assert.equal(id([-1, -1, 1]), "minecraft:repeater");
+    assert.equal(at.get(key([-1, -1, 1]))?.props["facing"], "east", "the repeater reads the torch (a repeater's facing is its back)");
+    assert.equal(id([-1, -1, 0]), "minecraft:repeater");
+    assert.equal(at.get(key([-1, -1, 0]))?.props["facing"], "west", "the repeater powers the plate's support");
+    const delays = [[-1, -1, 1], [-1, -1, 0]].map((p) => Number(at.get(key(p as [number, number, number]))?.props["delay"]));
+    assert.equal(4 + 4 * delays.reduce((a, b) => a + b, 0), SETTLE_CHUTE_REFIRE_TICKS);
+    assert.ok(SETTLE_CHUTE_REFIRE_TICKS > 17, "an item lands 14–17 game ticks after the drop: the next drop must come later");
+    // No web: the drop cell is empty and closed on every side but the dropper's
+    assert.equal([...r.blocks.values()].filter((b) => b.block.id === "minecraft:cobweb").length, 0);
+    assert.equal(id([0, 1, 0]), undefined);
+    for (const p of [[-1, 1, 0], [1, 1, 0], [0, 2, 0], [0, 1, -1]] as const) assert.ok(id(p), `the drop cell is open at (${p.join(",")})`);
     assert.equal(id([0, 1, 1]), "minecraft:dropper");
-    assert.equal(at.get(key([0, 1, 1]))?.props["facing"], "north", "the dropper drops into the web");
+    assert.equal(at.get(key([0, 1, 1]))?.props["facing"], "north", "the dropper drops into the drop cell");
+    // Nothing but the south wall under it powers the dropper; the plate is not beside it
     const around = (["north", "south", "east", "west", "up", "down"] as const).map((d) => at.get(key(add([0, 1, 1], DIR_VECTORS[d]))));
-    assert.deepEqual(around.filter((b) => b && /redstone|repeater|comparator|observer|lever|button/.test(b.id)).map((b) => b!.id), []);
+    assert.deepEqual(around.filter((b) => b && /redstone|repeater|comparator|observer|lever|button|pressure_plate/.test(b.id)).map((b) => b!.id), []);
     // Alone its port is unconnected; nothing else may be reported
     assert.deepEqual(errorsAndWarnings(r).filter((d) => d.code !== "unconnected-port"), []);
   });
