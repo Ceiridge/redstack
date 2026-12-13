@@ -347,11 +347,92 @@ The unit test `SettleChute` in `packages/stdlib/src/stdlib.test.ts` fails if an 
 - A `/kill` of items next to the station is an `entity_die` vibration (frequency 15). Sculk sensor B hears it while it is "deaf", so it fires the piston and the pumpkin feeder. The runner moves items away before it kills them. Mob deaths within 8 blocks of the station do the same on a real server.
 - A fake player stands where it is put. The scenarios now place it at the edges that the blocks let a real player reach (`standLimits`).
 
+## Despawn race: a chute that recovers by itself (2026-12-13)
+
+**Question:** The user's station stopped "after a delay": the player had no shears, the dropper was full, the user never had a free slot and never held more than one pair. Does a despawned spare explain it? And can the chute recover by itself from every state in which the plate stays empty, whatever caused it?
+
+**Hypothesis (the user's):**
+1. The spare lies on the plate for more than 6,000 game ticks and despawns. In normal operation it lies 238 × 16 = 3,808 game ticks, so a pause of a few minutes is enough.
+2. The plate releases, and the dropper drops a new pair into the web.
+3. The shears in hand break while that pair sinks. The main hand is free, so the player takes the pair out of the web.
+4. The plate never presses. The torch stays lit and the dropper stays triggered, so it never gets a new rising edge. At the next break the player has no shears.
+
+The same end state follows from any other cause that leaves the plate empty: a pair taken by hand, a release edge that the dropper misses, a pair that lands beside the plate. So the fix must not depend on the cause.
+
+**Method:**
+- `scripts/carving-station-run.mjs race` on Fabric. The age of the spare on the plate is set so that it despawns 400 game ticks later, while the station carves. K game ticks after the plate releases, the shears in hand are replaced by a pair with damage 237, which breaks at the next carving. Then the pair the player took lasts 238 carvings; the runner waits 4,408 game ticks and 1,200 more.
+- The 2026-12-12 chute was built from commit c3de62b, the 2026-12-13 chute from this branch before the change.
+- `landing` mode: one drop at a time, 80 drops per variant. The pair counts as landed when the plate is pressed.
+
+**Results: the race (Fabric):**
+
+| Chute | Time from release to the next pair on the plate | K (game ticks) | Pair in hand | After it wore out |
+|---|---|---|---|---|
+| 2026-12-12 (dropper above the web) | 514 | 20, 150 | taken from the web after 33 and 154 game ticks | 0 carved in 1,200 game ticks; 9 shears in the dropper; torch lit, dropper triggered, plate empty |
+| 2026-12-13 (dropper beside the web) | 359 | 20, 60, 150, 300 | taken from the web after 154–314 game ticks (out of reach for the first 150) | the same, in every round |
+| new (torch clock, no web) | 19 | 0, 6 | taken before it landed, 15 game ticks after the release | the next pair came by itself: 75 carved in 1,200 game ticks (full rate), a pair on the plate |
+| new | 19 | 12 | from the plate | the same |
+
+The hypothesis holds: every forced break in the sink window left the old chutes stuck, with the dropper full. The user's server cannot be checked, so this is a cause that fits all observations, not a proof that it was theirs.
+
+**Candidates:**
+
+| Candidate | Blocks vs. 179 | Covers | What remains |
+|---|---|---|---|
+| Button on the plate's support (2026-12-13) | 0 | any stuck state, by hand | someone must notice and press it |
+| Web one block higher, out of pickup reach | +3, one layer more on top | nothing: an empty-handed player still takes the pair as it falls through reach to the plate | the whole sink time is still a window |
+| Detector for "carving stopped" on the sensor pulse, which blinks the plate's torch on both edges | about +7, beside the sensors | a pair taken in flight and a missed edge, once carving stops | no recovery after the stock ran out (nothing carves); each recovery costs a stop; a pause while a pair falls drops a second one |
+| Slow hopper clock (two hoppers, two comparators, two sticky pistons, a redstone block) into the plate's support, web kept | about +10 | everything; a square wave with each half longer than the sink (about 500 game ticks) never drops a second pair | moving pistons, always running; no room for it beside the chute without locking the seed hoppers |
+| Despawn clock: a cobblestone on a second plate | about +7 and a stock of cobblestone | everything, within 6,000 game ticks | it gives pulses, not a level: about 6 % of releases get a second pair; 12 cobblestone/h |
+| **Torch clock on the plate's support, no web, closed drop cell (chosen)** | **+9 (188)** | **everything, within 36 game ticks** | **none found. A player with a free slot in the AFK cell collects a pair every 36 game ticks.** |
+
+**Why the web had to go:** a re-fire is only safe if its period is longer than the time a pair needs to land. With the web that is 358–412 game ticks (10 drops), longer than any torch clock. Without the web:
+
+| Drop cell | Landed on the plate | Game ticks from the torch's relight to the press |
+|---|---|---|
+| web (2026-12-13) | 10 of 10 | 358–412 |
+| no web, open | 60 of 80; 20 lay on top of the walls west and east of the plate | 13–19 |
+| no web, closed on the west, east and top | **80 of 80** | **14–17** |
+
+The dropper throws the pair north at 0.2–0.3 blocks per game tick, 0.2 ± 0.1 upwards and up to 0.1 sideways. In the closed cell it hits the pumpkin dropper above the player's head (north), the new blocks (west, east, top), and falls straight onto the plate.
+
+**Design (`SettleChute`):**
+- The wall torch on the plate's support is lit while the plate is empty. A repeater west of it (delay 4), two dust and a repeater west of the support (delay 4) lead its signal back into the support: a torch clock with a period of 4 + 4 × 8 = 36 game ticks. Each relight fires the dropper.
+- A pressed plate holds the support powered, so the clock stands still and the torch stays off.
+- A pair lands 14–17 game ticks after the drop, before the next relight at 36. So a second pair never follows one that lands.
+- Recovery: a pair taken before it landed, a missed edge, a despawn, a stuck start: the next pair drops within 36 game ticks. The chute also drops the first pair after it is filled; the button is gone.
+- The plate stays raised (the player's body cannot press it), and the block north of the AFK cell stays.
+- 13 blocks changed: −2 (web, button), +11 (2 repeaters, 2 dust, 4 supports, 3 blocks closing the drop cell). 188 blocks, the same 10 × 10 × 6 box.
+
+**Scenarios (Fabric):**
+
+| Scenario | 2026-12-13 chute | New chute |
+|---|---|---|
+| `pumpkin-carving-station-stuck-start`: built as is (the torch fired the empty dropper while it was built), nobody throws the first pair, the hand's shears break after 8 carvings | 0 carved/h | 4,507 carved/h, 17,971 seeds/h |
+| `pumpkin-carving-station-hand-pickup`: a player with two free slots takes the spare and the next ones, then fills the slots; nobody presses a button | 0 carved/h | 4,507 carved/h |
+| `pumpkin-carving-station-break-storm`: every pair breaks after 2 carvings, so pairs are taken before they land again and again | 0 carved/h | 1,526 carved/h for 778 shears/h: 1.96 carvings per pair, no pair wasted |
+| `pumpkin-carving-station` and `-deepslate` (2 × 6,000 game ticks) | 4,507 carved/h | 4,507 carved/h, 17,971 seeds/h, each item in its own path |
+| `pumpkin-carving-station-shears` (72,000 game ticks) | 4,500 carved/h, 18.5 shears/h | 4,500 carved/h, 18,000 seeds/h, 18.5 shears/h |
+| `pumpkin-carving-station-strays` | – | 4,732 carved/h counted (strays included), 17,987 seeds/h, no stray in a seed box |
+| `pumpkin-carving-station-spares-north` (stop of 6,500 game ticks) and `-south` (stop of 13,000, more than 10 minutes: the spare despawns twice), then breaks every 38 carvings | – | 4,503 carved/h, 117.8 shears/h each, as computed for 38 carvings per pair |
+| mc-tick `settle-chute-idle` (the chute alone, 30,000 game ticks, no first pair by hand) | – | 5 pairs, one per item lifetime; one on the plate |
+
+The break-storm bounds come from the first run: 80 % of its rate, and no more than 0.55 shears per carving at that rate.
+
+**Wrong turns:**
+- The first landing runner fired the dropper with a redstone block beside the plate's support. A redstone block does not power a solid block, so nothing fired; the misses it counted were pairs that the plate's release had dropped before. The runner now takes the torch away while it clears the area and puts it back to fire once.
+- `stuck-start` first set the dropper to `triggered=true` by command. The command failed: the dropper was triggered already, because the torch fired it empty while the station was built. That is the state every new build starts in.
+- The break storm first passed on the old chute: the scenario threw a new pair onto the plate, which lasted 3,808 game ticks. Scenario drops now take item components (`minecraft:shears[damage=236]`).
+
+**Limits:**
+- A player with a free inventory slot in the AFK cell collects a pair every 36 game ticks until the slot is full. The station's note says to keep every slot full.
+- When the shears run out, the clock fires the empty dropper every 36 game ticks. It makes a click, which the sensors (tuned to shearing) do not hear.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
 - **Server rules:** Whether DonutSMP allows AFK right-clicking.
 - **Sneaking:** The player must not sneak. A sneaking player who holds an item skips the block's own use, and carving is the pumpkin's use. Tested on 2026-12-12: 0 carvings in 1,200 game ticks while sneaking, 73 after standing up. Without sneaking, other players see the name tag through walls within 64 blocks. Building at the bottom of the world keeps it out of their range.
 - **Storage:** 350 stacks per hour leave the station. The towers hold about 50 minutes of seeds and 90 minutes of carved pumpkins. Selling that much is untested on DonutSMP.
-- **Pickup reach:** Settled on 2026-12-13: blocks north and south of the AFK cell hold the player where the spare is in reach (see above).
+- **Pickup reach:** Settled on 2026-12-13: blocks north and south of the AFK cell hold the player where the spare is in reach (see above). A pair taken before it lands no longer stops the chute (despawn race).
 - **Hopper timing on DonutSMP:** whether its hoppers take items from above in every game tick, as vanilla does, is not known. The walls beside P and the catchers make a late hopper harmless.

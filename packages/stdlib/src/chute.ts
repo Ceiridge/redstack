@@ -1,66 +1,75 @@
 /**
  * Dropper feeds that put single items where a player picks them up.
  *
- * A dropper throws its item with a sideways kick of up to 0.1 blocks per game tick, so an item dropped onto a small
- * spot sometimes lands beside it. A cobweb under the dropper takes all its speed: the item sinks straight down, about
- * 17 seconds per block (docs/experiments/pumpkin-carving.md).
+ * A dropper throws its item with a kick of up to 0.1 blocks per game tick sideways and 0.2 ± 0.1 upwards, so an item
+ * dropped onto a small spot sometimes lands beside it. A closed drop cell stops it: the item hits the walls and falls
+ * straight down (docs/experiments/pumpkin-carving.md, 2026-12-13).
  */
 
 import { B, M, component } from "@redstack/core";
 
+/** Game ticks between two drops while the chute's plate stays empty: 4 + 4 × (2 repeaters at delay 4) */
+export const SETTLE_CHUTE_REFIRE_TICKS = 36;
+
 /**
- * Keeps exactly one item lying on a pressure plate at the origin, e.g. a spare tool beside an AFK player. When the
- * player takes it, the plate releases and the dropper drops the next item, which sinks through a cobweb onto the
- * plate. Walls close the plate's west, east and south sides; the player stands on the north side, one level lower.
+ * Keeps exactly one item lying on a pressure plate at the origin, e.g. a spare tool beside an AFK player, and recovers
+ * by itself from any state in which the plate stays empty. Walls close the plate's west, east and south sides; the
+ * player stands on the north side, one level lower.
  *
  * - **Raised plate:** the plate lies on a solid block S0 at the player's feet level. The player's body cannot reach
  *   the plate (S0 stops it 0.06 blocks short of the plate's detection box), so a player who stands against S0 never
- *   holds the plate down. A plate at foot level was pressed by a player who stood in the south part of the AFK cell:
- *   the plate never released, and after the next break there was no spare (docs/experiments/pumpkin-carving.md,
- *   2026-12-13).
- * - **Trigger:** a pressed plate strongly powers S0. A wall torch on S0's south face is therefore lit only while
- *   the plate is empty; it powers the block above it, the plate's south wall, and that block fires the dropper
- *   beside it. Only a release fires the dropper, so a second item never lies there to despawn.
- * - **Drop:** the dropper south of the web drops north into the web; the web stops the item at once and it sinks
- *   straight onto the plate.
- * - **Button:** a stone button on the support turns the torch off for a moment, so the dropper drops one item. It
- *   drops the first item, and it restarts the chute if an item was taken from the web before it reached the plate:
- *   then the plate never pressed, the torch stays lit, and without a new edge the dropper never fires again (a
- *   player with a free slot beside the chute takes the sinking item; docs/experiments/pumpkin-carving.md,
- *   2026-12-13). While an item lies on the plate the button does nothing.
+ *   holds the plate down (docs/experiments/pumpkin-carving.md, 2026-12-13).
+ * - **Re-fire while empty:** a wall torch on S0's south face is lit while the plate is empty; it powers the block
+ *   above it, the plate's south wall, and that block fires the dropper on it. The torch is also a torch clock: two
+ *   repeaters lead its signal around the west side back into S0, so while the plate stays empty the torch goes off
+ *   and on again every 36 game ticks and the dropper drops another item. A pressed plate holds S0 powered and the
+ *   clock still. An item lands 14–17 game ticks after the drop, before the next one, so a second item never follows
+ *   it. Whatever left the plate empty – the item taken before it landed, a release edge the dropper missed, a
+ *   despawn – the next item comes within 36 game ticks. The plate's release alone (the chute of 2026-12-13) left
+ *   the chute stuck when the player took a falling item: the despawn race (docs/experiments/pumpkin-carving.md).
+ * - **Drop cell:** the dropper south of the cell above the plate throws north into it. Blocks west, east and above it,
+ *   and a full block north of it (`north`, or the neighbour's block, such as a dropper above the player's head), stop
+ *   the item; it falls onto the plate. A cobweb there (before) took 360–410 game ticks to let an item through,
+ *   longer than any torch clock; in 80 drops through the closed cell, 80 landed on the plate.
  *
- * Ports: `out` (items): the plate. Fill the chest with the items and press the button for the first one.
+ * Ports: `out` (items): the plate. Fill the chest with the items; the first one drops by itself.
  */
 export const SettleChute = component(
   {
     name: "SettleChute",
-    description: "Dropper, cobweb and a raised pressure plate: keeps exactly one item lying on the plate. Out: the plate.",
+    description: "Dropper, closed drop cell, raised pressure plate and a torch clock: keeps exactly one item on the plate and drops another every 36 game ticks while it is empty. Out: the plate.",
     status: "game-tested",
-    params: { item: "minecraft:shears", perHour: 19, double: false },
+    params: { item: "minecraft:shears", perHour: 19, double: false, north: true },
   },
-  (c, { item, perHour, double }) => {
+  (c, { item, perHour, double, north }) => {
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     // S0: carries the plate and stops the player's body before the plate's detection box
     const support = c.block(M.wall).below(plate);
     const walls = [c.block(M.wall).nextTo(plate, "west"), c.block(M.wall).nextTo(plate, "east")];
     // The south wall is the torch's output block: the torch powers the block above it
     const south = c.block(M.wall).nextTo(plate, "south");
-    c.block(B.of("minecraft:redstone_wall_torch", { facing: "south", lit: true })).nextTo(support, "south");
-    const button = c.block(B.of("minecraft:stone_button", { face: "wall", facing: "east", powered: false })).nextTo(support, "east");
-    c.note("Press to drop one item onto the empty plate: the first one, or a new one when the plate stays empty (an item taken from the web never pressed it).", button);
-    const web = c.block(B.of("minecraft:cobweb")).above(plate);
-    // Without them a spare now and then lands beside the plate, and the plate never fires the next one: after a
-    // few swaps the player has no tool. A short test rarely shows it.
-    c.essential([web, ...walls, south], "keeps every dropped item on the plate (docs/experiments/pumpkin-carving.md, spare shears)");
+    const torch = c.block(B.of("minecraft:redstone_wall_torch", { facing: "south", lit: true })).nextTo(support, "south");
+    // The clock: torch → repeater (west) → dust → dust → repeater (east) → S0; period 4 + 4 × 8 = 36 game ticks
+    const out = c.block(B.repeater(4).signalTowards("west")).nextTo(torch, "west");
+    c.block(M.support).below(out);
+    const back = c.block(B.repeater(4).signalTowards("east")).nextTo(support, "west");
+    c.block(M.support).below(back);
+    for (const p of [[-2, -1, 1], [-2, -1, 0]] as const) c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
+    // The drop cell above the plate, closed on every side but the dropper's
+    const cell: [number, number, number] = [0, 1, 0];
+    c.keepClear(cell);
+    const seal = [c.block(M.wall).at([-1, 1, 0]), c.block(M.wall).at([1, 1, 0]), c.block(M.wall).at([0, 2, 0])];
+    if (north) seal.push(c.block(M.wall).at([0, 1, -1]));
+    c.essential([...seal, ...walls, south], "keeps every dropped item on the plate (docs/experiments/pumpkin-carving.md, 2026-12-13: open, 20 of 80 landed on the walls)");
     // A fake player stands where it is put; a real one stands anywhere the blocks let them
     c.essential([support], "keeps the player's body off the plate (docs/experiments/pumpkin-carving.md, 2026-12-13)");
-    const dropper = c.block(B.dropper().outputTo("north")).nextTo(web, "south");
+    const dropper = c.block(B.dropper().outputTo("north")).nextTo(south, "up");
     // The hopper feeds the dropper from the west; the chest sits on the hopper, at the dropper's height + 1
     const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
     // Facing east, a left half joins the half south of it
     const chest = c.block(B.chest().with({ facing: "east", type: double ? "right" : "single" })).above(hopper);
     if (double) c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(chest, "north");
-    c.note(`Fill this chest with ${item}, then press the button on the plate's support for the first one. The plate always holds exactly one.`, chest);
+    c.note(`Fill this chest with ${item}. The first one drops onto the plate by itself, and the plate always holds exactly one: while it is empty, another drops every ${SETTLE_CHUTE_REFIRE_TICKS} game ticks.`, chest);
     c.viewpoint(chest, "operator");
     c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
   },
