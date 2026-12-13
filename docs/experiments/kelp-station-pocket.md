@@ -59,4 +59,8 @@ The unit test `SmokerPair … gives every inlet pocket a current` now requires t
 ## Horizon or vanilla?
 
 The cause is vanilla fluid physics (a source between two equal neighbours has no flow), not a Horizon difference. The
-item speeds match the Fabric stream measurement. Fabric still has to confirm the fix.
+item speeds match the Fabric stream measurement.
+
+**Fabric (2026-12-13):** `kelp-station-pocket-compact-20` with the waterlogged chest passes on vanilla 26.3 + Carpet.
+All 6,400 kelp in the columns: 2,816 at game tick 505, 4,992 at 1,010, 6,400 at 1,212. No items on the ground.
+1.3 ms server time per tick. This is the Horizon timeline within one sample interval.

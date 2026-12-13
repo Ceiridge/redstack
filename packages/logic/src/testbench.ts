@@ -181,6 +181,22 @@ export function pseudoRandom(n: number, count: number): number[] {
   return out;
 }
 
+/**
+ * Torches, repeaters and comparators of the bench whose saved state (lit / powered) differs from the state the tracer
+ * settles them to with every input off. A block placed by a command keeps its saved state until a neighbour changes
+ * (a repeater does not look at its input when it is placed), so such a block stays wrong on the Fabric server and in
+ * a pasted schematic until its input first toggles. Messages name the instance, block and position.
+ */
+export async function restStateMismatches(tb: Testbench, tracer: SignalTracer): Promise<string[]> {
+  const blocks = [...tb.assembly.blocks.values()].filter((b) => /^minecraft:(repeater|comparator|redstone_torch|redstone_wall_torch)$/.test(b.block.id));
+  const [samples] = await tracer.traceSignals([{ assembly: tb.assembly, before: [{ flip: [], waitTicks: tb.settleTicks + 8 }], flip: [], ticks: [0], probes: blocks.map((b) => b.pos) }]);
+  const settled = samples?.[0]?.powered ?? [];
+  return blocks.flatMap((b, i) => {
+    const saved = String(b.block.props["lit"] ?? b.block.props["powered"]) === "true";
+    return saved === settled[i] ? [] : [`${b.instanceId}: ${b.block.id} at (${b.pos.join(",")}) saved ${saved ? "on" : "off"}, ${settled[i] ? "on" : "off"} at rest`];
+  });
+}
+
 /** Drives the bench through input changes on the tracer and compares levels and delays. */
 export async function runTestbench(tb: Testbench, tracer: SignalTracer, opts: RunOptions = {}): Promise<BenchReport> {
   const names = tb.inputs.map((i) => i.name);
@@ -214,6 +230,8 @@ export async function runTestbench(tb: Testbench, tracer: SignalTracer, opts: Ru
     flip: levers(c.to ^ (c.history[c.history.length - 1] ?? 0)),
     ticks: c.ticks,
     probes,
+    // A sequence replays its steps from the start: on a reused placement a counter would go on counting
+    ...(opts.sequence ? { fresh: true } : {}),
   }));
   const results = await tracer.traceSignals(requests);
   const off: Bits = Object.fromEntries(tb.outputs.map((o) => [o.name, false]));

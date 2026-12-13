@@ -66,8 +66,12 @@ hopper bound is 2 × 16.7 = 33 stacks per smoker. 30 per smoker were all taken.
   (`BURST_STACKS_PER_SMOKER`). The lap model is fitted to the measured laps: 362 + 9.5 game ticks per water cell.
 - `kelp-station-intake-compact-N` drops 30 per smoker in loads. `-burst` drops 18 per smoker at once: compact-40 took
   all 720 stacks, compact-80 all 1,440, the last ones by game tick 5,600 in both.
-- A real player's drop has a random sideways kick, so stacks thrown one by one do not form one clump. Fabric must
-  confirm the loads, and a real player's drop into the hole is still open.
+- A real player's drop has a random sideways kick, so stacks thrown one by one do not form one clump. A real
+  player's drop into the hole is still open.
+- **Fabric (2026-12-13)** confirms the loads and the burst: `kelp-station-intake-compact-40` took all 1,200 stacks,
+  3,131 game ticks after the last load (Horizon 3,700); `-40-burst` all 720, the last by game tick 5,555 (Horizon
+  5,600), the stock stepping once per lap about 700 game ticks apart. `kelp-station-intake-compact-20-last`: 5,264
+  kelp in the last taps' columns (Horizon 5,336).
 - **Test server:** Horizon opens a local TCP connection for each RCON command. Windows keeps each closed connection
   for minutes (TIME_WAIT: 200 commands left 200). The N = 40 and N = 80 runs side by side, with one command per
   container every 50 game ticks (52,000 + 104,000), used up the local ports. A server then answered every command

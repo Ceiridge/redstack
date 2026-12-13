@@ -302,4 +302,21 @@ describe("testbench", () => {
     // Case 3 (step 1, 0, then 1) replays the history: the start, then the steps before with their own histories
     assert.ok(seen.includes(">0") && seen.includes(">1") && seen.includes("1>0") && seen.includes("10>1"), seen.join(" "));
   });
+
+  it("asks for a fresh placement per case only in a sequence (a counter must not count earlier cases' edges)", async () => {
+    const fresh: Array<boolean | undefined> = [];
+    const tracer: SignalTracer = {
+      id: "fake",
+      traceSignals: async (reqs: readonly SignalTraceRequest[]) => {
+        fresh.push(...reqs.map((r) => r.fresh));
+        return reqs.map((r) => r.ticks.map((tick): SignalSample => ({ tick, powered: r.probes.map(() => false) })));
+      },
+    };
+    const tb = testbench("fresh", Not, { inputs: ["in"], outputs: ["out"], reference: () => ({ out: false }) });
+    await runTestbench(tb, tracer, { sequence: [1, 0, 1] });
+    assert.deepEqual(fresh, [true, true, true]);
+    fresh.length = 0;
+    await runTestbench(tb, tracer);
+    assert.deepEqual(fresh, [undefined, undefined]);
+  });
 });

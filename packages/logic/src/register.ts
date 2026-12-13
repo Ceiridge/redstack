@@ -41,7 +41,8 @@ const BLOCKS: Record<CellKind, () => BlockSpec | typeof M.support> = {
   "repeater-north-locked": () => B.repeater(1).signalTowards("north").with({ powered: true }),
   "repeater-east-locked": () => B.repeater(1).signalTowards("east").with({ locked: true }),
   "repeater-east-powered-locked": () => B.repeater(1).signalTowards("east").with({ powered: true, locked: true }),
-  "repeater-south": () => B.repeater(1).signalTowards("south"),
+  // Hold-line refresh: the lines carry NOT we, on at rest (saved so: a command-placed repeater keeps its saved state)
+  "repeater-south": () => B.repeater(1).signalTowards("south").with({ powered: true }),
   torch: () => B.of("minecraft:redstone_torch", { lit: true }),
   "torch-off": () => B.of("minecraft:redstone_torch", { lit: false }),
   "torch-east-off": () => B.of("minecraft:redstone_wall_torch", { facing: "east", lit: false }),
@@ -121,7 +122,7 @@ export const RegisterBit: ComponentType<{ high: boolean }> = component(
   {
     name: "RegisterBit",
     description: "D latch on a 2-block pitch: q follows d while hold is off. Low and high bits alternate. In: d, hold. Out: q.",
-    status: "draft",
+    status: "game-tested",
     params: { high: false as boolean },
   },
   (c, p) => {
@@ -157,7 +158,7 @@ export function lineRepeaters(start: number, branches: readonly number[]): numbe
  * the bits' branch cells. A line gets a repeater where its strength would not reach a branch (`lineRepeaters`).
  */
 export function registerControl(n: number): ComponentType<Record<string, never>> {
-  return component({ name: `RegisterControl${n}`, description: `we driver and hold lines of a ${n}-bit register.`, status: "draft" }, (c) => {
+  return component({ name: `RegisterControl${n}`, description: `we driver and hold lines of a ${n}-bit register.`, status: "game-tested" }, (c) => {
     const pitch = REGISTER_BIT.pitch;
     const [bx, by] = REGISTER_BIT.bottomLine;
     const [tx, ty] = REGISTER_BIT.topLine;
@@ -199,7 +200,7 @@ export function registerControl(n: number): ComponentType<Record<string, never>>
  */
 export function register(n: number, name = `Register${n}`): ComponentType<Record<string, never>> {
   if (!Number.isInteger(n) || n < 1) throw new Error("register: n must be a whole number ≥ 1.");
-  return component({ name, description: `${n}-bit register with write enable on a ${REGISTER_BIT.pitch}-block pitch.`, status: "draft" }, (c) => {
+  return component({ name, description: `${n}-bit register with write enable on a ${REGISTER_BIT.pitch}-block pitch.`, status: "game-tested" }, (c) => {
     const control = c.add(registerControl(n), undefined, "control").at([0, 0, 0]);
     const bits = Array.from({ length: n }, (_, i) => c.add(RegisterBit, { high: i % 2 === 1 }, `bit${i}`).at([0, 0, REGISTER_BIT.pitch * i]));
     bits.forEach((b, i) => {

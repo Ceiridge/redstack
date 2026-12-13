@@ -398,7 +398,8 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
   /**
    * Levels tick by tick for logic testbenches. Each design is built once; every request then starts from all
    * levers off, held for its first step's wait (instead of a fresh placement: the same state for combinational
-   * logic and for a latch that follows its input), runs its steps, flips its levers together without a player
+   * logic and for a latch that follows its input; a `fresh` request is built again, for state the inputs do not
+   * set), runs its steps, flips its levers together without a player
    * (`setblock`, see `#toggleLever`) and reads the probes between `tick step`s: on 26.3 `tick sprint 1` runs two
    * ticks even with nobody online, `tick step 1` one. A sample's tick is the game time actually passed since the
    * flip, so a tick that went by unseen is missing from the samples, never misnamed.
@@ -413,7 +414,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       for (const r of requests) {
         const a = r.assembly;
         const w = (v: Vec3) => add(this.#opts.origin, v);
-        if (built !== a) {
+        if (built !== a || r.fresh) {
           const s = scenario(a, { durationTicks: 1, world: { gamerules: { random_tick_speed: 0 } } });
           await this.#prepareServer(server, s);
           for (const [rule, value] of Object.entries({ ...BASE_GAMERULES, random_tick_speed: 0 })) await server.ok(`gamerule ${rule} ${String(value)}`);

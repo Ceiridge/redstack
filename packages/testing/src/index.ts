@@ -359,6 +359,12 @@ export interface SignalTraceRequest {
   readonly ticks: readonly number[];
   /** Cells whose block shows a powered state: an iron trapdoor, a note block, a lamp (`powered` or `lit`) */
   readonly probes: readonly Vec3[];
+  /**
+   * Start from the design as placed. Required when the design keeps state that its inputs do not set (a counter
+   * counts every rising edge of every earlier request). Without it a backend may reuse the placement of the request
+   * before and only return the levers to off.
+   */
+  readonly fresh?: boolean;
 }
 
 /** The probes' levels (true = powered) at one tick after the flip */
