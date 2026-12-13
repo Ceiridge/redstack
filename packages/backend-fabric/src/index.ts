@@ -98,6 +98,22 @@ export interface ProbeSnapshot {
   readonly containers: ReadonlyArray<{ readonly at: Vec3; readonly contents: ReadonlyArray<[string, number]> }>;
 }
 
+/**
+ * An item stack as SNBT for an item entity. Components in command syntax ("minecraft:shears[damage=236]") become
+ * the stack's components ({"minecraft:damage":236}); their values must already be SNBT.
+ */
+export function itemSnbt(item: string, count: number): string {
+  const m = /^([^[]+)(?:\[(.*)\])?$/.exec(item);
+  if (!m) throw new Error(`itemSnbt: cannot read the item "${item}".`);
+  const components = (m[2] ?? "").split(",").filter(Boolean).map((kv) => {
+    const eq = kv.indexOf("=");
+    if (eq < 0) throw new Error(`itemSnbt: component "${kv}" of "${item}" has no value.`);
+    const key = kv.slice(0, eq).trim();
+    return `"${key.includes(":") ? key : `minecraft:${key}`}":${kv.slice(eq + 1).trim()}`;
+  });
+  return `{id:"${m[1]}",count:${count}${components.length ? `,components:{${components.join(",")}}` : ""}}`;
+}
+
 export class FabricCarpetBackend implements TestBackend, SignalTracer {
   readonly id: string;
   readonly capabilities: ReadonlySet<Capability>;
@@ -320,7 +336,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
           await server.ok(`summon minecraft:hopper_minecart ${w(act.at).map((v, i) => v + (i === 1 ? 0 : 0.5)).join(" ")} {Motion:[${act.motion.map((v) => `${v}d`).join(",")}]}`, /Summoned/);
         } else if (act.type === "drop") {
           const [x, y, z] = w(act.at);
-          await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:{id:"${act.item}",count:${act.count}},Motion:[0.0,0.0,0.0]}`);
+          await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:${itemSnbt(act.item, act.count)},Motion:[0.0,0.0,0.0]}`);
         }
       }
       const box = bounds(a);
@@ -497,7 +513,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
         const [x, y, z] = w(act.at);
         for (let left = act.count; left > 0; left -= 64) {
           const n = Math.min(64, left);
-          await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:{id:"${act.item}",count:${n}},Motion:[0.0,0.0,0.0]}`);
+          await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:${itemSnbt(act.item, n)},Motion:[0.0,0.0,0.0]}`);
         }
       }
     }
@@ -556,7 +572,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
           continue;
         }
         for (let left = n; left > 0; left -= 64) {
-          await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:{id:"${f.item}",count:${Math.min(64, left)}},Motion:[0.0,0.0,0.0]}`);
+          await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:${itemSnbt(f.item, Math.min(64, left))},Motion:[0.0,0.0,0.0]}`);
         }
       }
     };

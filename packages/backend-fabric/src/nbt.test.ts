@@ -96,3 +96,13 @@ describe("NBT and region files", () => {
     assert.throws(() => readRegionBlocks(dir, [0, 0, 0], [3, 20, 3]), /No region folder.*REDSTACK_WORLD_DIR/);
   });
 });
+
+describe("itemSnbt", () => {
+  // A scenario drops worn shears onto a plate ("minecraft:shears[damage=236]"); the id alone would be no item at all
+  it("turns command-syntax components into an item entity's components", async () => {
+    const { itemSnbt } = await import("./index.js");
+    assert.equal(itemSnbt("minecraft:shears", 1), '{id:"minecraft:shears",count:1}');
+    assert.equal(itemSnbt("minecraft:shears[damage=236]", 1), '{id:"minecraft:shears",count:1,components:{"minecraft:damage":236}}');
+    assert.throws(() => itemSnbt("minecraft:shears[damage]", 1), /no value/);
+  });
+});
