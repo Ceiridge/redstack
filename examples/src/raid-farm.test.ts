@@ -4,7 +4,7 @@ import { runChecks } from "@redstack/core";
 import { registry } from "@redstack/nucleation";
 import {
   DECK_Y, FALL, PLAYER, RAID_RULES, fallDamage, hardRaid, raidCycle, raidFarmModel, raidFarmOneBottle, raidFarmRedstoneChest,
-  raidFarmTwoBottles, raidSpawnCells, spawnSearchMiss,
+  openHoppers, raidFarmTwoBottles, raidSpawnCells, spawnSearchMiss,
 } from "./raid-farm.js";
 
 describe("raid farm", () => {
@@ -31,10 +31,11 @@ describe("raid farm", () => {
     assert.ok(miss < 1e-5, `miss ${miss}`);
   });
 
-  it("leaves the strip as the only place a raider can spawn on, in every candidate", () => {
+  it("leaves the strip as the only place a raider can spawn on and no hopper open to falling drops, in every candidate", () => {
     for (const farm of [raidFarmTwoBottles, raidFarmOneBottle, raidFarmRedstoneChest]) {
       const r = farm.resolve();
       assert.deepEqual(raidSpawnCells(r), [-3, -2, -1, 0].map((z) => [-2, DECK_Y + 1, z]));
+      assert.deepEqual(openHoppers(r), []);
       assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
     }
   });

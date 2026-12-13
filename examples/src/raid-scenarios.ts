@@ -10,7 +10,7 @@
  */
 
 import { B, type ItemSlot, type Vec3, assembly } from "@redstack/core";
-import { Chest, ComparatorClock, DoubleChest } from "@redstack/stdlib";
+import { Chest, ComparatorClock } from "@redstack/stdlib";
 import { type Action, type Scenario, scenario } from "@redstack/testing";
 import { DropSorter, raidFarmModel } from "./raid-farm.js";
 
@@ -53,7 +53,8 @@ export function sorterBench(stocked = false) {
   const model = raidFarmModel();
   return assembly(stocked ? "raid-sorter-stocked" : "raid-sorter-bench", (f) => {
     const s = f.add(DropSorter, { perRaid: model.perRaid, raidsPerHour: model.raidsPerHour, trash: stocked ? "chest" : "lava" }).at([0, 0, 0]);
-    f.add(DoubleChest).attach("in", s.port("unstackables"));
+    // A single chest: the cell east of it carries the sorter's re-fire repeater
+    f.add(Chest).attach("in", s.port("unstackables"));
     f.add(Chest).attach("in", s.port("redstone"));
     // A double chest above the input buffers the drops, as the kill floor's hoppers do in the farm (the stocked bench
     // fills it by `stockActions` once the build has settled; the fed bench feeds it)
@@ -103,11 +104,10 @@ function feedScenario(): Scenario {
 }
 
 /**
- * The containers of one output: the unstackables double chest (both halves); the redstone chest and the filter's
+ * The containers of one output: the unstackables chest; the redstone chest and the filter's
  * lower hopper, which keeps the last item it took until the next one (stdlib ItemFilter)
  */
 function outputCells(chest: Vec3): Vec3[] {
-  if (chest === SORTER_UNSTACKABLES) return [chest, [1, 0, 2]];
   if (chest === SORTER_REDSTONE) return [chest, [0, -4, 1]];
   return [chest];
 }
@@ -153,7 +153,48 @@ function stockedScenario(name: string, chest: Vec3, wanted: readonly string[]): 
   });
 }
 
+/**
+ * The totem path blocked: the unstackables chest is full of cobblestone while the sequence starts, then emptied after
+ * 1,500 ticks (as when the empty shulker boxes ran out and were refilled). No totem or saddle may reach the trash,
+ * and afterwards the unstackables chest must hold exactly the totems and saddles: no stackable item slipped in.
+ */
+function blockedScenario(name: string, chest: Vec3, wanted: readonly string[]): Scenario {
+  const r = sorterBench(true).resolve();
+  const items = [...new Set(STOCK.map((x) => x.id)), "minecraft:cobblestone"];
+  const halves = outputCells(SORTER_UNSTACKABLES).map((p) => {
+    const b = [...r.blocks.values()].find((x) => x.pos[0] === p[0] && x.pos[1] === p[1] && x.pos[2] === p[2]);
+    if (!b) throw new Error(`no chest at ${p.join(",")}`);
+    const props = Object.entries(b.block.props ?? {}).map(([k, v]) => `${k}=${v}`).join(",");
+    return { at: p, state: `${b.block.id}[${props}]` };
+  });
+  const cobble = `{Items:[${Array.from({ length: 27 }, (_, i) => `{Slot:${i}b,id:"cobblestone",count:64}`).join(",")}]}`;
+  return scenario(r, {
+    name,
+    requires: ["items", "redstone", "block-updates"],
+    durationTicks: 8_000,
+    warmupTicks: 0,
+    sampleEveryTicks: 1_000,
+    repeats: 1,
+    placement: "with-updates",
+    actions: [
+      ...LEVERS,
+      { type: "wait", ticks: 90 },
+      ...halves.map((h) => ({ type: "set" as const, at: h.at, block: `${h.state}${cobble}` })),
+      ...stockActions(),
+      { type: "wait", ticks: 1_500 },
+      ...halves.map((h) => ({ type: "set" as const, at: h.at, block: `${h.state}{Items:[]}` })),
+    ],
+    measure: { containers: outputCells(chest), items },
+    expectations: items.map((item) => {
+      const n = wanted.includes(item) ? stockCount(item) : 0;
+      return { type: "stock-range" as const, item, min: n, max: n, at: "end" as const };
+    }),
+  });
+}
+
 export const scenarios: Record<string, () => Scenario> = {
+  "raid-sorter-blocked-unstackables": () => blockedScenario("raid-sorter-blocked-unstackables", SORTER_UNSTACKABLES, UNSTACKABLE),
+  "raid-sorter-blocked-trash": () => blockedScenario("raid-sorter-blocked-trash", SORTER_TRASH, [...new Set(STOCK.map((x) => x.id))].filter((i) => i !== "minecraft:redstone" && !UNSTACKABLE.includes(i))),
   "raid-sorter-stocked-unstackables": () => stockedScenario("raid-sorter-stocked-unstackables", SORTER_UNSTACKABLES, UNSTACKABLE),
   "raid-sorter-stocked-redstone": () => stockedScenario("raid-sorter-stocked-redstone", SORTER_REDSTONE, ["minecraft:redstone"]),
   "raid-sorter-stocked-trash": () => stockedScenario("raid-sorter-stocked-trash", SORTER_TRASH, [...new Set(STOCK.map((x) => x.id))].filter((i) => i !== "minecraft:redstone" && !UNSTACKABLE.includes(i))),

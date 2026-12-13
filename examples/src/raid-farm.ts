@@ -133,7 +133,7 @@ export interface CycleModel {
   /** Raid Omen → last death of the raid */
   readonly lastDeathMean: number;
   readonly lastDeathWorst: number;
-  /** The shortest clock period: the next Raid Omen may start only once the raid is a victory (+ 41 ticks) */
+  /** The shortest clock period: the next Raid Omen may have to wait until the old raid is removed (+ 642 ticks) */
   readonly minPeriod: number;
 }
 
@@ -156,7 +156,12 @@ export function raidCycle(waves: number, pushPeriod: number, fall: number): Cycl
     waveWorst,
     lastDeathMean: lastDeath(waveMean),
     lastDeathWorst,
-    minPeriod: lastDeathWorst + r.victoryTicks + 2,
+    // A Bad Omen turns into Raid Omen only if the raid at the player's place is below omen level 5
+    // (BadOmenMobEffect), and a raid stays 40 + 600 ticks after its last death. A raid that the second bottle took to
+    // level 5 therefore holds back the next one until it is removed (Fabric: 4,272–4,360 ticks from start to start
+    // with a 4,096 clock; each such raid pushed the next later). The clock must be at least that long on average;
+    // a slow raid then only delays the next once.
+    minPeriod: lastDeath(waveMean) + r.victoryTicks + r.celebrationTicks + 2,
   };
 }
 
@@ -234,6 +239,26 @@ export function raidSpawnCells(r: ResolvedAssembly, centreY = 0): Vec3[] {
     if (!sturdy || NO_RAVAGER_SPAWN.test(t.id)) continue;
     if (Math.abs(t.pos[1] + 1 - centreY) > RAID_RULES.spawnHeightLimit) continue;
     cells.push([t.pos[0], t.pos[1] + 1, t.pos[2]]);
+  }
+  return cells.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
+}
+
+/**
+ * The cells above hoppers outside the kill floor that nothing covers up to the sky. A hopper picks up items that
+ * land on it: on Fabric, drops and raiders that drifted over the kill floor's rim fell onto the open hoppers of the
+ * totem route, and ominous banners reached the totem boxes that way (a box with a banner never reads full, so the
+ * loader stopped). Each gets a glass cover.
+ */
+export function openHoppers(r: ResolvedAssembly): Vec3[] {
+  const taken = new Set([...r.blocks.values()].map((b) => b.pos.join(",")));
+  const top = Math.max(...[...r.blocks.values()].map((b) => b.pos[1]));
+  const cells: Vec3[] = [];
+  for (const b of r.blocks.values()) {
+    if (b.block.id !== "minecraft:hopper" || b.instanceId.startsWith("KillFloor")) continue;
+    const [x, y, z] = b.pos;
+    let open = true;
+    for (let yy = y + 1; yy <= top && open; yy++) if (taken.has(`${x},${yy},${z}`)) open = false;
+    if (open) cells.push([x, y + 1, z]);
   }
   return cells.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
 }
@@ -320,10 +345,12 @@ export const SpawnDeck = component(
     for (const z of [-3, -2, -1, 0]) for (const x of [1, 2]) c.block(B.of("minecraft:smooth_stone_slab", { type: "top", waterlogged: false })).at([x, 4, z]);
     c.block(B.of("minecraft:lightning_rod", { facing: "up", powered: false, waterlogged: false })).at([2, 5, -2]);
     // Catch box: a flung raider hits the west wall within two ticks and falls straight. It reaches 6 above the strip
-    // and has side walls: riders sit 2.2 above their ravager and flew over a 4-high wall (Fabric).
+    // and has side walls: riders sit 2.2 above their ravager and flew over a 4-high wall (Fabric). The side walls run
+    // on over the strip and the slime row as a second layer behind the caps: a ravager on an end cell overlaps the cap
+    // and walked through it, fell beside the drop and survived on the villager's pen (Fabric).
     for (let y = 0; y <= 6; y++) {
       for (let z = -4; z <= 1; z++) c.block(M.window).at([-3, y, z]);
-      for (const x of [-3, -2, -1]) {
+      for (const x of [-3, -2, -1, 0, 1, 2]) {
         c.block(M.window).at([x, y, -5]);
         c.block(M.window).at([x, y, 2]);
       }
@@ -349,20 +376,24 @@ export const KillFloor = component(
   { name: "KillFloor", description: "Hopper floor under the drop: raiders land here and die.", status: "draft", params: { width: 5, length: 7 } },
   (c, { width, length }) => {
     const last = length - 1;
-    // Four high: riders die about two blocks above the floor, and their drops flew over a lower rim (Fabric)
+    // Four high: riders die about two blocks above the floor, and their drops flew over a lower rim (Fabric).
+    // The rim's top layer is magma: a ravager that drifts onto the rim falls 4 blocks less (98 damage of its 100)
+    // and would stand there for good, and one stuck raider ends the raid. On magma it dies within a second. Magma
+    // is no spawn place for a ravager.
     const rim = 4;
+    const rimBlock = (y: number) => (y === rim ? B.of("minecraft:magma_block") : M.window);
     for (let z = 0; z <= last; z++) {
       c.block(B.hopper().outputTo(z === last ? "down" : "south")).at([0, 0, z]);
       for (let x = 1; x < width; x++) c.block(B.hopper().outputTo("west")).at([x, 0, z]);
       for (let y = 1; y <= rim; y++) {
-        c.block(M.window).at([-1, y, z]);
-        c.block(M.window).at([width, y, z]);
+        c.block(rimBlock(y)).at([-1, y, z]);
+        c.block(rimBlock(y)).at([width, y, z]);
       }
     }
     for (let x = 0; x < width; x++) {
       for (let y = 1; y <= rim; y++) {
-        c.block(M.window).at([x, y, -1]);
-        c.block(M.window).at([x, y, length]);
+        c.block(rimBlock(y)).at([x, y, -1]);
+        c.block(rimBlock(y)).at([x, y, length]);
       }
     }
     c.output("out", [0, -1, last]);
@@ -383,7 +414,10 @@ const FILLER = "minecraft:amethyst_shard";
  *   (levels s and s − 1) the block XA is powered only at 2: "unstackable". That signal reaches dust on top of D and
  *   fires it: the item goes into hopper S south of it, about 8 ticks after it arrived.
  * - A second observer on the bulb, delayed and stretched to 8 ticks, opens N under D (a torch locks it otherwise).
- *   N takes what is still in D – only a stackable item can be.
+ *   N takes what is still in D – only a stackable item can be: "unstackable" locks N's window repeater, so N never
+ *   takes a totem, even when the totem path is full. The same window pulse blanks the fire line once (a
+ *   subtracting comparator), so D fires again each period until the totem leaves. And "unstackable" locks H2's
+ *   window (after a delay), so D never holds a second item while a totem waits in it.
  * - Under N a hopper line runs south over a redstone filter (stdlib ItemFilter) and ends in a dropper over lava.
  *
  * Earlier versions gated the input by D's own signal, or fed D from a dropper; on Fabric a second item reached D
@@ -396,7 +430,7 @@ export const DropSorter = component(
   {
     name: "DropSorter",
     description: "Splits raid drops, one per 24 ticks: unstackables south, redstone down, the rest into lava.",
-    status: "draft",
+    status: "game-tested",
     params: { perRaid: {} as Readonly<Record<string, number>>, raidsPerHour: 0, trash: "lava" as "lava" | "chest" },
   },
   (c, { perRaid, raidsPerHour, trash: sink }) => {
@@ -426,11 +460,36 @@ export const DropSorter = component(
     // "Unstackable": a repeater reads XA; dust up and round to D's top, where it powers D
     repeater([1, 0, -4], "east");
     wire([2, 0, -4], { west: "side", south: "up" });
-    for (const z of [-3, -2, -1, 0]) wire([2, 1, z], { north: "side", south: "side" });
+    for (const z of [-3, -2, -1]) wire([2, 1, z], { north: "side", south: "side" });
+    wire([2, 1, 0], { north: "side", south: "side", east: "side" });
     wire([2, 1, 1], { north: "side", west: "side" });
-    wire([1, 1, 1], { east: "side", west: "side" });
+    // A subtracting comparator in the line: N's window pulse (side input from the z = 4 line) blanks it, so D gets a
+    // new rising edge each period and fires again while it still holds an unstackable item (its first shot failed
+    // because the totem path was full). Without this, a full totem path left the item in D for good.
+    c.block(B.comparator("subtract").signalTowards("west")).at([1, 1, 1]);
+    c.block(support()).at([1, 0, 1]);
+    wire([1, 1, 3], { south: "side", north: "side" });
+    repeater([1, 1, 2], "north");
     wire([0, 1, 1], { east: "side", north: "side" }, false);
     wire([0, 1, 0], { south: "side", north: "side" }, false);
+    // "Unstackable" also locks N's window repeater R_N from the side: N never takes from D while D holds a totem or
+    // a saddle, even when the totem path is full (it took them into the lava on Fabric). Branch east off the line,
+    // down two steps, into a repeater that points into R_N's side.
+    wire([3, 1, 0], { west: "side", east: "side" });
+    wire([4, 0, 0], { west: "up", south: "side" });
+    wire([4, -1, 1], { north: "up", west: "side" });
+    repeater([3, -1, 1], "west");
+    c.keepClear([4, 1, 0], [4, 0, 1]);
+    // "Unstackable" also locks H2's window repeater (delayed, so the lock never catches the window open): while D
+    // holds a totem it gets no second item. A second item in D is what sends a random slot south when D fires.
+    repeater([-1, 0, -4], "west", 3);
+    wire([-2, 0, -4], { east: "side", west: "side" });
+    wire([-3, 0, -4], { east: "side", west: "side" });
+    wire([-4, 0, -4], { east: "side", south: "side" });
+    wire([-4, 0, -3], { north: "side", south: "up" });
+    wire([-4, 1, -2], { north: "side", south: "side" });
+    repeater([-4, 1, -1], "south");
+    c.keepClear([-4, 1, -3]);
     // N is locked by the torch T_N (east of N, on block P_N) except in its window
     c.block(B.of("minecraft:redstone_wall_torch", { facing: "west", lit: true })).at([1, -1, 0]);
     const pN = c.block(support()).at([2, -1, 0]);
@@ -462,7 +521,7 @@ export const DropSorter = component(
     c.keepClear(...keep);
     // East along z = 4, down two steps, into a second delay-4 repeater that powers P_N
     wire([-3, 1, 4], { north: "side", east: "side" });
-    for (let x = -2; x <= 2; x++) wire([x, 1, 4], { east: "side", west: "side" });
+    for (let x = -2; x <= 2; x++) wire([x, 1, 4], x === 1 ? { east: "side", west: "side", north: "side" } : { east: "side", west: "side" });
     wire([3, 1, 4], { west: "side", north: "side" });
     wire([3, 0, 3], { south: "up", north: "side" });
     wire([3, -1, 2], { south: "up", west: "side" });
@@ -503,7 +562,7 @@ export const DropSorter = component(
     }
     const redstone = perRaid["minecraft:redstone"] ?? 0;
     c.produces("line", "minecraft:redstone", redstone * raidsPerHour, "game-mechanic", "4–8 per witch");
-    c.note(`Input lock, filter and trash: draft logic, to be tested on mc-tick before Fabric (docs/designs/raid-farm.md). The filter's placeholders are ${FILLER}.`);
+    c.note(`Hand-laid logic, tested on Fabric (docs/experiments/raid-farm.md): change no block of it. The filter's placeholders are ${FILLER}.`);
   },
 );
 
@@ -512,7 +571,7 @@ export const DropSorter = component(
  * villager must stay alive and keep the bed: if the centre is no village any more, a running raid is lost.
  */
 export const VillageCore = component(
-  { name: "VillageCore", description: "Bed and villager pen: the raid centre.", status: "draft", params: { bed: "minecraft:white_bed" } },
+  { name: "VillageCore", description: "Bed and villager pen: the raid centre.", status: "game-tested", params: { bed: "minecraft:white_bed" } },
   (c, { bed }) => {
     c.block(B.of(bed, { facing: "west", part: "head", occupied: false })).at([0, 0, 0]);
     c.block(B.of(bed, { facing: "west", part: "foot", occupied: false })).at([1, 0, 0]);
@@ -530,6 +589,10 @@ export const VillageCore = component(
         c.block(M.window).at([x, y, 1]);
       }
     }
+    // Magma on every top of the pen: on Fabric, ravagers that drifted east in the fall landed on the pen (93 blocks:
+    // 90 damage of 100) and stood there for good, which ended the raid. On magma they die within seconds.
+    for (const [x, z] of [[0, -1], [1, -1], [0, 0], [1, 0]] as const) c.block(B.of("minecraft:magma_block")).at([x, 3, z]);
+    for (const [x, z] of [[-1, -1], [-1, 0], [2, -1], [2, 0], [0, -2], [1, -2], [0, 1], [1, 1]] as const) c.block(B.of("minecraft:magma_block")).at([x, 2, z]);
     c.keepClear([0, 0, -1], [0, 1, -1], [1, 0, -1], [1, 1, -1]);
     c.note("Bring one villager into this pen (not a nitwit's child: any adult or child claims the bed). It must claim the bed before the first bottle: the raid centre is the bed.", [0, 0, -1]);
   },
@@ -543,7 +606,7 @@ export const VillageCore = component(
  * edge per period). The clock's lever (saved off) is the farm's on/off switch.
  */
 export const OmenClock = component(
-  { name: "OmenClock", description: "Torch clock divided by copper bulbs: one or two pulses per raid.", status: "draft", params: { base: 64, stages: 6 } },
+  { name: "OmenClock", description: "Torch clock divided by copper bulbs: one or two pulses per raid.", status: "game-tested", params: { base: 64, stages: 6 } },
   (c, { base, stages }) => {
     const clock = c.add(TorchClock, { period: base }).at([0, 0, 0]);
     // The torch clock's output repeater points east into the first bulb at (3, 0, 0)
@@ -574,7 +637,7 @@ export const OmenClock = component(
  * feet. Port `hand` (items in): the head cell.
  */
 export const AfkDrinker = component(
-  { name: "AfkDrinker", description: "AFK player holding right-click with one empty slot: drinks what lands on the head.", status: "draft", params: { item: "minecraft:ominous_bottle", perHour: 0 } },
+  { name: "AfkDrinker", description: "AFK player holding right-click with one empty slot: drinks what lands on the head.", status: "game-tested", params: { item: "minecraft:ominous_bottle", perHour: 0 } },
   (c, { item, perHour }) => {
     c.block(M.accent).at([0, -1, 0]);
     c.keepClear([0, 0, 0], [0, 1, 0]);
@@ -622,7 +685,11 @@ export function raidFarm(options: Partial<RaidFarmOptions> = {}): Assembly {
   // Caps change where the router lays wires, which can bare another top: repeat until nothing new appears
   let caps: Vec3[] = [];
   for (let round = 0; round < 4; round++) {
-    const exposed = raidSpawnCells(assembly(name, (f) => buildRaidFarm(f, o, caps)).resolve()).filter((p) => !(p[0] === -2 && p[1] === DECK_Y + 1 && p[2] >= -3 && p[2] <= 0));
+    const r = assembly(name, (f) => buildRaidFarm(f, o, caps)).resolve();
+    const exposed = [
+      ...raidSpawnCells(r).filter((p) => !(p[0] === -2 && p[1] === DECK_Y + 1 && p[2] >= -3 && p[2] <= 0)),
+      ...openHoppers(r),
+    ];
     if (!exposed.length) return assembly(name, (f) => buildRaidFarm(f, o, caps));
     caps = [...caps, ...exposed];
   }
@@ -681,7 +748,7 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
     f.needs("minecraft:ominous_bottle", model.bottlesPerHour, "game-mechanic", `${o.bottlesPerRaid} per raid`);
     // Spawn-proofing: glass on every other top a ravager could stand on
     for (const p of caps) f.block(M.window).at(p);
-    if (caps.length) f.note(`${caps.length} glass caps keep raiders from spawning on the machinery; keep them.`);
+    if (caps.length) f.note(`${caps.length} glass caps keep raiders from spawning on the machinery and stray drops out of the hoppers; keep them.`);
   }
 }
 
