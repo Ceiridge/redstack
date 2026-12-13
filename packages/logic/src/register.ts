@@ -41,7 +41,8 @@ const BLOCKS: Record<CellKind, () => BlockSpec | typeof M.support> = {
   "repeater-north-locked": () => B.repeater(1).signalTowards("north").with({ powered: true }),
   "repeater-east-locked": () => B.repeater(1).signalTowards("east").with({ locked: true }),
   "repeater-east-powered-locked": () => B.repeater(1).signalTowards("east").with({ powered: true, locked: true }),
-  "repeater-south": () => B.repeater(1).signalTowards("south"),
+  // Hold-line refresh: the lines carry NOT we, on at rest (saved so: a command-placed repeater keeps its saved state)
+  "repeater-south": () => B.repeater(1).signalTowards("south").with({ powered: true }),
   torch: () => B.of("minecraft:redstone_torch", { lit: true }),
   "torch-off": () => B.of("minecraft:redstone_torch", { lit: false }),
   "torch-east-off": () => B.of("minecraft:redstone_wall_torch", { facing: "east", lit: false }),

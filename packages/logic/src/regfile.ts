@@ -151,12 +151,14 @@ export function registerFileRead(k: number, n: number): ComponentType<Record<str
     const reps = killLineRepeaters(n);
     for (let r = 0; r < k; r++) {
       const y = rowOf(r);
+      // Saved at rest (ra = 0): every register but 0 is killed, so its line's repeaters are on
+      const killRepeater = () => B.repeater(1).signalTowards("south").with({ powered: r !== 0 });
       // Kill line: port block, a repeater (strength 15), dust (or a repeater in an odd plane) through every plane
       cells.block([x, y + 1, -3]);
-      cells.put([x, y + 1, -2], B.repeater(1).signalTowards("south"));
+      cells.put([x, y + 1, -2], killRepeater());
       cells.block([x, y, -2]);
       for (let z = -1; z <= 2 * (n - 1); z++) {
-        cells.put([x, y + 1, z], reps.includes(z) ? B.repeater(1).signalTowards("south") : dust());
+        cells.put([x, y + 1, z], reps.includes(z) ? killRepeater() : dust());
         // In the even planes from 0 the support is X, placed with the bit's gate
         if (z < 0 || z % 2 === 1) cells.block([x, y, z]);
       }
@@ -224,12 +226,18 @@ function literalTowers(cells: Cells, bits: number, x0: number, step: 3 | -3, z: 
  * An OR chain along x in plane z at row y, flowing to `end`: a block at every tapped x (a repeater from the tower 2
  * north points into it), repeaters facing the end everywhere else. Returns the game ticks from each tapped tower block
  * to the end block (the tap repeater and the chain's repeaters).
+ *
+ * `onAtRest`: the taps whose tower block is on with every input off. The repeaters are saved in that state: a repeater
+ * placed by a command keeps its saved state until a neighbour changes, and a tap's tower block that never changes
+ * would leave its chain off on the Fabric server (and in a pasted schematic) until the address bit first toggles.
  */
-function orChain(cells: Cells, end: number, taps: readonly number[], y: number, z: number, placeEnd: boolean): Map<number, number> {
+function orChain(cells: Cells, end: number, taps: readonly number[], y: number, z: number, placeEnd: boolean, onAtRest: readonly number[]): Map<number, number> {
   const other = taps.find((t) => t !== end);
   const dir = other === undefined ? 1 : Math.sign(other - end);
   const far = dir > 0 ? Math.max(end, ...taps) : Math.min(end, ...taps);
   const ticks = new Map<number, number>();
+  // A chain repeater is on at rest when a tap farther from the end is
+  const fedAtRest = (x: number) => onAtRest.some((t) => taps.includes(t) && (t - x) * dir > 0);
   let reps = 0;
   for (let x = end; x !== far + dir; x += dir) {
     const tapped = taps.includes(x);
@@ -237,11 +245,11 @@ function orChain(cells: Cells, end: number, taps: readonly number[], y: number, 
       if (placeEnd) cells.block([x, y, z]);
     } else if (tapped) cells.block([x, y, z]);
     else {
-      cells.put([x, y, z], B.repeater(1).signalTowards(dir > 0 ? "west" : "east"));
+      cells.put([x, y, z], B.repeater(1).signalTowards(dir > 0 ? "west" : "east").with({ powered: fedAtRest(x) }));
       cells.block([x, y - 1, z]);
     }
     if (tapped) {
-      cells.put([x, y, z - 1], B.repeater(1).signalTowards("south"));
+      cells.put([x, y, z - 1], B.repeater(1).signalTowards("south").with({ powered: onAtRest.includes(x) }));
       cells.block([x, y - 1, z - 1]);
       ticks.set(x, R + R * reps);
     }
@@ -269,7 +277,8 @@ export function registerFileReadDecoder(k: number): ComponentType<Record<string,
     for (let r = 0; r < k; r++) {
       const y = rowOf(r) + 1;
       const taps = Array.from({ length: bits }, (_, j) => lit.x(j, missNegative(r, j)));
-      const chain = orChain(cells, REGFILE.killLine, taps, y, -3, false);
+      // At rest (ra = 0) the NOT ra literals are on
+      const chain = orChain(cells, REGFILE.killLine, taps, y, -3, false, Array.from({ length: bits }, (_, j) => j).filter((j) => missNegative(r, j)).map((j) => lit.x(j, true)));
       for (let j = 0; j < bits; j++) {
         const neg = missNegative(r, j);
         delays.push({ r, j, ticks: R + towerTicks(y - base) + (neg ? T : 0) + chain.get(lit.x(j, neg))! });
@@ -306,7 +315,8 @@ export function registerFileWriteDecoder(k: number): ComponentType<Record<string
     for (let r = 0; r < k; r++) {
       const y = rowOf(r) - 3;
       const taps = [wx, ...Array.from({ length: bits }, (_, j) => lit.x(j, missNegative(r, j)))];
-      const chain = orChain(cells, wx, taps, y, -5, true);
+      // At rest (we = 0, wa = 0) NOT we and the NOT wa literals are on
+      const chain = orChain(cells, wx, taps, y, -5, true, [wx, ...Array.from({ length: bits }, (_, j) => j).filter((j) => missNegative(r, j)).map((j) => lit.x(j, true))]);
       // we_r: a torch on W's south face, a dust into the we block
       cells.put([wx, y, -4], B.of("minecraft:redstone_wall_torch", { facing: "south", lit: false }));
       cells.put([wx, y, -3], dust());

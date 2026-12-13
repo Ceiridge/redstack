@@ -228,6 +228,26 @@ Fabric: not run yet (`dff`, `yosys-mux2`, `yosys-counter4`).
 
 The six benches took 12 minutes on two servers. Horizon is the first run with real stack sizes for the barrel ROM. Fabric is still needed for `game-tested`.
 
+## Register file: decoders saved off their rest state (Fabric, 2026-12-13)
+
+**Question.** `register-file-2x4` lists 4 glitches on Horizon and 6 on mc-tick. Fabric also lists 4. Which backend is right, and why?
+
+**Setup.** The missing glitches are a 6-tick dip on q1 and q3 in step 7: read address 0 → 1 (register 0 holds 1111, register 1 holds 1010) while d and wa change with we off. Step 17 (0 → 1 with both registers 1111) dips on every backend.
+
+1. On mc-tick, the same change with only ra changed still dips; d alone or wa alone does not. So the dip belongs to the read-address change.
+2. Every torch, repeater and comparator of the bench was traced tick by tick through step 7 on mc-tick and on a Fabric server. Only 9 blocks differed. Already at tick 0, before the change, Fabric had kill_1's OR chain off: its tap repeater, the two chain repeaters and the repeater that starts the kill line. So register 1's AND torches were on, and **both registers were read**. With ra = 1, kill_0 rises and register 0's 1 fades through the OR tower. Register 1's 1 was there already, so q1 and q3 did not dip.
+3. The same trace right after the build, all inputs off: Fabric differs from mc-tick in 7 blocks, all repeaters, all saved off and on at rest. Besides kill_1's chain, there was the write decoder's chain for register 1 and the NOT we tap of register 0.
+
+**Cause.** A repeater placed by `setblock` keeps the saved `powered` state. It looks at its input only when a neighbour changes (`DiodeBlock.onPlace` updates the blocks in front of it; only a player's placement, `setPlacedBy`, schedules a check of the input). The tap repeaters are placed after the tower block that feeds them, and that block never changes until its address bit first toggles. In the bench, ra0 first toggles in step 7. mc-tick settles every block after placement, so it showed the design as intended. Horizon listed the same 4 glitches as Fabric, so it keeps the saved states as well.
+
+The consequence is more than a missing glitch. In a schematic pasted with its saved states, register 1 is read together with register 0, and its write chain is off. Until each address bit has toggled once, the file can read the OR of two registers. The bench passed only because register 0 held 1111 while register 1 was read with it.
+
+**Fix.** The decoders' OR chains are saved in their state at rest (`orChain(…, onAtRest)`): a tap repeater is on when its literal is on with every input off (NOT we, the NOT a_j literals), and a chain repeater is on when a tap farther from the end is on. The kill-line repeaters of every register but 0 are saved on. A register's hold-line refresh repeaters (8 bits and more) were saved off too; they carry NOT we and are now saved on.
+
+**Check.** `restStateMismatches(bench, tracer)` (`testbench.ts`) lists every torch, repeater and comparator whose saved state differs from its state at rest on the tracer. The mc-tick tests require none for the cells, the gate adders, `register(1, 4, 8)` and the register files 2 × 4, 4 × 4, 8 × 4 and 4 × 8. Before the fix, register-8 and the four register files failed. After the fix, Fabric gives `register-file-2x4` the same report as mc-tick, the 6 glitches included.
+
+**Not yet at rest:** the gate decoder and ROM (`decoder`, `rom`), the compact adder slice and the barrel ROM have torches and repeaters saved in another state than at rest (8 per compact slice). Their Fabric reports equal mc-tick's, so in these benches the blocks settle during the build or at the first input change. A pasted schematic of them can still start wrong.
+
 ## Shorter slice (open)
 
 **Question.** Can the sum part of `CompactFullAdder` be shorter than its two 9-column XNOR units, with the 2-tick carry kept?
