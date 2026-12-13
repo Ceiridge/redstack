@@ -5,8 +5,11 @@
  * Rules the component encodes (checked in the 26.3 game code or measured):
  * - A held right-click repeats every 4 game ticks, so place + use takes at least 8 game ticks.
  * - A sneaking player who holds an item skips the block's own use: the player must not sneak.
- * - The player picks up items within 1 block of their body. Every other inventory slot must hold a full stack, or
- *   the player picks up drops meant for the hoppers.
+ * - The player picks up items within 1 block of their body (sideways; 0.5 up and down). Every other inventory slot
+ *   must hold a full stack, or the player picks up drops meant for the hoppers.
+ * - A real player stands anywhere in the AFK cell, or half over its edge. A block north of the cell and the spare
+ *   chute's raised plate south of it hold the player between z = 0.3 and 0.7 (docs/experiments/pumpkin-carving.md,
+ *   2026-12-13).
  */
 
 import { B, M, component, hopperItemsPerHour, material } from "@redstack/core";
@@ -29,7 +32,8 @@ export const clickGuard = material("clickGuard", "#minecraft:wool_carpets", "min
  * - `product` (items out): below the hopper under P.
  * - `dropsWest`, `dropsDown` (items out): the two hopper paths under the guard, each up to one hopper's rate.
  * - `offhand` (items in): the player's head cell. Items dropped there go into the offhand stack.
- * - `mainhand` (items in): a cell beside the player's feet for spare tools, picked up when the tool breaks.
+ * - `mainhand` (items in): the cell south of the player's waist for a spare tool, picked up when the tool breaks.
+ *   The chute there must stop the player's body (SettleChute: its raised plate's support).
  */
 export const AfkClicker = component(
   {
@@ -62,6 +66,9 @@ export const AfkClicker = component(
     // The player's cells and the click ray from the eyes to P's front face
     c.keepClear([0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [reach, 0, 0]);
     const guard = c.block(c.material(clickGuard)).at([reach - 1, 0, 0]);
+    // North of the player: a player who stands at the north edge of the cell no longer reaches the spare tool
+    const stop = c.block(M.wall).at([0, 0, -1]);
+    c.essential([stop], "keeps the player within reach of the spare tool (docs/experiments/pumpkin-carving.md, 2026-12-13)");
 
     // P: the backstop the offhand places against, the piston above, the hopper below. Walls beside P are not
     // needed (redstack shrink, 2026-12-12).
@@ -80,7 +87,7 @@ export const AfkClicker = component(
 
     c.input("trigger", piston, { kind: "signal", description: "power clears P" });
     c.input("offhand", [0, 1, 0], { item: placed, description: `${placed} dropped onto the player goes into the offhand` });
-    c.input("mainhand", [0, 0, 1], { item: tool, description: `spare ${tool} beside the player's feet` });
+    c.input("mainhand", [0, 1, 1], { item: tool, description: `spare ${tool} south of the player's waist` });
     c.output("product", collector.down, { item: product });
     c.output("dropsWest", west.down, { item: drop });
     c.output("dropsDown", below.down, { item: drop });
