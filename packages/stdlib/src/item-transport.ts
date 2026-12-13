@@ -8,7 +8,7 @@ import { TorchClock, torchClockPeriod } from "./redstone.js";
  * in from z=-1, with `back: false`) leave at z = length (`out`), where something must take them (a lift, a pocket).
  *
  * `taps`: cells whose floor is a hopper that puts the items into the container below (`tap0`, …), the first
- * ones first; `end`: the stream ends at a wall instead of an output.
+ * ones first; `end`: the stream ends at a wall instead of an output; `open`: cells left without a roof.
  *
  * With `gate`, an open fence gate at z = length keeps the water in and the items fall below it (`out` is
  * then the cell under the gate). Use it for a drop down a shaft: items do not sink through a column of
@@ -19,9 +19,9 @@ export const FlatStream = component(
     name: "FlatStream",
     description: "One-wide water stream for loose items, a new source every eight cells. Input: in. Output: out.",
     status: "draft",
-    params: { length: 16, roof: true, gate: false, back: true, end: false, taps: [] as readonly number[], item: "minecraft:shulker_box", roofFrom: 1, pitch: 8, phase: 0 },
+    params: { length: 16, roof: true, gate: false, back: true, end: false, taps: [] as readonly number[], item: "minecraft:shulker_box", roofFrom: 1, pitch: 8, phase: 0, open: [] as readonly number[] },
   },
-  (c, { length, roof, gate, back, end, taps, item, roofFrom, pitch, phase }) => {
+  (c, { length, roof, gate, back, end, taps, item, roofFrom, pitch, phase, open }) => {
     if (!Number.isSafeInteger(length) || length < 1) throw new Error("FlatStream: use a positive integer for length.");
     if (!Number.isInteger(pitch) || pitch < 3 || pitch > 8) throw new Error("FlatStream: pitch (cells from one source to the next) must be 3 … 8.");
     // `pitch`, `phase`: a source every `pitch` cells from cell `phase` on; the cell before each source is the joint.
@@ -40,14 +40,17 @@ export const FlatStream = component(
       c.block(joint ? B.of("packed_ice") : tapped.has(z) ? B.hopper().outputTo("down") : c.materialBlock(M.floor)).at([0, -1, z]);
       for (const x of [-1, 1]) c.block(solid()).at([x, 0, z]);
       // `roofFrom`: the first cells stay open, e.g. under a lift's exit that drops onto cell 0 and walls its east side
-      if (roof && z >= Math.max(1, roofFrom)) c.block(solid()).at([0, 1, z]);
+      // `open`: cells without a roof, where a player drops items in (`drop`)
+      if (roof && z >= Math.max(1, roofFrom) && !open.includes(z)) c.block(solid()).at([0, 1, z]);
       // Without a roof the walls are two high: items dropped in from above landed on a one-high wall's edge
       if (!roof) for (const x of [-1, 1]) c.block(solid()).at([x, 1, z]);
     }
     // The first cell's back: without it the source flows out backwards and takes the items along (lift-to-lane).
     // `back: false` leaves it open for a stream that carries items in from z = -1.
     if (back) c.block(solid()).at([0, 0, -1]);
-    c.input("in", [0, 0, 0], { item, description: "Loose items dropped onto the first cell." });
+    // The first cell has no roof: items fall into it from the cell above, too
+    c.input("in", [[0, 0, 0], [0, 1, 0]], { item, description: "Loose items dropped onto the first cell." });
+    if (open.length) c.input("drop", open.map((z): [number, number, number] => [0, 1, z]), { item, optional: true, description: "Loose items dropped through the open roof." });
     if (gate) {
       c.block(B.of("oak_fence_gate", { facing: "south", open: true, in_wall: false, powered: false })).at([0, 0, length]);
       for (const p of [[-1, 0, length], [1, 0, length], [0, 0, length + 1], [0, 1, length]] as const) c.block(solid()).at(p);
@@ -75,22 +78,35 @@ export const FlatStream = component(
  * `exit: "gate"`: no hopper (one hopper passes 9,000 items/h): the top stream runs three cells, an open fence
  * gate at its end holds the water back, the items pass it and fall into the cell below it (`out`, (3, h-1, 0)),
  * e.g. down a dry shaft into a lane's inlet pocket.
+ *
+ * `hole`: the roof over the second run cell stays open (`drop`): items a player drops in there ride the run to the exit.
+ *
+ * `entrySide: "front"`: the entry is on the +x side, under the top run (a stream that arrives along the run's axis,
+ * from the side the items leave at the top). `cage: false` (gate exit): the cell under the gate gets no walls, for a
+ * caller whose own blocks surround it (a lane's inlet pocket right under the gate). `into` (hopper exit): where the
+ * top hopper puts the items, `down` (a container under it) or `north`/`south` (a container beside it, e.g. a chest set
+ * into a floor that a player opens from above).
  */
 export const BubbleLift = component(
   {
     name: "BubbleLift",
     description: "Bubble column item elevator with a side exit over a hopper. Input: in (bottom, from -z). Output: out (container under the hopper).",
     status: "draft",
-    params: { height: 24, item: "minecraft:shulker_box", exit: "hopper" as "hopper" | "gate", entry: "open" as "open" | "joint" },
+    params: { height: 24, item: "minecraft:shulker_box", exit: "hopper" as "hopper" | "gate", entry: "open" as "open" | "joint", hole: false, entrySide: "back" as "back" | "front", cage: true, into: "down" as "down" | "north" | "south" },
   },
-  (c, { height, item, exit, entry }) => {
+  (c, { height, item, exit, entry, hole, entrySide, cage, into }) => {
     if (!Number.isSafeInteger(height) || height < 3) throw new Error("BubbleLift: use a height of at least 3.");
     const glass = () => c.materialBlock(M.window);
+    // The entry cell beside the bottom water cell, and the two walls beside the entry cell
+    const front = entrySide === "front";
+    const inCell: [number, number, number] = front ? [1, 1, 0] : [0, 1, -1];
+    const inFloor: [number, number, number] = [inCell[0], 0, inCell[2]];
+    const inSides: ReadonlyArray<[number, number, number]> = front ? [[1, 1, 1], [1, 1, -1]] : [[1, 1, -1], [-1, 1, -1]];
     c.block(B.of("soul_sand")).at([0, 0, 0]);
     for (let y = 1; y <= height; y++) {
       c.block(B.water()).at([0, y, 0]);
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        if (y === 1 && dz === -1) continue;
+        if (y === 1 && dx === inCell[0] && dz === inCell[2]) continue;
         if (y === height && dx === 1) continue;
         c.block(glass()).at([dx, y, dz]);
       }
@@ -98,7 +114,11 @@ export const BubbleLift = component(
     // Top run along +x under a roof: two cells to keep clear, then the hopper's cell (hopper exit) or a third
     // cell and the gate (gate exit: the gate sits three cells out, so that a lane's pocket under it clears the column)
     const run = exit === "gate" ? 3 : 2;
-    for (let x = 0; x <= run; x++) c.block(glass()).at([x, height + 1, 0]);
+    // `hole`: no roof over the second run cell, so a player can drop items into the run from above
+    for (let x = 0; x <= run; x++) {
+      if (hole && x === 2) c.keepClear([x, height + 1, 0]);
+      else c.block(glass()).at([x, height + 1, 0]);
+    }
     for (let x = 1; x <= run; x++) {
       if (!(exit === "gate" && x === run)) c.keepClear([x, height, 0]);
       for (const dz of [1, -1]) c.block(glass()).at([x, height, dz]);
@@ -107,29 +127,36 @@ export const BubbleLift = component(
     if (exit === "gate") {
       // The flowing top cells carry the items through the open gate; they fall into the cell below it
       c.block(B.of("oak_fence_gate", { facing: "east", open: true, in_wall: false, powered: false })).at([run, height, 0]);
-      c.block(glass()).at([2, height - 1, 0]);
-      c.keepClear([run, height - 1, 0]);
-      for (const p of [[run + 1, height - 1, 0], [run, height - 1, 1], [run, height - 1, -1]] as const) c.block(glass()).at(p);
-    } else c.block(B.hopper().outputTo("down")).at([2, height - 1, 0]);
+      if (cage) {
+        c.block(glass()).at([2, height - 1, 0]);
+        c.keepClear([run, height - 1, 0]);
+        for (const p of [[run + 1, height - 1, 0], [run, height - 1, 1], [run, height - 1, -1]] as const) c.block(glass()).at(p);
+      }
+    } else c.block(B.hopper().outputTo(into)).at([2, height - 1, 0]);
     // The entry cell: floor and side walls, or the stream's water (and the items) would fall past the column.
     // Open, the column's water flows out into it and pushes the items back: 6,600 charcoal stayed in front of
     // the column on Fabric and on Horizon (lift-to-lane). `entry: "joint"` makes it a dry joint instead, a sign
     // (it holds the water back, items pass it) over packed ice that the items slide across into the column.
     if (entry === "joint") {
-      c.block(B.of(c.material(M.streamSign), { facing: "east" })).at([0, 1, -1]);
-      c.block(B.of("packed_ice")).at([0, 0, -1]);
+      // A wall sign hangs on the glass beside the entry cell
+      c.block(B.of(c.material(M.streamSign), { facing: front ? "south" : "east" })).at(inCell);
+      c.block(B.of("packed_ice")).at(inFloor);
     } else {
-      c.keepClear([0, 1, -1]);
-      c.block(glass()).at([0, 0, -1]);
+      c.keepClear(inCell);
+      c.block(glass()).at(inFloor);
     }
-    for (const p of [[1, 1, -1], [-1, 1, -1]] as const) c.block(glass()).at(p);
-    c.input("in", [0, 1, -1], { item, description: "Loose items carried into the bottom cell from -z." });
+    for (const p of inSides) c.block(glass()).at(p);
+    c.input("in", inCell, { item, description: `Loose items carried into the bottom cell from ${front ? "+x" : "-z"}.` });
+    if (hole) c.input("drop", [2, height + 1, 0], { item, optional: true, description: "Loose items dropped through the hole in the roof into the run." });
     if (exit === "gate") {
       c.output("out", [3, height - 1, 0], { item, description: "Loose items falling below the top gate." });
       c.passes("in", "out", 72_000, "estimate", "Stacks of items ride the column; no hopper limits the exit.");
+      if (hole) c.passes("drop", "out", 72_000, "estimate", "Dropped items ride the run to the gate.");
     } else {
-      c.output("out", [2, height - 2, 0], { item, description: "The hopper at the top puts the items into a container here." });
+      const target: [number, number, number] = into === "down" ? [2, height - 2, 0] : [2, height - 1, into === "north" ? -1 : 1];
+      c.output("out", target, { item, description: "The hopper at the top puts the items into a container here." });
       c.passes("in", "out", 9_000, "game-mechanic", "The top hopper takes 2.5 items/s.");
+      if (hole) c.passes("drop", "out", 9_000, "game-mechanic", "The top hopper takes 2.5 items/s.");
     }
   },
 );

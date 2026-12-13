@@ -61,6 +61,36 @@ describe("mc-tick backend", { skip: !existsSync(defaultBinary()) && "native tool
     assert.equal(r.summary["minecraft:stone"]?.mean, 9_000);
   });
 
+  it("drops stacks as item entities: a hopper takes 5 at once, then passes 1 item per 8 game ticks; the rest despawns at age 6,000", async (t) => {
+    const r = assembly("catch", (f) => {
+      f.add(Store).at([0, 0, 0]);
+      f.block(B.hopper().outputTo("down")).at([0, 1, 0]);
+    }).resolve();
+    const s = scenario(r, {
+      durationTicks: 6_100,
+      sampleEveryTicks: 100,
+      actions: [{ type: "drop", at: [0, 2, 0], item: "minecraft:stone", count: 30 * 64 }],
+      measure: { containers: [[0, 0, 0], [0, 1, 0]], items: ["minecraft:stone"] },
+    });
+    let report;
+    try {
+      report = await new McTickBackend().run(s);
+    } catch (e) {
+      // A tool built before the drop action: rebuild it
+      if (/unknown variant `drop`/.test(String(e))) return t.skip("native tool without the drop action: pnpm mctick:build");
+      throw e;
+    }
+    const run = report.runs[0]!;
+    const stored = (tick: number) => run.samples.find((x) => x.tick === tick)!.stored["minecraft:stone"]!;
+    // Five whole stacks within the first 40 game ticks (one per 8-tick cooldown), then the hopper's own pace
+    assert.ok(stored(100) >= 5 * 64 && stored(100) <= 5 * 64 + 13, `after 100 ticks: ${stored(100)}`);
+    // Then it tops its slots up from the next stack entity (a partial take, no cooldown) as fast as it passes items
+    // on: 5 stacks + 750 items by tick 6,000, 16.7 stacks; after that no stack is left to take
+    assert.ok(Math.abs(stored(6_000) - (5 * 64 + 6_000 / 8)) <= 2, `after 6,000 ticks: ${stored(6_000)}`);
+    assert.equal(stored(6_100), stored(6_000), "a stack entered after the despawn");
+    assert.equal(run.events.filter((e) => e.type === "ground-items").length, 0, "every stack the hopper did not take despawned");
+  });
+
   it("refuses blocks the engine does not model, by name", async () => {
     const Cactus = component({ name: "Cactus" }, (c) => void c.block(B.cactus()).above(c.block(B.of("minecraft:sand"))));
     const s = scenario(assembly("c", (f) => void f.add(Cactus)).resolve(), { durationTicks: 20 });
@@ -78,5 +108,18 @@ describe("mc-tick backend", { skip: !existsSync(defaultBinary()) && "native tool
       { assembly: a, before: [{ flip: [], waitTicks: 10 }], flip: [[0, 1, 0]], ticks: [0, 1, 2, 3], probes: [[1, 0, 0], [2, 0, 0]] },
     ]);
     assert.deepEqual(samples!.map((s) => s.powered), [[true, true], [true, true], [false, false], [false, false]]);
+  });
+});
+
+describe("mc-tick limits", () => {
+  const withBox = (items: boolean) =>
+    scenario(assembly("box", (f) => {
+      const box = B.of("minecraft:shulker_box", { facing: "up" });
+      f.block(items ? box.containing(["minecraft:stone", 64]) : box).at([0, 0, 0]);
+    }).resolve(), { durationTicks: 20, warmupTicks: 0, sampleEveryTicks: 20, actions: [] });
+  it("runs designs with empty shulker boxes and refuses boxes with contents", () => {
+    const b = new McTickBackend();
+    assert.ok(!b.unsupported(withBox(false)).some((w) => /shulker/.test(w)));
+    assert.ok(b.unsupported(withBox(true)).some((w) => /shulker/.test(w)));
   });
 });

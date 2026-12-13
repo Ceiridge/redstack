@@ -171,13 +171,17 @@ export class McTickBackend implements TestBackend, SignalTracer {
     if (s.measure.player) out.push("mc-tick has no players: items picked up by the AFK player cannot be counted");
     if (s.actions.some((x) => x.type === "hold-use")) out.push("mc-tick has no players: nobody can hold right-click");
     if (s.actions.some((x) => x.type === "set")) out.push('"set" actions are not supported yet');
-    if (s.actions.some((x) => x.type === "drop") || s.feeds.length) out.push("spawning item entities (drop actions, feeds) is not supported");
+    // Drops spawn stack entities at a cell's centre (native `drop`); feeds (drops on a timer) are not supported yet
+    if (s.feeds.length) out.push("feeds (items dropped on a timer) are not supported");
     if (s.world.terrain === "terrain") out.push("natural terrain is not supported");
     if (typeof s.placement === "object") out.push("mixed strict/with-updates placement is not supported");
     const ids = new Set([...s.assembly.blocks.values()].map((b) => b.block.id));
     const crafting = ["minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker", "minecraft:crafter"].filter((id) => ids.has(id));
     if (crafting.length) out.push(`the engine does not execute recipes (${crafting.join(", ")})`);
-    const boxes = [...ids].some((id) => /shulker_box$/.test(id)) || s.actions.some((a) => a.type === "insert" && /shulker_box/.test(a.item));
+    // Empty boxes are fine (a piston breaks one and it drops, the one DESTROY drop the engine models); boxes with
+    // contents are not
+    const boxes = [...s.assembly.blocks.values()].some((b) => /shulker_box$/.test(b.block.id) && (b.block.items?.length ?? 0) > 0)
+      || s.actions.some((a) => a.type === "insert" && (/shulker_box/.test(a.item) || /shulker_box$/.test(s.assembly.blocks.get(a.at.join(","))?.block.id ?? "")));
     if (boxes) out.push("filled shulker boxes stack and lose their contents in the engine");
     const env = s.assembly.env;
     if (env.hopperTransferTicks !== 8 || env.hopperAmount !== 1 || Object.keys(env.growthModifiers).length) {
@@ -264,8 +268,12 @@ export class McTickBackend implements TestBackend, SignalTracer {
         dataVersion: DATA_VERSION,
         randomTickSpeed: a.env.randomTickSpeed,
         seed: (this.#opts.seed ?? 1) + i,
-        actions: s.actions.flatMap((x): Array<{ type: "use"; at: Vec3 } | { type: "wait"; ticks: number }> =>
-          x.type === "use" ? [{ type: "use", at: rel(x.at) }] : x.type === "wait" ? [{ type: "wait", ticks: x.ticks }] : [],
+        actions: s.actions.flatMap((x): Array<{ type: "use"; at: Vec3 } | { type: "wait"; ticks: number } | { type: "drop"; at: Vec3; item: string; count: number }> =>
+          x.type === "use" ? [{ type: "use", at: rel(x.at) }]
+            : x.type === "wait" ? [{ type: "wait", ticks: x.ticks }]
+            // The middle of the cell; a fractional coordinate moves the point (0.5 more: the boundary to the next cell)
+            : x.type === "drop" ? [{ type: "drop", at: rel(x.at).map((v) => v + 0.5) as unknown as Vec3, item: x.item, count: x.count }]
+            : [],
         ),
         durationTicks: s.durationTicks,
         sampleEvery: s.sampleEveryTicks,

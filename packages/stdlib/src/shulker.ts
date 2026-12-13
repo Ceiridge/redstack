@@ -198,16 +198,19 @@ export const ShulkerUnloader = component(
  * swap costs under 10 ticks.
  *
  * Inputs: `in` (two hoppers, from above), `boxes` (empty boxes, into the top
- * of the dispenser's hopper). Output: `out`, full boxes.
+ * of the dispenser's hopper). Output: `out`, full boxes. With `drop` the box
+ * falls through the gap below it (`fallTo: 2` keeps the cell under the gap free
+ * too; `fallTo: 1` leaves that cell to the caller, e.g. a stream's first cell).
  */
 export const FastShulkerLoader = component(
   {
     name: "FastShulkerLoader",
     description: "Shulker loader with two filling hoppers (18,000 items/h). Inputs: in, boxes. Output: out.",
     status: "game-tested",
-    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", drop: false, boxesReused: false },
+    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", drop: false, boxesReused: false, fallTo: 2 },
   },
-  (c, { box, reference, drop, boxesReused }) => {
+  (c, { box, reference, drop, boxesReused, fallTo }) => {
+    if (fallTo !== 1 && fallTo !== 2) throw new Error("FastShulkerLoader: fallTo (rows the dropped box falls below the box) must be 1 or 2.");
     const solid = () => c.materialBlock(M.support);
     const wire = () => B.of("minecraft:redstone_wire", {});
     c.block(B.of(box, { facing: "up" })).at([0, 0, 0]);
@@ -221,7 +224,8 @@ export const FastShulkerLoader = component(
     // The broken box falls through the gap onto the collector (`drop`: it keeps falling, e.g. into a stream)
     const out = drop ? undefined : c.block(B.hopper().outputTo("south")).at([0, -2, 1]);
     if (drop) {
-      c.keepClear([0, -2, 0]);
+      // `fallTo: 1`: the box falls only through the gap, into the caller's cell below it (a stream's water)
+      if (fallTo === 2) c.keepClear([0, -2, 0]);
       // The broken box springs out sideways: in kelp-factory-v2-2 a full box hopped south out of the gap and lay
       // on the wall of the stream below. Close the gap's open sides (north and east are the circuit's blocks).
       for (const p of [[0, -1, 1], [-1, -1, 0]] as const) c.block(solid()).at(p);
@@ -271,7 +275,7 @@ export const FastShulkerLoader = component(
     c.input("inSouth", south, { optional: true, description: "the south filling hopper only" });
     c.input("boxes", boxHopper, { item: box, description: "empty shulker boxes" });
     if (out) c.output("out", out.neighbor("south"), { description: "full shulker boxes" });
-    else c.output("out", [0, -2, 0], { item: box, description: "full shulker boxes, falling" });
+    else c.output("out", [0, -2, 0], { item: box, description: fallTo === 2 ? "full shulker boxes, falling" : "full shulker boxes, falling into this cell (the caller's)" });
     c.passes("in", "out", 2 * hopperItemsPerHour(c.env), "game-mechanic", "two filling hoppers; the output counts items inside boxes");
     for (const port of ["inWest", "inSouth"]) c.passes(port, "out", hopperItemsPerHour(c.env), "game-mechanic", "one filling hopper");
     // A box holds 27 stacks: one empty box per 1,728 items (of a 64-stack item)

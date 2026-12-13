@@ -263,11 +263,16 @@ export const SmokerBank = component(
     name: "SmokerBank",
     description: "Two rows of smokers under a kelp lane, fuel lines on both sides, crafters every 12 cells. Input: in (loose kelp), fuelWest, fuelEast. Output: out (loose dried kelp blocks).",
     status: "game-tested",
-    params: { cells: 24, fuel: "minecraft:charcoal", itemsPerFuel: 8, crafterPeriod: 16, exit: false },
+    params: { cells: 24, fuel: "minecraft:charcoal", itemsPerFuel: 8, crafterPeriod: 16, exit: false, buffer: 0, exitTo: 4, running: true },
   },
-  (c, { cells, fuel, itemsPerFuel, crafterPeriod, exit }) => {
+  (c, { cells, fuel, itemsPerFuel, crafterPeriod, exit, buffer, exitTo, running }) => {
     if (!Number.isSafeInteger(cells) || cells < 1) throw new Error("SmokerBank: use a positive integer for cells.");
+    if (!Number.isSafeInteger(buffer) || buffer < 0) throw new Error("SmokerBank: buffer is a number of barrels per smoker, 0 or more.");
+    if (!Number.isSafeInteger(exitTo) || exitTo < 4 || exitTo > 7) throw new Error("SmokerBank: exitTo (where the overflow falls) must be 4 … 7: one source carries the exit stream seven cells.");
     const solid = () => c.materialBlock(M.wall);
+    // `buffer`: barrel rows between the lane and the input hoppers (as in SmokerStack); the lane's row
+    const t = 2 * buffer;
+    const ly = 2 + t;
     const lineEnds = new Set<number>();
     for (let z = SMOKERS_PER_LINE - 1; z < cells; z += SMOKERS_PER_LINE) lineEnds.add(z);
     lineEnds.add(cells - 1);
@@ -278,18 +283,19 @@ export const SmokerBank = component(
       const inlet = z < 0;
       // Kelp lane
       const wet = Math.floor((z + 1) / 8) % 2;
-      if (inlet) seamInlet(c, [0, 2, z], [1, 2, z], 1);
+      if (inlet) seamInlet(c, [0, ly, z], [1, ly, z], 1);
       for (const x of [0, 1]) {
         if (inlet) {
-          if (x === 0) c.block(solid()).at([x, 1, z]);
-          c.block(solid()).at([x, 0, z]);
-          c.block(solid()).at([x, 2, z - 1]);
+          if (x === 0) c.block(solid()).at([x, ly - 1, z]);
+          c.block(solid()).at([x, t, z]);
+          c.block(solid()).at([x, ly, z - 1]);
           continue;
         }
-        if (x !== wet) c.block(B.of("glass_pane")).at([x, 2, z]);
-        else if ((z + 1) % 8 === 0) c.block(B.water()).at([x, 2, z]);
-        else c.keepClear([x, 2, z]);
-        c.block(B.hopper().outputTo("down")).at([x, 1, z]);
+        if (x !== wet) c.block(B.of("glass_pane")).at([x, ly, z]);
+        else if ((z + 1) % 8 === 0) c.block(B.water()).at([x, ly, z]);
+        else c.keepClear([x, ly, z]);
+        // Tap hopper under the lane, then barrel and hopper pairs down to the input hopper (y=1)
+        for (let y = 1; y <= 1 + t; y++) c.block(y % 2 === 1 ? B.hopper().outputTo("down") : BARREL()).at([x, y, z]);
         c.block(B.of("smoker", { facing: x === 0 ? "west" : "east", lit: false })).at([x, 0, z]);
         const end = lineEnds.has(z);
         c.block(B.hopper().outputTo(end ? (x === 0 ? "west" : "east") : "south")).at([x, -1, z]);
@@ -299,10 +305,13 @@ export const SmokerBank = component(
         const ox = s < 0 ? -1 : 2; // fuel column, crafter column and stream
         const toward = s < 0 ? "east" : "west";
         // The east pocket of the inlet takes the place of the fuel line's first cell; its fuel comes from above
-        // Fuel enters each line through a hopper on top of its first cell
+        // Fuel enters each line through a hopper on top of its first cell (with barrels: a column up to the lane)
         const first = s > 0 ? z === 0 : inlet;
-        if (!(inlet && s > 0)) c.block(first ? B.hopper().outputTo("down") : solid()).at([ox, 2, z]);
-        if (!(inlet && s > 0)) c.block(B.hopper().outputTo("south")).at([ox, 1, z]);
+        if (!(inlet && s > 0)) {
+          if (first) for (let y = 2; y <= ly; y++) c.block(B.hopper().outputTo("down")).at([ox, y, z]);
+          else c.block(solid()).at([ox, ly, z]);
+          c.block(B.hopper().outputTo("south")).at([ox, 1, z]);
+        }
         c.block(inlet ? solid() : B.hopper().outputTo(toward)).at([ox, 0, z]);
         // Crafter or stream ceiling
         const crafter = !inlet && lineEnds.has(z);
@@ -331,31 +340,57 @@ export const SmokerBank = component(
       }
     }
     // End walls of the lane, or the overflow exit
-    if (!exit) for (const x of [0, 1]) c.block(solid()).at([x, 2, cells]);
-    else {
+    let overflowY = 0;
+    if (!exit) for (const x of [0, 1]) c.block(solid()).at([x, ly, cells]);
+    else if (t === 0) {
       for (const x of [0, 1]) {
         c.block(B.of("oak_fence_gate", { facing: "south", open: true, in_wall: false, powered: false })).at([x, 2, cells]);
         c.block(solid()).at([x, 2, cells + 1]);
       }
-      // Stream under the gates, flowing east to the drop at x=4
+      // Stream under the gates, flowing east to the drop at x = exitTo
       c.block(B.water()).at([0, 1, cells]);
-      for (let x = 1; x <= 4; x++) c.keepClear([x, 1, cells]);
+      for (let x = 1; x <= exitTo; x++) c.keepClear([x, 1, cells]);
       c.block(solid()).at([-1, 1, cells]);
-      c.block(solid()).at([5, 1, cells]);
-      for (let x = -1; x <= 5; x++) c.block(solid()).at([x, 1, cells + 1]);
-      for (const x of [3, 4]) c.block(solid()).at([x, 1, cells - 1]);
-      for (let x = 0; x <= 3; x++) c.block(solid()).at([x, 0, cells]);
-      c.keepClear([4, 0, cells]);
+      c.block(solid()).at([exitTo + 1, 1, cells]);
+      for (let x = -1; x <= exitTo + 1; x++) c.block(solid()).at([x, 1, cells + 1]);
+      for (let x = 3; x <= exitTo; x++) c.block(solid()).at([x, 1, cells - 1]);
+      for (let x = 0; x < exitTo; x++) c.block(solid()).at([x, 0, cells]);
+      c.keepClear([exitTo, 0, cells]);
       // The items keep the stream's momentum: wall the drop in
-      for (const p of [[5, 0, cells], [4, 0, cells - 1], [4, 0, cells + 1]] as const) c.block(solid()).at(p);
-      c.output("overflow", [4, 0, cells], { item: kelp, description: "Kelp that found every hopper full, falling down at x=4." });
+      for (const p of [[exitTo + 1, 0, cells], [exitTo, 0, cells - 1], [exitTo, 0, cells + 1]] as const) c.block(solid()).at(p);
+    } else {
+      // With barrels: the items fall from the gates down a walled shaft into a stream at y = t, beside the last
+      // barrels (full blocks; beside hoppers items slip under the rims), and drop at x = exitTo one row lower
+      overflowY = t - 1;
+      for (const x of [0, 1]) {
+        c.block(B.of("oak_fence_gate", { facing: "south", open: true, in_wall: false, powered: false })).at([x, ly, cells]);
+        c.block(solid()).at([x, ly, cells + 1]);
+        for (let y = t + 1; y < ly; y++) {
+          c.keepClear([x, y, cells]);
+          c.block(solid()).at([x, y, cells + 1]);
+        }
+      }
+      for (let y = t + 1; y <= ly; y++) for (const x of [-1, 2]) c.block(solid()).at([x, y, cells]);
+      c.block(B.water()).at([0, t, cells]);
+      for (let x = 1; x <= exitTo; x++) c.keepClear([x, t, cells]);
+      c.block(solid()).at([-1, t, cells]);
+      c.block(solid()).at([exitTo + 1, t, cells]);
+      for (let x = -1; x <= exitTo + 1; x++) c.block(solid()).at([x, t, cells + 1]);
+      for (let x = 2; x <= exitTo; x++) c.block(solid()).at([x, t, cells - 1]);
+      for (let x = 3; x <= exitTo; x++) c.block(solid()).at([x, t + 1, cells]);
+      for (let x = 0; x < exitTo; x++) c.block(solid()).at([x, t - 1, cells]);
+      c.keepClear([exitTo, t - 1, cells]);
+      for (const p of [[exitTo + 1, t - 1, cells], [exitTo, t - 1, cells - 1], [exitTo, t - 1, cells + 1]] as const) c.block(solid()).at(p);
+    }
+    if (exit) {
+      c.output("overflow", [exitTo, overflowY, cells], { item: kelp, description: `Kelp that found every hopper full, falling down at x=${exitTo}.` });
       c.passes("in", "overflow", 1_000_000, "estimate", "Whatever the smokers do not take.");
     }
     c.output("out", [[-1, -2, cells], [2, -2, cells]], { item: "minecraft:dried_kelp_block", description: "Loose dried kelp blocks leaving the two streams." });
 
     // Crafter clock at the head: two-tick pulses on both edges, wired to both trigger lines. A crafter
     // conducts power, so a long pulse would lock its feeding hopper too.
-    c.add(TorchClock, { period: 2 * crafterPeriod, on: true }).at([-9, -1, -3]);
+    c.add(TorchClock, { period: 2 * crafterPeriod, on: running }).at([-9, -1, -3]);
     c.add(EdgeDetector).at([-6, -1, -3]);
     for (let x = -4; x <= 4; x++) {
       c.block(x === 0 ? B.repeater(1).signalTowards("east") : B.of("redstone_wire")).at([x, -1, -3]);
@@ -366,16 +401,20 @@ export const SmokerBank = component(
       c.block(solid()).at([x, -2, -2]);
     }
 
-    c.input("in", [[2, 2, -1], [3, 2, -1], [4, 2, -1]], { item: kelp, description: "Loose kelp into the inlet pocket east of the lane." });
-    c.input("fuelWest", [-1, 2, -1], { item: fuel, description: "Fuel into the hopper on top of the west fuel line." });
-    c.input("fuelEast", [2, 2, 0], { item: fuel, description: "Fuel into the hopper on top of the east fuel line." });
+    c.input("in", [[2, ly, -1], [3, ly, -1], [4, ly, -1], [4, ly + 1, -1]], { item: kelp, description: "Loose kelp into the inlet pocket east of the lane." });
+    c.input("fuelWest", [-1, ly, -1], { item: fuel, description: "Fuel into the hopper on top of the west fuel line." });
+    c.input("fuelEast", [2, ly, 0], { item: fuel, description: "Fuel into the hopper on top of the east fuel line." });
     const smokers = 2 * cells;
     c.converts("in", "out", { input: kelp, output: "minecraft:dried_kelp_block", outputPerInput: 1 / 9, maxPerHour: smokers * 720 }, "game-mechanic", `${smokers} smokers × 720 kelp/h`);
     c.converts("fuelWest", "out", { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (cells * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
     c.converts("fuelEast", "out", { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (cells * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
-    c.note(`Crafter clock: a pulse every ${crafterPeriod} game ticks, saved running. A crafter with less than nine dried kelp does nothing when fired.`);
+    if (buffer > 0) c.note(`Each smoker holds ${stackStacksPerSmoker(buffer)} stacks of kelp in its column (${buffer} barrel(s)): ${((stackStacksPerSmoker(buffer) * 64) / 720).toFixed(1)} hours of smoking.`);
+    c.note(`Crafter clock: a pulse every ${crafterPeriod} game ticks, saved ${running ? "running" : "off (flip its lever to start)"}. A crafter with less than nine dried kelp does nothing when fired.`);
   },
 );
+
+/** A barrel in a smoker's column; the hopper above it makes 27 + 5 stacks. */
+const BARREL = () => B.of("barrel", { facing: "up", open: false });
 
 /**
  * One layer of a `SmokerStack`, in its own frame: lane, fuel and output lines run along +z over
@@ -392,51 +431,61 @@ export const SmokerBank = component(
  * this cell becomes its z=0. In the same way the exit at z=cells drops kelp into the next layer's inlet.
  * Each output line ends in a crafter at z=cells that puts its blocks into the stack's column at z=cells+1.
  * The column cells (x = 0 and 1 at z = -2 and z = cells+1) belong to the stack.
+ *
+ * `buffer`: barrels between the lane and each input hopper, each with a hopper above it (27 + 5 stacks per
+ * smoker and barrel). The lane, the inlet and the exit gates move up two rows per barrel; the tap hopper under
+ * the lane fills the top barrel, the input hopper under the bottom barrel feeds the smoker. The fuel entry at
+ * z=0 becomes a hopper column as high as the barrels, so the transfer from the layer above still lands on it.
  */
 const StackLayer = component(
   {
     name: "SmokerStackLayer",
     description: "One layer of a smoker stack: two smoker rows under a kelp lane, fuel lines on both sides, crafters at the exit end.",
     status: "draft",
-    params: { cells: 12, exit: true, transfer: true, crafterPeriod: 16 },
+    params: { cells: 12, exit: true, transfer: true, crafterPeriod: 16, buffer: 0, running: true, exitTo: 4, lid: true },
   },
-  (c, { cells, exit, transfer, crafterPeriod }) => {
+  (c, { cells, exit, transfer, crafterPeriod, buffer, running, exitTo, lid }) => {
     const solid = () => c.materialBlock(M.wall);
     const L = cells;
+    // Rows the barrels add; the lane's row
+    const t = 2 * buffer;
+    const ly = 2 + t;
     // Inlet slice. Kelp falls into the far pocket cell from above; items bounced up out of the open
     // pocket and over its walls (half the harvest lost), so the two inner pocket cells have a lid.
-    seamInlet(c, [0, 2, -1], [1, 2, -1], 1);
-    for (const x of [2, 3]) c.block(solid()).at([x, 3, -1]);
-    c.block(solid()).at([-1, 2, -1]);
-    c.block(solid()).at([0, 1, -1]);
-    for (const x of [-1, 0, 1, 2]) c.block(solid()).at([x, 0, -1]);
-    c.block(solid()).at([-1, 1, -1]);
+    seamInlet(c, [0, ly, -1], [1, ly, -1], 1);
+    if (lid) for (const x of [2, 3]) c.block(solid()).at([x, ly + 1, -1]);
+    c.block(solid()).at([-1, ly, -1]);
+    c.block(solid()).at([0, ly - 1, -1]);
+    for (const x of [-1, 0, 1, 2]) c.block(solid()).at([x, t, -1]);
+    c.block(solid()).at([-1, ly - 1, -1]);
     for (let z = 0; z < L; z++) {
       const wet = Math.floor((z + 1) / 8) % 2;
       for (const x of [0, 1]) {
-        if (x !== wet) c.block(B.of("glass_pane")).at([x, 2, z]);
-        else if ((z + 1) % 8 === 0) c.block(B.water()).at([x, 2, z]);
-        else c.keepClear([x, 2, z]);
-        c.block(B.hopper().outputTo("down")).at([x, 1, z]);
+        if (x !== wet) c.block(B.of("glass_pane")).at([x, ly, z]);
+        else if ((z + 1) % 8 === 0) c.block(B.water()).at([x, ly, z]);
+        else c.keepClear([x, ly, z]);
+        // Tap hopper under the lane, then barrel and hopper pairs down to the input hopper (y=1)
+        for (let y = 1; y <= 1 + t; y++) c.block(y % 2 === 1 ? B.hopper().outputTo("down") : BARREL()).at([x, y, z]);
         c.block(B.of("smoker", { facing: x === 0 ? "west" : "east", lit: false })).at([x, 0, z]);
         c.block(B.hopper().outputTo("south")).at([x, -1, z]);
       }
       for (const ox of [-1, 2]) {
-        c.block(z === 0 ? B.hopper().outputTo("down") : solid()).at([ox, 2, z]);
+        if (z === 0) for (let y = 2; y <= ly; y++) c.block(B.hopper().outputTo("down")).at([ox, y, z]);
+        else c.block(solid()).at([ox, ly, z]);
         c.block(B.hopper().outputTo("south")).at([ox, 1, z]);
         c.block(B.hopper().outputTo(ox < 0 ? "east" : "west")).at([ox, 0, z]);
         c.block(transfer && z === L - 1 ? B.hopper().outputTo("down") : solid()).at([ox, -1, z]);
       }
     }
-    c.accept("hopper-wall", [2, 2, 0], "items in the inlet pocket slide west along it, towards the waterlogged chest");
-    c.accept("hopper-wall", [-1, 2, 0], "items ride the seam between the lane halves, a block away from this fuel hopper");
+    c.accept("hopper-wall", [2, ly, 0], "items in the inlet pocket slide west along it, towards the waterlogged chest");
+    c.accept("hopper-wall", [-1, ly, 0], "items ride the seam between the lane halves, a block away from this fuel hopper");
     // Exit end: crafters under the exit stream, triggered from the west by a local clock
     // Each crafter puts its blocks into a hopper that passes them to the stack's column one block further out.
     // The column is no wall: below its rim a hopper is only a narrow funnel, and items slip past it.
     for (const x of [0, 1]) {
       c.block(B.of("crafter", { orientation: "south_up", triggered: false, crafting: false })).at([x, -1, L]);
       c.block(B.hopper().outputTo("south")).at([x, -1, L + 1]);
-      c.block(solid()).at([x, 2, -2]);
+      c.block(solid()).at([x, ly, -2]);
     }
     c.block(B.repeater(1).signalTowards("east")).at([-1, -1, L]);
     // The repeater's support (in a stack it is also the next layer's wall; the bottom layer has none)
@@ -445,38 +494,51 @@ const StackLayer = component(
       c.block(B.of("redstone_wire")).at([x, -1, L]);
       c.block(solid()).at([x, -2, L]);
     }
-    c.add(TorchClock, { period: 2 * crafterPeriod, on: true }).at([-9, -1, L]);
+    c.add(TorchClock, { period: 2 * crafterPeriod, on: running }).at([-9, -1, L]);
     c.add(EdgeDetector).at([-6, -1, L]);
-    c.block(solid()).at([-1, 1, L]);
+    for (let y = 1; y <= 1 + t; y++) c.block(solid()).at([-1, y, L]);
     if (!exit) {
-      for (const x of [0, 1]) c.block(solid()).at([x, 2, L]);
+      for (const x of [0, 1]) c.block(solid()).at([x, ly, L]);
       for (const x of [2, 3]) c.block(solid()).at([x, 1, L]);
       for (const x of [-1, 0, 1, 2]) c.block(solid()).at([x, 0, L]);
     } else {
       for (const x of [0, 1]) {
-        c.block(B.of("oak_fence_gate", { facing: "south", open: true, in_wall: false, powered: false })).at([x, 2, L]);
-        c.block(solid()).at([x, 2, L + 1]);
+        c.block(B.of("oak_fence_gate", { facing: "south", open: true, in_wall: false, powered: false })).at([x, ly, L]);
+        c.block(solid()).at([x, ly, L + 1]);
       }
       // Close the gate's sides and the roof of the exit stream: items flung through the gates must not get out
-      for (const x of [-1, 2, 3, 4]) c.block(solid()).at([x, 2, L]);
+      for (const x of [-1, 2, 3, 4]) c.block(solid()).at([x, ly, L]);
       // The items fall through the gates into a stream at y=0 that runs east on the crafters. One level higher
       // it would run beside the last input hoppers, whose rims items slip under (only full blocks here, except
-      // the last east branch hopper).
-      for (const x of [0, 1]) c.keepClear([x, 1, L]);
+      // the last east branch hopper). With barrels the fall is longer: a shaft walled on all sides.
+      for (const x of [0, 1]) for (let y = 1; y <= 1 + t; y++) c.keepClear([x, y, L]);
       for (const x of [2, 3]) c.block(solid()).at([x, 1, L]);
-      for (const x of [-1, 0, 1, 2, 3, 4, 5]) c.block(solid()).at([x, 1, L + 1]);
+      for (let y = 2; y <= 1 + t; y++) {
+        c.block(solid()).at([2, y, L]);
+        for (const x of [0, 1]) c.block(solid()).at([x, y, L + 1]);
+      }
+      // `exitTo`: the stream runs east to x = exitTo (one source carries it seven cells), e.g. past the stack
+      const E = exitTo;
+      for (let x = -1; x <= E + 1; x++) c.block(solid()).at([x, 1, L + 1]);
+      for (let x = 5; x < E; x++) c.block(solid()).at([x, 1, L]);
       c.block(B.water()).at([0, 0, L]);
-      for (let x = 1; x <= 4; x++) c.keepClear([x, 0, L]);
-      for (const p of [[-1, 0, L], [5, 0, L], [3, 0, L - 1], [4, 0, L - 1]] as const) c.block(solid()).at(p);
-      for (let x = -1; x <= 5; x++) c.block(solid()).at([x, 0, L + 1]);
-      for (const x of [2, 3]) c.block(solid()).at([x, -1, L]);
+      for (let x = 1; x <= E; x++) c.keepClear([x, 0, L]);
+      for (const p of [[-1, 0, L], [E + 1, 0, L]] as const) c.block(solid()).at(p);
+      for (let x = 3; x <= E; x++) c.block(solid()).at([x, 0, L - 1]);
+      for (let x = -1; x <= E + 1; x++) c.block(solid()).at([x, 0, L + 1]);
+      for (let x = 2; x < E; x++) c.block(solid()).at([x, -1, L]);
       c.accept("hopper-wall", [2, 0, L - 1], "the exit stream carries the items east, away from this branch hopper; the transfer to the next layer pulls from it, so it stays");
       // The drop into the next layer's inlet pocket, walled in: the items keep the stream's momentum
-      c.keepClear([4, -1, L]);
-      for (const p of [[5, -1, L], [4, -1, L - 1], [4, -1, L + 1]] as const) c.block(solid()).at(p);
+      c.keepClear([E, -1, L]);
+      for (const p of [[E + 1, -1, L], [E, -1, L - 1], [E, -1, L + 1]] as const) c.block(solid()).at(p);
     }
   },
 );
+
+/** Stacks of kelp each smoker of a stack holds with `buffer` barrels: tap and input hoppers, the smoker's slot, barrels and their hoppers. */
+export function stackStacksPerSmoker(buffer: number): number {
+  return 5 + 1 + buffer * (27 + 5);
+}
 
 /**
  * A compact smoker bank: `layers` layers of `cells` cells stacked four blocks apart, every second one
@@ -485,35 +547,48 @@ const StackLayer = component(
  * The crafters at both ends put their blocks into four hopper columns (x = 0 and 1, z = -2 and
  * z = cells+1) that leave at the bottom (`out`). Kelp the bottom layer cannot take leaves at `overflow`.
  *
- * Frame: the top layer's lane is at y=2, its inlet pocket at x = 2…4, z = -1.
+ * `buffer`: barrels per smoker between the lane and the input hopper (see the layer); layers then stand 4 + 2 ×
+ * buffer apart and the top layer's lane is at y = 2 + 2 × buffer. `running: false` saves the crafter clocks
+ * off (one lever per layer). `overflowTo`: x where the bottom layer's surplus falls (4 … 7). `lid: false` leaves
+ * the top layer's pocket open for a cover of the caller's own (e.g. a lift's exit cage). `merge`: one outlet per end,
+ * ports `outEnd` and (more than one layer) `outHead`; `out` then lists both cells and carries no flow.
+ *
+ * Frame: the top layer's lane is at y=2 (plus the barrels' rows), its inlet pocket at x = 2…4, z = -1.
  */
 export const SmokerStack = component(
   {
     name: "SmokerStack",
     description: "Smoker layers stacked as one long kelp lane; fuel from the top, blocks out at the bottom. Input: in (loose kelp), fuel. Output: out (dried kelp blocks), overflow (kelp).",
     status: "draft",
-    params: { layers: 6, cells: 12, fuel: "minecraft:charcoal", itemsPerFuel: 8, crafterPeriod: 16, northGaps: [] as readonly number[], merge: false },
+    params: { layers: 6, cells: 12, fuel: "minecraft:charcoal", itemsPerFuel: 8, crafterPeriod: 16, northGaps: [] as readonly number[], merge: false, buffer: 0, running: true, overflowTo: 4, lid: true },
   },
-  (c, { layers, cells, fuel, itemsPerFuel, crafterPeriod, northGaps, merge }) => {
+  (c, { layers, cells, fuel, itemsPerFuel, crafterPeriod, northGaps, merge, buffer, running, overflowTo, lid }) => {
     if (!Number.isSafeInteger(layers) || layers < 1) throw new Error("SmokerStack: use a positive integer for layers.");
     if (cells > SMOKERS_PER_LINE) throw new Error(`SmokerStack: an output line carries ${SMOKERS_PER_LINE} smokers; use cells ≤ ${SMOKERS_PER_LINE}.`);
+    if (!Number.isSafeInteger(buffer) || buffer < 0) throw new Error("SmokerStack: buffer is a number of barrels per smoker, 0 or more.");
     const solid = () => c.materialBlock(M.wall);
     const L = cells;
+    const t = 2 * buffer;
+    const ly = 2 + t;
+    // Layer pitch: a layer's lane lies right under the output lines of the layer above
+    const P = 4 + t;
     for (let k = 0; k < layers; k++) {
-      const y = -4 * k;
-      const params = { cells, exit: true, transfer: k < layers - 1, crafterPeriod };
+      const y = -P * k;
+      // The bottom layer's overflow may run further east (`overflowTo`); the top layer's pocket lid may be left out
+      // (`lid: false`) where something else covers it
+      const params = { cells, exit: true, transfer: k < layers - 1, crafterPeriod, buffer, running, exitTo: k === layers - 1 ? overflowTo : 4, lid: k > 0 || lid };
       if (k % 2 === 0) c.add(StackLayer, params).at([0, y, 0]);
       else c.add(mirrored(StackLayer), params).at([0, y, L - 1]).rotated(2);
     }
     // Top layer: nothing lies over its exit, and with most of the kelp passing the gates, items hopped over the
     // one-block stop wall (half the harvest on the ground). Wall and roof over the gates.
-    for (const x of [0, 1]) for (const z of [L, L + 1]) c.block(solid()).at([x, 3, z]);
+    for (const x of [0, 1]) for (const z of [L, L + 1]) c.block(solid()).at([x, ly + 1, z]);
     // Block columns, one block outside the layers' end walls: from the highest crafter down to below the bottom layer
-    const bottom = -4 * (layers - 1) - 2;
+    const bottom = -P * (layers - 1) - 2;
     // `northGaps`: heights where the x=0 column at the north end must leave a cell free for a neighbour;
     // the hopper above it passes its blocks east into the x=1 column, and the column starts again below.
     const gaps = new Set(northGaps);
-    for (const [z, top] of [[L + 2, -1], [-3, -5]] as const) {
+    for (const [z, top] of [[L + 2, -1], [-3, -1 - P]] as const) {
       if (top < bottom) continue;
       for (const x of [0, 1]) {
         for (let y = top; y >= bottom; y--) {
@@ -525,17 +600,34 @@ export const SmokerStack = component(
         }
       }
     }
-    c.input("in", [[2, 2, -1], [3, 2, -1], [4, 2, -1]], { item: kelp, description: "Loose kelp into the inlet pocket of the top layer." });
-    c.input("fuel", [[-1, 3, 0], [2, 3, 0]], { item: fuel, description: "Fuel onto the hoppers on top of the top layer's fuel lines." });
-    const lastY = -4 * (layers - 1) - 1;
-    c.output("overflow", [4, lastY, layers % 2 === 1 ? L : -1], { item: kelp, description: "Kelp the bottom layer cannot take, falling down." });
+    // The cell above the far pocket cell too: kelp falls into the pocket from there
+    c.input("in", [[2, ly, -1], [3, ly, -1], [4, ly, -1], [4, ly + 1, -1]], { item: kelp, description: "Loose kelp into the inlet pocket of the top layer." });
+    c.input("fuel", [[-1, ly + 1, 0], [2, ly + 1, 0]], { item: fuel, description: "Fuel onto the hoppers on top of the top layer's fuel lines." });
+    const lastY = -P * (layers - 1) - 1;
+    c.output("overflow", [overflowTo, lastY, layers % 2 === 1 ? L : -1], { item: kelp, description: "Kelp the bottom layer cannot take, falling down." });
     c.passes("in", "overflow", 1_000_000, "estimate", "Whatever the smokers do not take.");
-    const outs: Vec3[] = [];
-    for (const z of layers > 1 ? [L + 2, -3] : [L + 2]) for (const x of merge ? [1] : [0, 1]) outs.push([x, bottom - 1, z]);
-    c.output("out", outs, { item: "minecraft:dried_kelp_block", description: "Dried kelp blocks leaving the four columns at the bottom." });
     const smokers = 2 * cells * layers;
-    c.converts("in", "out", { input: kelp, output: "minecraft:dried_kelp_block", outputPerInput: 1 / 9, maxPerHour: smokers * 720 }, "game-mechanic", `${smokers} smokers × 720 kelp/h`);
-    c.converts("fuel", "out", { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (smokers * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
+    if (!merge) {
+      const outs: Vec3[] = [];
+      for (const z of layers > 1 ? [L + 2, -3] : [L + 2]) for (const x of [0, 1]) outs.push([x, bottom - 1, z]);
+      c.output("out", outs, { item: "minecraft:dried_kelp_block", description: "Dried kelp blocks leaving the four columns at the bottom." });
+      c.converts("in", "out", { input: kelp, output: "minecraft:dried_kelp_block", outputPerInput: 1 / 9, maxPerHour: smokers * 720 }, "game-mechanic", `${smokers} smokers × 720 kelp/h`);
+      c.converts("fuel", "out", { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (smokers * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
+    } else {
+      // One outlet per end: `outEnd` (z = cells + 2) takes the blocks of the layers not turned around (0, 2, …),
+      // `outHead` (z = -3) those of the others
+      const ends: Array<[string, Vec3, number]> = [["outEnd", [1, bottom - 1, L + 2], Math.ceil(layers / 2)]];
+      if (layers > 1) ends.push(["outHead", [1, bottom - 1, -3], Math.floor(layers / 2)]);
+      // Both outlets as one port too, for callers that only need the cells
+      c.output("out", ends.map(([, cell]) => cell), { item: "minecraft:dried_kelp_block", optional: true, description: "Both outlets (the flow runs through outEnd and outHead)." });
+      for (const [port, cell, k] of ends) {
+        const n = 2 * cells * k;
+        c.output(port, cell, { item: "minecraft:dried_kelp_block", description: `Dried kelp blocks of ${k} layer(s), leaving the column at z = ${cell[2]}.` });
+        c.converts("in", port, { input: kelp, output: "minecraft:dried_kelp_block", outputPerInput: 1 / 9, maxPerHour: n * 720 }, "game-mechanic", `${n} smokers × 720 kelp/h`);
+        c.converts("fuel", port, { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (n * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
+      }
+    }
+    if (buffer > 0) c.note(`Each smoker holds ${stackStacksPerSmoker(buffer)} stacks of kelp in its column (${buffer} barrel(s)): ${((stackStacksPerSmoker(buffer) * 64) / 720).toFixed(1)} hours of smoking.`);
     c.note(`Drop kelp into the inlet pocket and ${fuel.replace("minecraft:", "")} onto the two fuel hoppers of the top layer; blocks leave at the bottom.`);
   },
 );

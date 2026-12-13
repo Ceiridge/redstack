@@ -76,6 +76,23 @@ describe("SmokerBank", () => {
     });
   }
 
+  it("buffer 2: two barrels over every smoker, the lane four rows higher, the overflow falls at exitTo below the exit stream", () => {
+    const r = assembly("bank", (c) => void c.add(SmokerBank, { cells: 14, buffer: 2, exit: true, exitTo: 7 }).at([0, 0, 0])).resolve();
+    assert.deepEqual(errors(r), []);
+    const smokers = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:smoker");
+    assert.equal(smokers.length, 28);
+    for (const s of smokers) {
+      for (let y = 1; y <= 5; y++) assert.equal(at(r, add(s.pos, [0, y, 0]))?.id, y % 2 === 1 ? "minecraft:hopper" : "minecraft:barrel");
+    }
+    // Fuel entry columns from the lane's row down to the lines
+    for (const [x, z] of [[-1, -1], [2, 0]] as const) for (let y = 2; y <= 6; y++) assert.equal(at(r, [x, y, z])?.props["facing"], "down", `fuel column ${x},${y},${z}`);
+    // Exit: gates at the lane's row, the stream at y = 4 beside the last barrels, the drop at (7, 3, 14)
+    assert.equal(at(r, [0, 6, 14])?.id, "minecraft:oak_fence_gate");
+    assert.equal(at(r, [0, 4, 14])?.id, "minecraft:water");
+    assert.equal(at(r, [0, 4, 13])?.id, "minecraft:barrel");
+    assert.equal(at(r, [7, 3, 14]), undefined);
+    assert.equal(at(r, [8, 3, 14])?.id !== undefined, true);
+  });
 });
 
 describe("SmokerStack", () => {
@@ -100,6 +117,38 @@ describe("SmokerStack", () => {
         while (at(r, q)?.id === "minecraft:hopper") q = add(q, DIR_VECTORS[at(r, q)!.props["facing"] as Dir]);
         assert.equal(q[1], -4 * (layers - 1) - 3, `column from ${key(p)} ends at ${key(q)}`);
       }
+    });
+  }
+
+  for (const buffer of [1, 2]) {
+    it(`buffer ${buffer}: barrels between lane and smoker, layers ${4 + 2 * buffer} apart; drops and fuel still reach the next layer`, () => {
+      const P = 4 + 2 * buffer;
+      const ly = 2 + 2 * buffer;
+      const r = assembly("stack", (c) => void c.add(SmokerStack, { layers: 3, cells: 10, buffer }).at([0, 0, 0])).resolve();
+      assert.deepEqual(errors(r), []);
+      const all = [...r.blocks.values()];
+      const smokers = all.filter((b) => b.block.id === "minecraft:smoker");
+      assert.equal(smokers.length, 60);
+      assert.equal(all.filter((b) => b.block.id === "minecraft:barrel").length, 60 * buffer);
+      // Above every smoker: input hopper, then barrel and hopper pairs, the top hopper right under the lane
+      for (const s of smokers) {
+        for (let y = 1; y <= 1 + 2 * buffer; y++) assert.equal(at(r, add(s.pos, [0, y, 0]))?.id, y % 2 === 1 ? "minecraft:hopper" : "minecraft:barrel", `column over ${key(s.pos)} at +${y}`);
+        const lane = at(r, add(s.pos, [0, ly, 0]));
+        assert.ok(!lane || /glass_pane|water/.test(lane.id), `lane over ${key(s.pos)}`);
+      }
+      for (const k of [1, 2]) {
+        const z = k % 2 === 1 ? 10 : -1;
+        // The pocket far cell of layer k lies right under the drop of layer k-1
+        assert.equal(at(r, [4, -P * k + ly, z])?.id, "minecraft:water");
+        assert.equal(at(r, [4, -P * k + ly + 1, z]), undefined);
+        assert.equal(at(r, [4, -P * k + ly + 2, z]), undefined);
+        // The transfer hopper hands the fuel to a hopper column as high as the barrels
+        const zt = k % 2 === 1 ? 9 : 0;
+        for (const ox of [-1, 2]) for (let y = -P * k + 2; y <= -P * (k - 1) - 1; y++) assert.equal(at(r, [ox, y, zt])?.props["facing"], "down", `fuel ${ox},${y},${zt}`);
+      }
+      // The block columns end below the bottom layer
+      const bottomHoppers = all.filter((b) => b.block.id === "minecraft:hopper" && b.pos[1] === -P * 2 - 2);
+      assert.equal(bottomHoppers.length, 4);
     });
   }
 

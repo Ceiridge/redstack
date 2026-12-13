@@ -137,6 +137,17 @@ test("seller floor: a compressed item is not sold for less than its parts bring"
   assert.equal(v2.items.get("raw_copper_block")!.cost, 9 * 503);
 });
 
+test("seller floor: an observed fill is not raised (coal blocks bought at 925 although 9 coal bring 1,080)", () => {
+  const unpack: Conversion = { id: "coal", kind: "crafting", inputs: [{ options: ["coal_block"], count: 1 }], outputs: { coal: 9 }, automatic: true };
+  const coal = { buy: 122.4, sell: [{ price: 36, channel: "shop" }, { price: 120, channel: "orders", perHour: 0 }] };
+  const m = new Map<string, ItemMarket>([["coal", coal], ["coal_block", { buy: 943.5, buyChannel: "own buy order" }]]);
+  assert.equal(valueItems([unpack], [], m, { mode: "bulk", sellerFloor: true }).items.get("coal_block")!.cost, 9 * 120);
+  const seen = new Map(m).set("coal_block", { buy: 943.5, buyChannel: "own buy order", buyObserved: true });
+  const v = valueItems([unpack], [], seen, { mode: "bulk", sellerFloor: true }).items.get("coal_block")!;
+  assert.equal(v.cost, 943.5);
+  assert.deepEqual(v.costRoute, { kind: "buy", channel: "own buy order, seen filling", price: 943.5 });
+});
+
 test("a loop through remainders creates no value (honey bottle ↔ honey block, --top prices)", () => {
   // As in the game data: the block gives its four bottles back, and taking it apart needs them again
   const block: Conversion = { id: "honey_block", kind: "crafting", inputs: [{ options: ["honey_bottle"], count: 4 }], outputs: { honey_block: 1, glass_bottle: 4 }, automatic: true };

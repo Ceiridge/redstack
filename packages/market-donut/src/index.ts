@@ -57,10 +57,15 @@ export interface MarketRow {
   readonly orderPerDay?: number;
   /** Cheapest auction listing, per item: a sell price for a few items */
   readonly ahPrice?: number;
+  /**
+   * Orders at `orderPrice` were seen to fill (column `order_fills`, "yes"): the operator bought at that price. The
+   * seller floor then does not raise the buy price (coal blocks: orders at 925 fill although 9 coal bring 1,080).
+   */
+  readonly orderFills?: boolean;
   readonly note?: string;
 }
 
-export const SHEET_COLUMNS = ["item", "name", "worth", "order_price", "order_open", "order_per_day", "ah_price", "note", "why"] as const;
+export const SHEET_COLUMNS = ["item", "name", "worth", "order_price", "order_open", "order_per_day", "ah_price", "order_fills", "note", "why"] as const;
 
 /**
  * Parses a number as Donut shows it or a person types it: "1.2K", "$3M",
@@ -127,6 +132,9 @@ export function parseMarketSheet(text: string, where = "market sheet"): MarketRo
     const orderOpen = num("order_open");
     const orderPerDay = num("order_per_day");
     const ahPrice = num("ah_price");
+    const fills = get("order_fills").toLowerCase();
+    if (!["", "yes", "no"].includes(fills)) throw new Error(`${at}, order_fills: write "yes" (orders at order_price were seen to fill) or leave it empty, not "${get("order_fills")}".`);
+    if (fills === "yes" && orderPrice === undefined) throw new Error(`${at}: order_fills is "yes" but order_price is empty; write the price the orders filled at.`);
     const note = get("note");
     rows.push({
       item,
@@ -135,6 +143,7 @@ export function parseMarketSheet(text: string, where = "market sheet"): MarketRo
       ...(orderOpen !== undefined ? { orderOpen } : {}),
       ...(orderPerDay !== undefined ? { orderPerDay } : {}),
       ...(ahPrice !== undefined ? { ahPrice } : {}),
+      ...(fills === "yes" ? { orderFills: true } : {}),
       ...(note ? { note } : {}),
     });
   }
@@ -145,7 +154,7 @@ export function formatMarketSheet(rows: readonly (MarketRow & { name?: string; w
   const cell = (v: number | string | undefined) => (v === undefined ? "" : csvQuote(String(v)));
   const lines = [SHEET_COLUMNS.join(",")];
   for (const r of rows) {
-    lines.push([r.item.replace(/^minecraft:/, ""), r.name, r.worth, r.orderPrice, r.orderOpen, r.orderPerDay, r.ahPrice, r.note, r.why].map(cell).join(","));
+    lines.push([r.item.replace(/^minecraft:/, ""), r.name, r.worth, r.orderPrice, r.orderOpen, r.orderPerDay, r.ahPrice, r.orderFills ? "yes" : undefined, r.note, r.why].map(cell).join(","));
   }
   return `${lines.join("\n")}\n`;
 }
@@ -162,6 +171,8 @@ export function formatMarketSheet(rows: readonly (MarketRow & { name?: string; w
  *   the worth, so nobody fills a lower order. Without a captured order there is
  *   no buy price: whether anyone sells the item in bulk is not known (an order
  *   just above the worth would only fill if someone /sells the item).
+ * - `order_fills`: the operator saw own orders at that price fill; the seller
+ *   floor of the valuation does not raise it (`buyObserved`).
  */
 export function marketFromRows(rows: readonly MarketRow[]): Map<string, ItemMarket> {
   const out = new Map<string, ItemMarket>();
@@ -180,6 +191,7 @@ export function marketFromRows(rows: readonly MarketRow[]): Map<string, ItemMark
       ...(buy !== undefined ? { buy, buyChannel: "own buy order" } : {}),
       // What sellers deliver into the orders: what an own order at the top could take at most
       ...(buy !== undefined && r.orderPerDay ? { buyPerHour: r.orderPerDay / 24 } : {}),
+      ...(buy !== undefined && r.orderFills ? { buyObserved: true } : {}),
     });
   }
   return out;

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { bounds, runChecks } from "@redstack/core";
+import { bounds, extentReport, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { compactMossFarm } from "./compact-moss.js";
 import carvingStation from "./pumpkin-carving-station.js";
+import { barrelsFor, compactLapTicks, compactShape, kelpSmokerStation, stackShape, stationFigures } from "./kelp-smoker-station.js";
 import { containerSignal } from "@redstack/stdlib";
 
 describe("example farms", () => {
@@ -74,5 +75,65 @@ describe("example farms", () => {
       const items = (b.block.items ?? []).reduce((n, x) => n + x.count, 0);
       assert.equal(containerSignal([[items, 64]], 27), 6);
     }
+  });
+});
+
+describe("kelp smoker station", () => {
+  for (const [packing, smokers] of [["stack", 20], ["stack", 80], ["bank", 20], ["bank", 80]] as const) {
+    it(`${packing}, ${smokers} smokers: no errors; 70 stacks of kelp per smoker; every smoker under two barrels`, () => {
+      const o = { packing, smokers };
+      const r = kelpSmokerStation(o).resolve();
+      assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
+      const f = stationFigures(o);
+      assert.equal(f.smokers, smokers);
+      assert.equal(f.barrels, 2);
+      assert.equal(f.stockStacks, smokers * 70);
+      assert.equal(f.dropStacks, Math.floor(smokers * (5 + 750 / 64)));
+      const blocks = [...r.blocks.values()];
+      const smokerCells = blocks.filter((b) => b.block.id === "minecraft:smoker");
+      assert.equal(smokerCells.length, smokers);
+      for (const s of smokerCells) assert.equal(r.blocks.get(`${s.pos[0]},${s.pos[1] + 2},${s.pos[2]}`)?.block.id, "minecraft:barrel");
+    });
+  }
+
+  for (const [smokers, maxVolume] of [[20, 95], [40, 65], [80, 68]] as const) {
+    it(`compact, ${smokers} smokers: no errors; 80 stacks per smoker under two barrels; two intake hoppers each; box ≤ ${maxVolume} per smoker`, () => {
+      const o = { packing: "compact" as const, smokers };
+      const r = kelpSmokerStation(o).resolve();
+      assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
+      const f = stationFigures(o);
+      assert.equal(f.smokers, smokers);
+      assert.equal(f.barrels, 2);
+      assert.equal(f.stockStacks, smokers * 80);
+      assert.equal(f.intakeHoppersPerSmoker, 2);
+      // Measured on Horizon: 30 stacks per smoker per round in loads (a 5-hour refill in two rounds), 18 all at once
+      assert.equal(f.roundStacksPerSmoker, 30);
+      assert.equal(f.burstStacksPerSmoker, 18);
+      assert.equal(f.roundsFor5h, 2);
+      const smokerCells = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:smoker");
+      assert.equal(smokerCells.length, smokers);
+      for (const s of smokerCells) for (const y of [-1, -3]) assert.equal(r.blocks.get(`${s.pos[0]},${y},${s.pos[2]}`)?.block.id, "minecraft:barrel");
+      const e = extentReport(r);
+      assert.ok(e.volume / smokers <= maxVolume, `${e.volume / smokers} per smoker`);
+    });
+  }
+
+  it("shapes compact stations: pairs of modules of at most 12 cells, an even number of tiers for the stock", () => {
+    assert.deepEqual(compactShape(20, 5), { pairs: 1, cells: 5, tiers: 2 });
+    assert.deepEqual(compactShape(40, 5), { pairs: 1, cells: 10, tiers: 2 });
+    assert.deepEqual(compactShape(80, 5), { pairs: 2, cells: 10, tiers: 2 });
+    assert.deepEqual(compactShape(48, 8), { pairs: 1, cells: 12, tiers: 4 });
+    // The laps measured on Horizon: about 590 game ticks with 5 cells per module, 680–690 with 10
+    assert.equal(compactLapTicks(5, 2), 590);
+    assert.equal(compactLapTicks(10, 2), 685);
+  });
+
+  it("rounds a stack up to whole odd layers of at most 12 cells", () => {
+    assert.deepEqual(stackShape(20), { layers: 1, cells: 10 });
+    assert.deepEqual(stackShape(40), { layers: 3, cells: 7 });
+    assert.deepEqual(stackShape(80), { layers: 5, cells: 8 });
+    assert.equal(barrelsFor(5), 2);
+    assert.equal(barrelsFor(3), 1);
+    assert.equal(barrelsFor(24), 9);
   });
 });

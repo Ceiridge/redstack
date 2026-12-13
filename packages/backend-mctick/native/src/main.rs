@@ -36,7 +36,18 @@ struct Request {
 enum Action {
     Use { at: [i32; 3] },
     Wait { ticks: u64 },
+    /// Spawns `count` items as stack entities (up to `stack` each, default 64) at rest at a point: a burst, as an
+    /// operator drops an inventory there.
+    Drop {
+        /// The point (not the cell): the caller sends a cell's centre, or e.g. a seam between two cells
+        at: [f64; 3],
+        item: String,
+        count: u32,
+        #[serde(default)]
+        stack: Option<u8>,
+    },
 }
+
 
 #[derive(Serialize)]
 struct Sample {
@@ -115,6 +126,16 @@ fn run(req: Request) -> Result<Response, String> {
             Action::Use { at } => sim.use_block(Pos::new(at[0], at[1], at[2])),
             Action::Wait { ticks } => {
                 sim.run(*ticks);
+            }
+            Action::Drop { at, item, count, stack } => {
+                let per = u32::from(stack.unwrap_or(64).max(1));
+                let mut left = *count;
+                while left > 0 {
+                    let n = left.min(per);
+                    left -= n;
+                    // Pickup delay of a dropped item (hoppers ignore it)
+                    sim.spawn_item((item.clone(), n as u8), *at, [0.0, 0.0, 0.0], 40);
+                }
             }
         }
     }
