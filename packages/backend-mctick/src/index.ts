@@ -170,7 +170,7 @@ export class McTickBackend implements TestBackend, SignalTracer {
     if (s.actions.some((x) => x.type === "hopper-minecart")) out.push("hopper minecarts are not supported");
     if (s.measure.player) out.push("mc-tick has no players: items picked up by the AFK player cannot be counted");
     if (s.measure.groups && Object.keys(s.measure.groups).length) out.push("per-group counts (measure.groups) are not supported");
-    if (s.actions.some((x) => x.type === "hold-use")) out.push("mc-tick has no players: nobody can hold right-click");
+    if (s.actions.some((x) => x.type === "hold-use" || x.type === "stop-use")) out.push("mc-tick has no players: nobody can hold right-click");
     if (s.actions.some((x) => x.type === "set")) out.push('"set" actions are not supported yet');
     // Drops spawn stack entities at a cell's centre (native `drop`); feeds (drops on a timer) are not supported yet
     if (s.feeds.length) out.push("feeds (items dropped on a timer) are not supported");

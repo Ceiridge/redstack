@@ -15,7 +15,7 @@
  * Server setup: see this package's README.
  */
 
-import { type ResolvedAssembly, type Vec3, add, blockEntitySnbt, bounds, formatBlock, key, sub } from "@redstack/core";
+import { DIR_VECTORS, type Dir, type ResolvedAssembly, type Vec3, add, blockEntitySnbt, bounds, formatBlock, key, sub } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import {
   type Action,
@@ -130,7 +130,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     const out: string[] = [];
     if (this.#opts.noFakePlayer) {
       for (const act of s.actions) {
-        if (act.type === "hold-use") out.push('no fake player: "hold-use" needs one');
+        if (act.type === "hold-use" || act.type === "stop-use") out.push(`no fake player: "${act.type}" needs one`);
         if (act.type !== "use") continue;
         const id = s.assembly.blocks.get(key(act.at))?.block.id;
         if (id !== "minecraft:lever") out.push(`no fake player: "use" works on levers only, not on ${id ?? "air"} at (${act.at.join(",")})`);
@@ -492,6 +492,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       else if (act.type === "set") await server.ok(`setblock ${w(act.at).join(" ")} ${act.block}`, /Changed the block/);
       else if (act.type === "use") await this.#use(server, a, act.at, act.from ?? standingCell(a, act.at), afk);
       else if (act.type === "hold-use") await this.#holdUse(server, act, afk);
+      else if (act.type === "stop-use") await server.command(`player ${bot} stop`);
       else if (act.type === "drop") {
         const [x, y, z] = w(act.at);
         for (let left = act.count; left > 0; left -= 64) {
@@ -687,11 +688,11 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     await server.command(`item replace entity ${bot} hotbar.0 with ${act.mainHand}`);
     for (let i = 1; i < 9; i++) await server.command(`item replace entity ${bot} hotbar.${i} with ${fill} 64`);
     for (let i = 0; i < 27; i++) await server.command(`item replace entity ${bot} inventory.${i} with ${fill} 64`);
-    // The partial stacks take the last inventory slots
-    for (const [i, p] of (act.partial ?? []).entries()) {
-      if (i >= 27) throw new Error("hold-use: at most 27 partial stacks.");
-      await server.ok(`item replace entity ${bot} inventory.${26 - i} with ${p.item} ${p.count}`, /Replaced/);
-    }
+    // The partial stacks take the last inventory slots, the empty ones the slots before them
+    const partial = act.partial ?? [];
+    if (partial.length + (act.empty ?? 0) > 27) throw new Error("hold-use: at most 27 partial and empty slots.");
+    for (const [i, p] of partial.entries()) await server.ok(`item replace entity ${bot} inventory.${26 - i} with ${p.item} ${p.count}`, /Replaced/);
+    for (let i = 0; i < (act.empty ?? 0); i++) await server.command(`item replace entity ${bot} inventory.${26 - partial.length - i} with minecraft:air`);
     await server.command(act.offHand ? `item replace entity ${bot} weapon.offhand with ${act.offHand.item} ${act.offHand.count}` : `item replace entity ${bot} weapon.offhand with minecraft:air`);
     await server.command(`player ${bot} hotbar 1`);
     await server.command(`player ${bot} look at ${tx} ${ty} ${tz}`);
@@ -706,9 +707,17 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     const [fx, fy, fz] = this.#opts.origin.map((o, i) => o + from[i]!) as [number, number, number];
     // Aim at the part of the block that is there: a floor lever is a few pixels high, and a ray to the cell's
     // centre hit the block above it first (name-tag-factory-2 on Fabric: the nugget clock's lever under a lane wall)
-    const face = String(a.blocks.get(key(at))?.block.props["face"] ?? "");
+    const props = a.blocks.get(key(at))?.block.props ?? {};
+    const face = String(props["face"] ?? "");
     const dy = face === "floor" ? 0.15 : face === "ceiling" ? 0.85 : 0.5;
-    const [tx, ty, tz] = this.#opts.origin.map((o, i) => o + at[i]! + (i === 1 ? dy : 0.5)) as [number, number, number];
+    // A wall button or lever sits against the block behind it: aim at that side of the cell, not at its middle
+    // (a ray to the middle passed under a wall button)
+    const facing = String(props["facing"] ?? "");
+    const back = face === "wall" && facing in DIR_VECTORS ? DIR_VECTORS[facing as Dir].map((v) => -v * 0.4375) : [0, 0, 0];
+    // … and at its edge nearest the player, so a ray from the side passes under a block above it
+    const near = face === "wall" ? [0, 2].map((i) => Math.sign(from[i]! - at[i]!) * (back[i] === 0 ? 0.15 : 0)) : [0, 0];
+    const shift = [back[0]! + near[0]!, back[1]!, back[2]! + near[1]!];
+    const [tx, ty, tz] = this.#opts.origin.map((o, i) => o + at[i]! + (i === 1 ? dy : 0.5) + shift[i]!) as [number, number, number];
     await server.ok(`tp ${bot} ${fx + 0.5} ${fy} ${fz + 0.5}`, /Teleported/);
     await server.command(`player ${bot} look at ${tx} ${ty} ${tz}`);
     await server.command(`player ${bot} use once`);

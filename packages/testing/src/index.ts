@@ -76,6 +76,8 @@ export type Action =
    * `standAt`: where the player's feet are, in assembly coordinates (default: the middle of the AFK cell). A real
    * player stands anywhere the blocks around let them.
    */
+  /** The AFK player lets go of right-click (an AFK player who stops for a while); a later hold-use starts again */
+  | { readonly type: "stop-use" }
   | {
       readonly type: "hold-use";
       readonly lookAt: Vec3;
@@ -83,6 +85,8 @@ export type Action =
       readonly offHand?: { readonly item: string; readonly count: number };
       readonly fill?: string;
       readonly partial?: ReadonlyArray<{ readonly item: string; readonly count: number }>;
+      /** Inventory slots left empty (the last ones, before the partial stacks): a player who picks things up */
+      readonly empty?: number;
       readonly intervalTicks?: number;
       readonly standAt?: Vec3;
     };
