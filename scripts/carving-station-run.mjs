@@ -15,6 +15,11 @@
 //            ORIGIN=0,100,15 puts a chunk border between the player and the plate.
 //   pickup   The spare lies for CARVE game ticks while the station carves; then a second player with an empty
 //            inventory takes it (AFK=1: standing in the AFK cell and staying there).
+//   race     The despawn race: the spare despawns while the station carves (its age is set), and the shears in hand
+//            break K game ticks after the plate releases (KS="20,150,300"; 9999: no forced break, measures the time
+//            until the next pair lies on the plate). Then the pair in hand wears out: does the next pair come?
+//   landing  DROPS pairs, one at a time: where do they land, how long do they take? WEB=0 removes the cobweb,
+//            SEAL=1 closes the drop cell's west, east and top sides.
 //
 // Builds the station through the Fabric backend first (unless --no-build) at ORIGIN (default 0,100,0). Only on a
 // test server: it kills item entities in the test area and spawns a fake player "taker".
@@ -63,6 +68,7 @@ async function items(lo, hi) {
     return it && p ? [{ id: it[2], count: Number(it[1]), pos: [1, 2, 3].map((i) => Number(p[i]) - ORIGIN[i - 1]) }] : [];
   });
 }
+const shearsIn = async (p) => counts(await c(`data get block ${W(p).join(" ")}`))["minecraft:shears"] ?? 0;
 const counts = (raw) => { const o = {}; for (const m of raw.matchAll(/count: (\d+), (?:Slot: \d+b, )?id: "([^"]+)"/g)) o[m[2]] = (o[m[2]] ?? 0) + Number(m[1]); return o; };
 // Items away from the station without a death next to it: sculk sensor B hears entity_die (frequency 15)
 async function removeItems(lo, hi) {
@@ -201,8 +207,86 @@ if (mode === "late") {
     const next = (await items(plate, [plate[0], plate[1] + 2, plate[2] + 1])).filter((i) => i.id === "minecraft:shears").length;
     console.log(`  the taker holds ${taken} pair(s); 900 game ticks after the pickup: ${next} on the plate or in the web; ${await state()}`);
   }
+} else if (mode === "race") {
+  // One round for each K in KS (default 20,120,220,9999)
+  const torchId = r.blocks.get(torch.join(",")).block.id;
+  const state = async () => ({ plate: await is(plate, "minecraft:oak_pressure_plate[powered=true]"), torch: await is(torch, `${torchId}[lit=true]`), triggered: await is(dropper, "minecraft:dropper[triggered=true]") });
+  const show = (s) => `plate ${s.plate ? "pressed" : "empty"}, torch ${s.torch ? "lit" : "off"}, dropper ${s.triggered ? "triggered" : "idle"}`;
+  const carved = async () => { let n = 0; for (const b of r.blocks.values()) if (/hopper|chest|shulker_box/.test(b.block.id) && b.pos[1] < 0) n += counts(await c(`data get block ${W(b.pos).join(" ")}`))["minecraft:carved_pumpkin"] ?? 0; return n; };
+  const z = Number(process.env.STAND_Z ?? 0.5);
+  const left = Number(process.env.LEFT ?? 400);
+  for (const k of (process.env.KS ?? "20,120,220,9999").split(",").map(Number)) {
+    await resetBot();
+    await standAt(0.5, z);
+    await lookAtP();
+    // Clear the area; the chute replaces the spare it held. A chute that is stuck from the round before gets one by hand.
+    await removeItems(...area);
+    await sprint(700);
+    if (!(await items(plate, plate)).some((i) => i.id === "minecraft:shears")) await spareOnPlate();
+    await sprint(30);
+    // The spare has lain for 6,000 - LEFT game ticks: it despawns LEFT game ticks from now
+    await c(`execute as @e[type=item,${sel(plate, plate)}] run data merge entity @s {Age:${6000 - left}s}`);
+    const s0 = await state();
+    await c(`player ${bot} use interval 4`);
+    // Carve until the plate releases
+    let t = 0;
+    while ((await state()).plate && t < left + 200) { await step(1); t++; }
+    const release = t;
+    let sink = -1, fromWeb = false, broke = -1;
+    for (let u = 0; u <= (k === 9999 ? 1200 : k + 600); u++) {
+      if (u === k) await c(`item replace entity ${bot} weapon.mainhand with minecraft:shears[damage=237]`);
+      await step(1);
+      const st = await state();
+      if (st.plate && sink < 0) { sink = u + 1; if (k === 9999) break; }
+      if (u >= k && broke < 0 && (await mainHand()) === "minecraft:shears" && Number(/damage"?: (\d+)/.exec(await c(`data get entity ${bot} SelectedItem`))?.[1] ?? 0) < 200) {
+        broke = u + 1;
+        fromWeb = sink < 0;
+        break;
+      }
+    }
+    const afterBreak = await state();
+    const dropperShears = await shearsIn(dropper);
+    console.log(`K=${k}: spare on the plate before (${show(s0)}); despawn release after ${release} game ticks of carving; ` +
+      (k === 9999 ? `next pair on the plate ${sink} game ticks after the release` : `shears broke and the player held a new pair ${broke} game ticks after the release, ${fromWeb ? "taken from the web" : "from the plate"}; ${show(afterBreak)}`));
+    if (k === 9999) { await c(`player ${bot} stop`); continue; }
+    // That pair lasts 238 carvings (3,808 game ticks); then 600 more
+    const c0 = await carved();
+    await sprint(3808 + 600);
+    const c1 = await carved();
+    await sprint(1200);
+    const c2 = await carved();
+    const st = await state();
+    const ground = (await items(plate, [plate[0], plate[1] + 2, plate[2] + 1])).filter((i) => i.id === "minecraft:shears").length;
+    console.log(`  4,408 game ticks later: main hand ${await mainHand()}; carved ${c1 - c0} in those, ${c2 - c1} in the 1,200 after; ${ground} pair(s) on the plate or in the web; ${dropperShears} → ${await shearsIn(dropper)} shears in the dropper; ${show(st)}`);
+    await c(`player ${bot} stop`);
+  }
+} else if (mode === "landing") {
+  // One drop at a time: the torch is taken away, the area cleared (the plate releases without firing anything), then
+  // the torch is put back, which fires the dropper once, as a release does. Counts the pairs that press the plate.
+  const web = [plate[0], plate[1] + 1, plate[2]];
+  if (process.env.WEB === "0") await c(`setblock ${W(web).join(" ")} minecraft:air`);
+  if (process.env.SEAL === "1") for (const p of [[-1, 1, 0], [1, 1, 0], [0, 2, 0]]) await c(`setblock ${W(p.map((v, i) => v + plate[i])).join(" ")} minecraft:stone`);
+  await c(`player ${bot} kill`);
+  const torchState = (() => { const b = r.blocks.get(torch.join(",")).block; return `${b.id}[${Object.entries(b.props).map(([k, v]) => `${k}=${v}`).join(",")}]`; })();
+  const wide = [[-12, -14, -14], [16, 10, 14]];
+  const times = [], misses = [];
+  const LIMIT = process.env.WEB === "0" ? 80 : 600;
+  for (let n = 0; n < Number(process.env.DROPS ?? 100); n++) {
+    await c(`setblock ${W(torch).join(" ")} minecraft:air`);
+    await removeItems(...wide);
+    await sprint(25);
+    const before = await shearsIn(dropper);
+    await c(`setblock ${W(torch).join(" ")} ${torchState}`);
+    let t = 0;
+    while (!(await is(plate, "minecraft:oak_pressure_plate[powered=true]")) && t < LIMIT) { await step(1); t++; }
+    if (t < LIMIT) { times.push(t); continue; }
+    const fired = before - (await shearsIn(dropper));
+    misses.push(`${fired ? "" : "(no fire) "}${(await items(...wide)).filter((i) => i.id === "minecraft:shears").map((i) => i.pos.map((v) => v.toFixed(2)).join(",")).join(" ") || "nowhere"}`);
+  }
+  times.sort((a, b) => a - b);
+  console.log(`web ${process.env.WEB === "0" ? "removed" : "kept"}, sealed ${process.env.SEAL === "1"}: ${times.length} of ${times.length + misses.length} pressed the plate; game ticks from the torch's relight to the press min ${times[0]}, median ${times[times.length >> 1]}, max ${times.at(-1)}; misses at ${JSON.stringify(misses)}`);
 } else {
-  console.error("usage: carving-station-run.mjs <late|ready|stand|foreign|pickup> [--no-build]");
+  console.error("usage: carving-station-run.mjs <late|ready|stand|foreign|pickup|race|landing> [--no-build]");
   process.exitCode = 2;
 }
 rcon.close();
