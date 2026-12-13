@@ -274,3 +274,32 @@ export function inputLift(
   if (metered) return [x - 3 + s, base + 3, z + s * (1 + metered)];
   return [x - 3, base + 1, z + 3 * s];
 }
+
+/**
+ * Takes a stray item out of a hopper path, so that it never reaches a shulker box: one part stack of a foreign item
+ * keeps a box below comparator signal 15, and a loader that waits for 15 stops (docs/experiments/pumpkin-carving.md,
+ * 2026-12-13).
+ *
+ * A hopper at the origin under a hopper of the path. Its first slot holds one `item`, the other four a full stack of
+ * `filler`, so it can take only `item`: it pulls each stray out of the hopper above in the next game tick, as that
+ * hopper waits at least 7 game ticks before it passes an item on (and passes its first stack first). It faces
+ * `facing`, a cell without a container, so it never passes anything on. Up to 63 strays; empty it to one now and then.
+ *
+ * Place it under a hopper that passes its items sideways (a hopper below a hopper that passes them down is the next
+ * hopper of the path), with no hopper under the catcher (that one would pull the catcher empty).
+ */
+export const StrayCatcher = component(
+  {
+    name: "StrayCatcher",
+    description: "Primed hopper under a path hopper: pulls only one foreign item out of the path and keeps it.",
+    status: "game-tested",
+    params: { item: "minecraft:carved_pumpkin", filler: "minecraft:cobblestone", facing: "north" as "north" | "south" | "east" | "west" },
+  },
+  (c, { item, filler, facing }) => {
+    const name = (id: string) => id.replace(/^minecraft:/, "").replace(/_/g, " ");
+    const hopper = c.block(B.hopper().outputTo(facing).containing([item, 1], [filler, 64], [filler, 64], [filler, 64], [filler, 64])).at([0, 0, 0]);
+    c.note(`By hand: 1 ${name(item)} in the first slot, a full stack of ${name(filler)} in each other slot. It pulls stray ${name(item)}s out of the hopper above and keeps them (up to 63); take them out, but leave 1, when you refill the station.`, hopper);
+    c.essential([hopper], "takes stray items out of the path before they stop a shulker loader (docs/experiments/pumpkin-carving.md, 2026-12-13)");
+    c.input("in", hopper.up, { item, optional: true, description: `the hopper above, whose stray ${name(item)}s it takes` });
+  },
+);
