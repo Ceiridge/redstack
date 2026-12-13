@@ -13,9 +13,11 @@
 
 import { type Block, type BlockSpec, block as makeBlock, mirrorBlock, rotateBlock } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
+import type { LabelDecl } from "./labels.js";
 import { type Environment, VANILLA_26_3, hopperItemsPerHour } from "./environment.js";
 import {
   type Dir,
+  type HorizontalDir,
   type RelDir,
   type Rotation,
   type Vec3,
@@ -250,6 +252,8 @@ export interface ComponentTemplate {
    * item drifting off a plate once in a while). Tools that remove blocks to shrink a design keep them.
    */
   readonly essential?: ReadonlyArray<{ readonly at: Vec3; readonly reason: string }>;
+  /** Containers and controls an operator handles, with the item an item frame next to them shows (see labels.ts) */
+  readonly labels?: readonly LabelDecl[];
   /** Where people look: the AFK player's cell, the chests an operator opens. Decoration goes near them. */
   readonly viewpoints?: ReadonlyArray<{ readonly at: Vec3; readonly kind: "player" | "operator" }>;
   /** What the build delivers and what an operator puts in, per hour (see `delivers`, `needs`) */
@@ -331,6 +335,8 @@ export function component<P extends object = Record<string, never>>(
   return type;
 }
 
+const MIRROR_SIDE: Readonly<Record<HorizontalDir, HorizontalDir>> = { north: "north", south: "south", east: "west", west: "east" };
+
 /** Mirror of a point or cell across the x axis */
 const mx = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
 
@@ -354,6 +360,7 @@ export function mirrorTemplate(t: ComponentTemplate): ComponentTemplate {
     ...(t.listeners ? { listeners: t.listeners.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.essential ? { essential: t.essential.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     ...(t.viewpoints ? { viewpoints: t.viewpoints.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
+    ...(t.labels ? { labels: t.labels.map((n) => ({ ...n, cells: n.cells.map(mx), ...(n.frame ? { frame: { at: mx(n.frame.at), facing: MIRROR_SIDE[n.frame.facing] } } : {}) })) } : {}),
     ...(t.accepted ? { accepted: t.accepted.map((n) => ({ ...n, at: mx(n.at) })) } : {}),
     diagnostics: t.diagnostics.map((d) => (d.at ? { ...d, at: mx(d.at) } : d)),
   };
@@ -737,6 +744,7 @@ export class ComponentBuilder {
   readonly #listeners: ListenerDecl[] = [];
   readonly #essential: Array<{ at: Vec3; reason: string }> = [];
   readonly #viewpoints: Array<{ at: Vec3; kind: "player" | "operator" }> = [];
+  readonly #labels: LabelDecl[] = [];
   readonly #accepted: Array<{ code: string; at: Vec3; reason: string }> = [];
   readonly #datasheet: DatasheetEntry[] = [];
   readonly #delays: DelayDecl[] = [];
@@ -1113,6 +1121,24 @@ export class ComponentBuilder {
     this.#viewpoints.push({ at: toCells(at)[0]!, kind });
   }
 
+  /**
+   * Labels a container (or a control) that the operator fills, empties or sets up by hand: an item frame showing
+   * `item` hangs next to it, on a free face chosen when the design is resolved (labels.ts has the rules, from the
+   * game code). `cells`: the container's blocks, both halves of a double chest. Without `item`, the frame shows what
+   * the container is built with (a reference dropper's items).
+   *
+   * `frame` fixes the frame instead (the cell it hangs in and where it faces), e.g. for a slice of a larger build.
+   *
+   *   c.label(chest, "minecraft:pumpkin");
+   *   c.label(referenceDropper);
+   */
+  label(cells: CellsArg, item?: string, opts: { readonly frame?: { readonly at: CellArg; readonly facing: HorizontalDir } } = {}): void {
+    const list = toCells(cells);
+    if (!list.length) throw new Error(`${this.name}: a label needs at least one cell.`);
+    const frame = opts.frame ? { at: toCells(opts.frame.at)[0]!, facing: opts.frame.facing } : undefined;
+    this.#labels.push({ cells: list, ...(item ? { item: item.includes(":") ? item : `minecraft:${item}` } : {}), ...(frame ? { frame } : {}) });
+  }
+
   note(text: string, at?: CellArg): void {
     if (at) this.#locatedNotes.push({ text, at: toCells(at)[0]! });
     else this.#notes.push(text);
@@ -1260,6 +1286,7 @@ export class ComponentBuilder {
       ...(this.#listeners.length ? { listeners: [...this.#listeners] } : {}),
       ...(this.#essential.length ? { essential: [...this.#essential] } : {}),
       ...(this.#viewpoints.length ? { viewpoints: [...this.#viewpoints] } : {}),
+      ...(this.#labels.length ? { labels: [...this.#labels] } : {}),
       accepted: [...this.#accepted],
       datasheet: [...this.#datasheet],
       ...(this.#delays.length ? { delays: [...this.#delays] } : {}),

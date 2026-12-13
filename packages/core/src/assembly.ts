@@ -23,6 +23,7 @@ import {
 } from "./component.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { Environment } from "./environment.js";
+import { type ItemFrame, withFrames } from "./labels.js";
 import { type Rotation, type Vec3, add, key, normalizeRotation, rotateVec } from "./geometry.js";
 import type { MaterialChoices } from "./materials.js";
 import { type Palette, applyPalette } from "./palette.js";
@@ -74,6 +75,8 @@ export interface ResolvedAssembly {
   /** Ports of the root that lead outside (they may stay unconnected) */
   readonly openPorts: ReadonlyArray<{ readonly instanceId: string; readonly port: string }>;
   readonly diagnostics: readonly Diagnostic[];
+  /** Item frames hung for the labels (`c.label`) by `resolve()` (labels.ts): entities, not blocks */
+  readonly frames?: readonly ItemFrame[];
 }
 
 export interface AssemblyOptions {
@@ -106,13 +109,14 @@ export class Assembly extends ComponentBuilder {
     const variant = { ...(options.moves ? { moves: options.moves } : {}), ...(options.layoutBox ? { layoutBox: options.layoutBox } : {}) };
     const resolved = flatten(this.finish("draft", {}, variant), this.name, this.ctx.env);
     const chosen = options.palette === undefined ? this.palette : options.palette;
+    // Frames last: they hang only in cells that stay empty, decoration included
     if (chosen === null || chosen === undefined) {
       if (options.decor) throw new Error("Decoration uses a palette's blocks: choose a palette too.");
-      return resolved;
+      return withFrames(resolved);
     }
     const palette = typeof chosen === "string" ? paletteNamed(chosen) : chosen;
     const styled = applyPalette(resolved, palette);
-    return options.decor ? applyDecor(styled, palette, options.decor === true ? {} : options.decor) : styled;
+    return withFrames(options.decor ? applyDecor(styled, palette, options.decor === true ? {} : options.decor) : styled);
   }
 }
 

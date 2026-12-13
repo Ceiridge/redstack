@@ -221,6 +221,8 @@ export const MeteredInput = component(
     c.passes("in", "out", perHour, "game-mechanic", `${droppers} dropper(s), one item per clock pulse each, fed by one hopper each`);
     c.note(`Empty inventories of ${item.replace("minecraft:", "").replace(/_/g, " ")} into these chests: up to ${perHour.toLocaleString("en-US")} per hour go on.`, chests[0]);
     c.viewpoint(chests[0]!, "operator");
+    // One frame per double chest (a last single chest gets its own)
+    for (let n = 0; n < chests.length; n += 2) c.label(chests.slice(n, n + 2), item);
     c.note("Switch this lever on once to start the droppers.", [-5, 2, 0]);
   },
 );
@@ -299,6 +301,7 @@ export const StrayCatcher = component(
     const name = (id: string) => id.replace(/^minecraft:/, "").replace(/_/g, " ");
     const hopper = c.block(B.hopper().outputTo(facing).containing([item, 1], [filler, 64], [filler, 64], [filler, 64], [filler, 64])).at([0, 0, 0]);
     c.note(`By hand: 1 ${name(item)} in the first slot, a full stack of ${name(filler)} in each other slot. It pulls stray ${name(item)}s out of the hopper above and keeps them (up to 63); take them out, but leave 1, when you refill the station.`, hopper);
+    c.label(hopper, item);
     c.essential([hopper], "takes stray items out of the path before they stop a shulker loader (docs/experiments/pumpkin-carving.md, 2026-12-13)");
     c.input("in", hopper.up, { item, optional: true, description: `the hopper above, whose stray ${name(item)}s it takes` });
   },

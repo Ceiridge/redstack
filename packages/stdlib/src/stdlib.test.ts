@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DIR_VECTORS, type Dir, type ResolvedAssembly, VANILLA_26_3, add, assembly, billOfMaterials, bounds, key, runChecks } from "@redstack/core";
+import { DIR_VECTORS, type Dir, FRAME_EVENTS, type ResolvedAssembly, VANILLA_26_3, add, assembly, billOfMaterials, bounds, key, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
+import { vibrationFrequency } from "@redstack/mechanics";
 import { registry } from "@redstack/nucleation";
 import {
   AfkClicker,
@@ -56,7 +57,7 @@ describe("CompostCell", () => {
   it("converts a slow feed at the recipe yield with one guaranteed layer", () => {
     for (const recipe of Object.values(mossCompost)) {
       const r = assembly("compost", (c) => {
-        c.add(SupplyChest, { item: recipe.item, perHour: 600 }).at([0, 1, 0]).to(CompostCell({ recipe })).to(Chest);
+        c.add(SupplyChest, { item: recipe.item, perHour: 600 }).at([0, 1, 0]).to(CompostCell({ recipe })).to(Chest({ item: "minecraft:bone_meal" }));
       }).resolve();
       assert.deepEqual(errorsAndWarnings(r), []);
       assert.ok(Math.abs(analyzeFlow(r).storedPerHour["minecraft:bone_meal"]! - 600 / (1 + 6 / recipe.chance)) < 1e-6);
@@ -205,7 +206,7 @@ describe("Seeded crafting", () => {
 
 describe("CactusRow", () => {
   const farm = (cells: number, breaker: "fence" | "glass" = "fence") =>
-    assembly(`row-${cells}`, (f) => void f.add(CactusRow({ cells, breaker })).to(Chest)).resolve();
+    assembly(`row-${cells}`, (f) => void f.add(CactusRow({ cells, breaker })).to(Chest({ item: "minecraft:cactus" }))).resolve();
 
   for (const cells of [1, 2, 5]) {
     it(`${cells} cell(s): valid, every hopper reaches the chest, 5 hoppers per cactus + 3`, () => {
@@ -229,7 +230,7 @@ describe("CactusRow", () => {
 
   it("accepts any fence as breaker, but not a full block", () => {
     const build = (breaker: string) =>
-      assembly("t", (f) => void f.add(CactusRow({ cells: 2 })).to(Chest), { materials: { cactusBreaker: breaker } }).resolve();
+      assembly("t", (f) => void f.add(CactusRow({ cells: 2 })).to(Chest({ item: "minecraft:cactus" })), { materials: { cactusBreaker: breaker } }).resolve();
     assert.deepEqual(errorsAndWarnings(build("minecraft:spruce_fence")), []);
     assert.ok(runChecks(build("minecraft:stone"), { registry }).some((d) => d.code === "material-not-accepted"));
   });
@@ -369,5 +370,11 @@ describe("FlatStream pitch", () => {
     const at = (id: string) => [...a.blocks.values()].filter((b) => b.block.id === id && b.pos[1] === 0).map((b) => b.pos[2]).sort((x, y) => x - y);
     assert.deepEqual(at("minecraft:water"), [0, 3, 9, 15]);
     assert.deepEqual(at("minecraft:oak_wall_sign"), [2, 8, 14]);
+  });
+});
+
+describe("item frame vibrations", () => {
+  it("the frequencies the core uses for frames are the game's (@redstack/mechanics)", () => {
+    for (const e of Object.values(FRAME_EVENTS)) assert.equal(vibrationFrequency(e.event), e.frequency, e.event);
   });
 });
