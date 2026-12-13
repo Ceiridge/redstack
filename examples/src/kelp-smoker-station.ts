@@ -83,35 +83,48 @@ export function compactShape(smokers: number, hours: number): { pairs: number; c
 }
 
 /**
- * Game ticks per lane or stream cell on a carousel lap. Calibrated on the one Fabric measurement: the `stack` station
- * with 20 smokers took 20 stacks per ~600 game ticks (kelp-station-intake-stack-20 probe), over 33 water cells
- * (inlet pocket 3, lane 10, exit stream 7, return stream 10, lift run 3) and an 11-block lift.
+ * Carousel lap of a compact module, measured on Horizon (kelp-station-intake-compact-*-burst: the stock jumps once per
+ * lap): about 590 game ticks with 5 cells per module (24 water cells), 680–690 with 10 (34). A fixed part (pockets,
+ * joints, the 7-block lift) and a part per water cell, fitted to these two. The `stack` station's lap on Fabric (600
+ * game ticks over 33 water cells) has longer streams and fewer joints.
  */
-export const LAP_TICKS_PER_WATER_CELL = 17.5;
-/** Bubble lift speed for the lap model (an estimate: the column accelerates items to 0.7 blocks per game tick) */
-export const LIFT_BLOCKS_PER_TICK = 0.5;
+export const COMPACT_LAP_BASE_TICKS = 362;
+export const COMPACT_LAP_TICKS_PER_WATER_CELL = 9.5;
 /** A dropped stack despawns after this many game ticks */
 const DESPAWN_TICKS = 6_000;
 
-/** Carousel lap of a compact module (the longest one in the station), in game ticks: the lap model above */
+/** Carousel lap of a compact module with two tiers, in game ticks: the measured lap model above */
 export function compactLapTicks(cells: number, tiers: number): number {
-  const path = pairPathCells(cells, tiers);
-  return path.water * LAP_TICKS_PER_WATER_CELL + path.lift / LIFT_BLOCKS_PER_TICK;
+  return COMPACT_LAP_BASE_TICKS + pairPathCells(cells, tiers).water * COMPACT_LAP_TICKS_PER_WATER_CELL;
 }
 
-export function stationFigures(o: StationOptions = {}): StationFigures & { readonly intakeHoppersPerSmoker: number; readonly lapTicks?: number; readonly roundStacksPerSmoker: number; readonly roundsFor5h: number } {
+/**
+ * Stacks per tap hopper in one round when the operator drops the kelp in loads, one after the other (Horizon,
+ * compact-40: 30 stacks per smoker in loads of 10 per hole every 40 game ticks, every stack taken, the taps passing on
+ * items at full speed). The hopper's bound is 16.7 (`STACKS_PER_TAP_IN_5_MIN`).
+ */
+export const LOADS_STACKS_PER_TAP = 15;
+/**
+ * Stacks per smoker (two tiers) in one round dropped all at once. Stacks spawned at one point move as one clump, and a
+ * tap takes one stack per 8 game ticks while the clump is over it: one or two stacks per tap and lap. Horizon:
+ * compact-40 and -80 took 18.7 of 20 stacks per smoker, compact-20 all 30 of 30.
+ */
+export const BURST_STACKS_PER_SMOKER = 18;
+
+export function stationFigures(o: StationOptions = {}): StationFigures & { readonly intakeHoppersPerSmoker: number; readonly lapTicks?: number; readonly roundStacksPerSmoker: number; readonly burstStacksPerSmoker?: number; readonly roundsFor5h: number } {
   const packing = o.packing ?? "stack";
   const want = o.smokers ?? 20;
   const hours = o.bufferHours ?? 5;
-  // Fabric: a tap hopper takes one stack per carousel lap (a burst passes it within its 8-tick cooldown)
   const fiveHours = (5 * KELP_PER_SMOKER_HOUR) / 64;
   if (packing === "compact") {
     const { pairs, cells, tiers } = compactShape(want, hours);
     const smokers = 4 * pairs * cells;
     const perSmoker = pairStacksPerSmoker(tiers);
     const lapTicks = compactLapTicks(cells, tiers);
-    const round = Math.min(STACKS_PER_TAP_IN_5_MIN, DESPAWN_TICKS / lapTicks) * tiers;
-    return { smokers, barrels: tiers, stockHours: (perSmoker * 64) / KELP_PER_SMOKER_HOUR, stockStacks: smokers * perSmoker, dropStacks: Math.floor(smokers * round), intakeHoppersPerSmoker: tiers, lapTicks, roundStacksPerSmoker: round, roundsFor5h: Math.ceil(fiveHours / round) };
+    // In loads, one after the other: the taps pass items on at full speed
+    const round = LOADS_STACKS_PER_TAP * tiers;
+    const burst = (BURST_STACKS_PER_SMOKER * tiers) / 2;
+    return { smokers, barrels: tiers, stockHours: (perSmoker * 64) / KELP_PER_SMOKER_HOUR, stockStacks: smokers * perSmoker, dropStacks: Math.floor(smokers * round), intakeHoppersPerSmoker: tiers, lapTicks, roundStacksPerSmoker: round, burstStacksPerSmoker: burst, roundsFor5h: Math.ceil(fiveHours / round) };
   }
   const smokers = packing === "stack" ? (({ layers, cells }) => 2 * layers * cells)(stackShape(want)) : 2 * Math.ceil(want / 2);
   const barrels = barrelsFor(hours);
@@ -346,7 +359,7 @@ export function kelpSmokerStation(o: StationOptions = {}): Assembly {
     f.needs(COAL, perHour / ITEMS_PER_COAL_BLOCK, "game-mechanic", "a coal block smokes 80 items in a smoker");
     if (packing === "compact") {
       const modules = 2 * compactShape(o.smokers ?? 20, o.bufferHours ?? 5).pairs;
-      f.note(`Stock: ${pairStacksPerSmoker(b)} stacks of kelp per smoker (${fig.stockHours.toFixed(1)} h of smoking), ${fig.stockStacks} stacks in all. Kelp: ${modules} holes, one per module; drop at most ${Math.floor(fig.dropStacks / modules)} stacks into each within 5 minutes (one round), the rest in rounds 5 minutes apart: 5 hours in ${fig.roundsFor5h} rounds.`);
+      f.note(`Stock: ${pairStacksPerSmoker(b)} stacks of kelp per smoker (${fig.stockHours.toFixed(1)} h of smoking), ${fig.stockStacks} stacks in all. Kelp: ${modules} holes, one per module; per round drop at most ${Math.floor(fig.dropStacks / modules)} stacks into each, in loads one after the other (all at once: ${Math.floor((fig.burstStacksPerSmoker! * fig.smokers) / modules)}), the next round 5 minutes later: 5 hours in ${fig.roundsFor5h} rounds.`);
     } else {
       f.note(`Stock: ${stackStacksPerSmoker(b)} stacks of kelp per smoker (${fig.stockHours.toFixed(1)} h of smoking), ${fig.stockStacks} stacks in all. Drop at most ${fig.dropStacks} stacks within 5 minutes; drop more in rounds 5 minutes apart.`);
       f.note("Switch: the lever on each layer's crafter clock (on top of its torch block). On holds the clock: the crafters stop, the output lines fill and the smokers stop once their output slots are full. The station is saved running; it idles when the kelp runs out.");
@@ -622,23 +635,33 @@ function pairContainers(r: ResolvedAssembly): Vec3[] {
 const dropSpots = (r: ResolvedAssembly, item: string) => [...r.instances.values()].filter((i) => i.template.typeName === "DropSpot" && i.template.params["item"] === item).map((i) => i.origin);
 
 /**
- * One round of kelp (Fabric): `perSmoker` stacks per smoker dropped at once, split over the modules' kelp holes; after
- * 6,100 game ticks every stack is in a smoker column (barrels, hoppers, the smoker stand-ins), none despawned. The
- * samples every 50 game ticks show a step per carousel lap. The lap model expects `roundStacksPerSmoker` per smoker (stationFigures).
+ * One round of kelp: `perSmoker` stacks per smoker, split over the modules' kelp holes. `loads`: dropped in loads of
+ * `stacks` per hole every `ticks` game ticks, as an operator empties inventories one after the other; without it all
+ * at once (one clump: every stack spawned at the same point moves the same way). 6,100 game ticks after the last drop
+ * every stack is in a smoker column (barrels, hoppers, the smoker stand-ins), none despawned. All at once, the samples
+ * (every 50 game ticks at N = 20, 100 at 40, 200 at 80) show a step per carousel lap.
  */
-export function compactIntakeScenario(o: StationOptions, perSmoker = 20): Scenario {
+export function compactIntakeScenario(o: StationOptions, perSmoker = stationFigures({ ...o, packing: "compact" }).roundStacksPerSmoker, loads?: { readonly stacks: number; readonly ticks: number }): Scenario {
   const r = withStandIns(kelpSmokerStation({ ...o, packing: "compact" }).resolve());
   const holes = dropSpots(r, KELP);
   const f = stationFigures({ ...o, packing: "compact" });
   const perHole = Math.round((perSmoker * f.smokers) / holes.length);
   const count = perHole * 64 * holes.length;
   return scenario(r, {
-    name: `kelp-station-intake-compact-${f.smokers}-${perSmoker}`,
+    name: `kelp-station-intake-compact-${f.smokers}-${perSmoker}${loads ? `-loads${loads.stacks}x${loads.ticks}` : "-burst"}`,
     requires: ["items", "block-updates"],
     durationTicks: 6_100,
     warmupTicks: 0,
-    sampleEveryTicks: 50,
-    actions: holes.map((at) => ({ type: "drop" as const, at, item: KELP, count: perHole * 64 })),
+    // One RCON command per container and sample; Horizon holds a local port for each command for minutes (TIME_WAIT),
+    // and the N = 40 and N = 80 runs side by side (52,000 + 104,000 commands) ran out of ports (os error 10048).
+    // About 27,000 commands per run at every size.
+    sampleEveryTicks: 50 * Math.ceil(f.smokers / 20),
+    actions: loads
+      ? Array.from({ length: Math.ceil(perHole / loads.stacks) }, (_, i) => [
+          ...(i > 0 ? [{ type: "wait" as const, ticks: loads.ticks }] : []),
+          ...holes.map((at) => ({ type: "drop" as const, at, item: KELP, count: Math.min(loads.stacks, perHole - i * loads.stacks) * 64 })),
+        ]).flat()
+      : holes.map((at) => ({ type: "drop" as const, at, item: KELP, count: perHole * 64 })),
     measure: { containers: pairContainers(r), items: [KELP] },
     expectations: [{ type: "stock-range", item: KELP, min: Math.floor(0.99 * count), max: count, at: "end" }, { type: "no-ground-items" }],
   });
@@ -787,7 +810,9 @@ export function compactStopScenario(o: StationOptions): Scenario {
 for (const smokers of [20, 40, 80]) {
   const o = { packing: "compact" as const, smokers };
   const tag = `compact-${smokers}`;
-  scenarios[`kelp-station-intake-${tag}`] = () => compactIntakeScenario(o);
+  // A round as the station's note says (loads of 10 stacks per hole every 2 seconds), and the worst case: all at once
+  scenarios[`kelp-station-intake-${tag}`] = () => compactIntakeScenario(o, undefined, { stacks: 10, ticks: 40 });
+  scenarios[`kelp-station-intake-${tag}-burst`] = () => compactIntakeScenario(o, BURST_STACKS_PER_SMOKER);
   scenarios[`kelp-station-intake-${tag}-last`] = () => compactLastScenario(o);
   scenarios[`kelp-station-blocks-${tag}`] = () => blocksScenario(o);
   scenarios[`kelp-station-return-${tag}`] = () => returnScenario(o);
