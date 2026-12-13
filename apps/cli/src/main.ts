@@ -62,7 +62,9 @@ import { testCommand } from "./test-command.js";
 import { checkOptions, loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 
 /** A module's `settleContext` export: the whole build that the exported slice is cut from (see `settled`) */
-async function settleContext(path: string): Promise<ResolvedAssembly | undefined> {
+async function settleContext(target: string): Promise<ResolvedAssembly | undefined> {
+  // A target may name an export: module.js#name
+  const path = target.split("#")[0]!;
   const mod = (await import(pathToFileURL(resolve(path)).href)) as { settleContext?: unknown };
   return mod.settleContext instanceof Assembly ? mod.settleContext.resolve() : undefined;
 }
