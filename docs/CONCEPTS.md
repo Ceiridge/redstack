@@ -27,6 +27,38 @@ Use `c.note("Release the lever to start.", lever)` to attach an instruction to a
 The viewer moves the instruction with the block when a parent rotates or mirrors the component.
 Use `c.note("Build the fluid walls first.")` for an instruction about the entire assembly.
 
+## Item frames at operator containers
+
+Every container that the operator fills, empties or sets up by hand gets an item frame with its item next to it. The operator then sees what goes where and finds it again. Declare it where the container is built:
+
+```ts
+c.label(chest, "minecraft:pumpkin");          // a stock chest
+c.label([left, right], "minecraft:shears");   // both halves of a double chest: one frame
+c.label(referenceDropper);                    // no item: what the container is built with (its reference items)
+c.label(lever, "minecraft:shears");           // a control: the frame goes on a block beside it
+```
+
+The stdlib parts label their own containers: `SupplyChest`, `PulseFeeder`, `SettleChute` (its chest and its pause lever), `StrayCatcher`, `MeteredInput`, `ItemFilter`, the reference droppers of the shulker loaders and the crafter, and the sculk barrels. Storage takes the item it holds as a parameter: `Chest({ item })`, `DoubleChest`, `ChestTower`. For full shulker boxes, use the product they hold.
+
+`resolve()` hangs one frame per label and puts it in `frames` of the resolved assembly. The frames are entities, not blocks. The search tries each side of the container, then the sides of the blocks right above and below it. It prefers a face inside the build's box, a chest's front, a face with free space in front of it, and a face towards the nearest viewpoint. A frame never goes where it changes how the farm works. These rules come from the 26.3 game code:
+
+| Rule | Game code |
+|---|---|
+| The frame's cell is empty, the block behind it holds a frame (a container or a full block) | `ItemFrame#survives`, `BlockState#isSolid` |
+| Not in or on a piston's push line: a moved frame breaks | `BlockAttachedEntity#move`, `#tick` |
+| Not on a block that a comparator behind it reads through | `ComparatorBlock#getInputSignal` |
+| Not in a cell kept clear (click ray, fall paths, water), a port cell, the cell a hopper, dropper, dispenser or crafter feeds, or above a hopper | hoppers take only item entities and `Container` entities (`HopperBlockEntity`); the rule keeps item paths and player paths clean |
+| Not where a sculk sensor that listens to 14 or 11 hears it: hanging a frame is `entity_place` (14), putting in or turning its item is `block_change` (11) | `HangingEntityItem#useOn`, `ItemFrame#interact` |
+
+Breaking a frame is `entity_die` (15). A calibrated sensor deafened with 15 hears it, so frames near calibrated sensors give the info `frame-vibration`: do not break them while the machine runs.
+
+A frame comes out in every output:
+- **Schematic**: an `item_frame` entity in the Litematica region, with the NBT that 26.1.2 (data version 4790) and 26.3 write: `Facing`, `Item`, `block_pos` relative to the region, not fixed. Litematica shows the frames and their items in the schematic overlay, also in survival: hang each frame by hand where the overlay shows it, then put the item in.
+- **Viewer**: a framed icon in the plan and in 3D, a list under **Operate** (each frame flies there), and the frames and their items in **Materials**.
+- **Fabric**: the test server hangs the frames after the blocks. A run reports frames that broke. `--settle` logs how many still hang.
+
+The static check warns about a container with an operator note or viewpoint but no label (`unlabelled-container`). If no face is free, it reports `label-no-face` with the reason for each face. Change the layout. A frame fixed by hand on a forbidden face, `c.label(cells, item, { frame: { at, facing } })`, is an error (`frame-forbidden`). An extension slice takes over the frames of the whole build with `sliceLabels(whole, inSlice)`.
+
 ## Components and ports
 
 **Components nest.** A component has blocks, ports and a rate model, and may contain other components. A farm is just the top-level component, so a cell, a row of cells, a farm and a whole base compose the same way.
