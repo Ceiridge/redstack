@@ -14,8 +14,8 @@ The signal runs east in every cell. An input is a block that a wire powers. When
 | `And` | torch form: two inverters into a NOR; inputs 2 blocks apart | 4 | 4, 4 |
 | `Xor` | comparator form: a − b and b − a (subtract mode) into one block; every comparator input comes through repeaters at strength 15 | 6 | 6, 6 |
 | `Latch` | repeater lock: the data repeater follows `d` while `hold` is off | d → out 2; hold released → out 4 | 2 / 4, same |
-| `RegisterBit` | a `Latch` on the 2-block pitch, low or high (see [Register](#register-on-a-2-block-pitch)) | d → q 8; hold released → q 10 (low), 8 (high) | d → q 8; we → q 12 = 2 + 10 and 14 = 6 + 8 (mc-tick; Fabric not yet) |
-| `Dff` | two `Latch`es in a row: the master follows d while clk is off, the slave follows the master while clk is on; clk reaches the slave's lock through a torch on the master's lock block | clk rising → out 8 (repeater, torch, lock off, data repeater) | 8 (mc-tick) |
+| `RegisterBit` | a `Latch` on the 2-block pitch, low or high (see [Register](#register-on-a-2-block-pitch)) | d → q 8; hold released → q 10 (low), 8 (high) | d → q 8; we → q 12 = 2 + 10 and 14 = 6 + 8 (mc-tick and Fabric) |
+| `Dff` | two `Latch`es in a row: the master follows d while clk is off, the slave follows the master while clk is on; clk reaches the slave's lock through a torch on the master's lock block | clk rising → out 8 (repeater, torch, lock off, data repeater) | 8 (mc-tick, Fabric) |
 | `InputPin` | lever on a block (on = 1) | 0 | |
 | `Probe` | iron trapdoor: open while powered | 0 | |
 
@@ -131,7 +131,7 @@ Each bit stores in a repeater R that a second repeater L locks from the side (th
 | ra → q | 18–24 | 34–40 | 66–72 | 34–42 |
 | Settles after (analysis) | 44 | 70 | 112 | 72 |
 
-All delays in game ticks, declared from the game tables and measured equal on mc-tick (Fabric not yet). How it works:
+All delays in game ticks, declared from the game tables and measured equal on mc-tick and Fabric. How it works:
 
 - **Registers.** One `register(n)` per word, stacked 8 rows apart: register r stands at (1, 8r, 0). Each register's hold lines lie 8 rows tall, so the stack has no gaps.
 - **Write data.** Per bit a torch tower at x = -1 in the bit's plane. Its blocks alternate between d and NOT d every 2 rows, so every 4 rows (and every register row) a block carries d. A repeater copies it into the register's d block. The bus port `d` is the bottom block of each tower. d reaches register r after 2 + 8r game ticks.
@@ -149,7 +149,7 @@ The bench checks q against `registerFileModel`, which replays every write so far
 | | 4 words | 16 words |
 |---|---|---|
 | Box, blocks | 10 × 4 × 43, 250 blocks (was 21 × 5 × 43, 402) | 10 × 4 × 68, 520 blocks (was 45 × 9 × 73, 2,072) |
-| Address change → word settled: analysis; measured on mc-tick | 82; 74 (was 70; 66) | 114; 104 (was 106; 98) |
+| Address change → word settled: analysis; measured on mc-tick and Fabric | 82; 74 (was 70; 66) | 114; 104 (was 106; 98) |
 | Items: wooden shovels (the strength decoder's 6 constant barrels take 73) | 130 (was 8,027 cobblestone) | 283 (was 17,414 cobblestone; every strength 0–15 once) |
 
 How it works:

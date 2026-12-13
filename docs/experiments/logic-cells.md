@@ -87,7 +87,7 @@ On a 2-block pitch every cell of the second plane (z = 1) touches the first plan
 | register-4 | 8 → 8 on every bit | low bits 12 → 12, high bits 14 → 14 | 14 (14) |
 | register-8 | 8 → 8 on every bit | 12, 14, and 16 → 16 for bits 5 and 7 (behind the top line's repeater) | 16 (16) |
 
-Every output equals the reference after every step: held values stay when d changes under hold, and written values appear. Fabric: not run yet (the benches `register-1`, `register-4`, `register-8` and `four-bit-register` are listed for it).
+Every output equals the reference after every step: held values stay when d changes under hold, and written values appear. Fabric (2026-12-13): the same reports for all four benches ([Fabric confirmation](#fabric-confirmation-2026-12-13)).
 
 ### How the layout was found
 
@@ -116,7 +116,7 @@ The register was drawn on paper against the plane rules of the compact adder and
 | register-file-4x8 | 43 | 54 (72) | d → q 40, we → q 50–54 (bit 5 and 7 behind the register's line repeater), ra0 → q7 36 (behind the kill line's repeater) |
 | register-file-adder (2 × 4, q on the compact adder's a bus) | 27 | 54 (68) | d → s 42, we → s 52–54, ra0 → s 36 |
 
-Every output equals the model after every step. The analysis is higher than the measured settle time because its slowest path (wa through the bottom register's we and up the whole OR tower) is never one single change. The glitches are on read address changes: for 2 ticks no register or two registers are selected. Fabric: not run yet.
+Every output equals the model after every step. The analysis is higher than the measured settle time because its slowest path (wa through the bottom register's we and up the whole OR tower) is never one single change. The glitches are on read address changes: for 2 ticks no register or two registers are selected. Fabric (2026-12-13): the same reports for 2 × 4, 4 × 4 and the adder bench, after the decoders were saved at rest ([Fabric confirmation](#fabric-confirmation-2026-12-13)).
 
 ### How the layout was found
 
@@ -146,7 +146,7 @@ Every output equals the model after every step. The analysis is higher than the 
 | barrel-rom-4, analog decoder | 12 (all pairs), 1,044 samples | 74 (82) | a0 → b0 48–74 (40–74), a1 → b2 36 (34–56) |
 | barrel-rom-16, analog decoder | 240 (all pairs), 28,560 samples | 104 (114) | every measured range inside the declared one; a3 → b0 70–90 (64–114) |
 
-Every output equals the word after every change, so all 16 strengths decode to the right bits. The outputs glitch on most changes (588 traces in the 16-word bench): the old word fades through the chain while the new one arrives. Fabric: not run yet (benches `barrel-rom-4`, `barrel-rom-16`, `barrel-rom`).
+Every output equals the word after every change, so all 16 strengths decode to the right bits. The outputs glitch on most changes (588 traces in the 16-word bench): the old word fades through the chain while the new one arrives. Fabric (2026-12-13): the same reports for `barrel-rom-4`, `barrel-rom-16` and `barrel-rom`, the 549 glitch traces of 16 words included ([Fabric confirmation](#fabric-confirmation-2026-12-13)).
 
 ### A smaller decoder and fewer items
 
@@ -200,7 +200,7 @@ The ROM passed on mc-tick at its first run. The decisions on paper:
 | yosys-mux2 | pass: 56 changes, y 10 (s 10–12), z 8 = declared |
 | yosys-counter4 | pass: 0 … 15, 0, 1; clk → q0 18, q1 16, q2 14, q3 12 = declared (the clock reaches the last flip-flop first, 2 game ticks per fan-out) |
 
-Fabric: not run yet (`dff`, `yosys-mux2`, `yosys-counter4`).
+Fabric (2026-12-13): the same reports for all three; the counter after a fix to the Fabric tracer ([Fabric confirmation](#fabric-confirmation-2026-12-13)).
 
 ### Wrong turns
 
@@ -224,9 +224,41 @@ Fabric: not run yet (`dff`, `yosys-mux2`, `yosys-counter4`).
 | compact-full-adder, dff | pass | yes, glitch traces included |
 | register-1, register-4, register-8, register-adder-4 | pass, settle 12, 14, 16, 32 (analysis 12, 14, 16, 38) | yes |
 | barrel-rom-4 (wooden shovels) | pass, settle 74 (analysis 82) | yes |
-| register-file-2x4 | pass, settle 36 (analysis 44) | all lines but one: Horizon lists 4 glitches, mc-tick 6. In one read-address change mc-tick shows a 6-tick dip on q1 and q3 that Horizon does not. Final levels and delays are equal. |
+| register-file-2x4 | pass, settle 36 (analysis 44) | all lines but one: Horizon lists 4 glitches, mc-tick 6. In one read-address change mc-tick shows a 6-tick dip on q1 and q3 that Horizon does not. Final levels and delays are equal. Cause: repeaters saved off their rest state (below); fixed. |
 
 The six benches took 12 minutes on two servers. Horizon is the first run with real stack sizes for the barrel ROM. Fabric is still needed for `game-tested`.
+
+## Fabric confirmation (2026-12-13)
+
+**Question.** Do the register, register file, barrel ROM, flip-flop, Yosys netlists and the earlier benches give on Fabric the reports they give on mc-tick (and Horizon)?
+
+**Setup.** Up to three Fabric 26.3 + Carpet servers of their own (copies of the test server's files, own folders and ports), one bench at a time per server: `redstack test examples/dist/logic-benches.js <bench> --backend fabric`, and the example modules `four-bit-register`, `register-file`, `barrel-rom`, `yosys-netlists`, `four-bit-adder`. The same benches on mc-tick, and the two reports compared field by field: pass, settle time, every input → output delay range and every glitch trace. The sequence benches ran again after the tracer fix below (a fresh placement per case); the table gives those runs.
+
+| Bench | Fabric | mc-tick | Horizon | Verdict |
+|---|---|---|---|---|
+| not, or, fanout, and, xor, latch | pass, settle 2, 2, 2, 4, 6, 4 | the same | – | same report |
+| dff | pass, settle 8, 0 glitches | the same | pass | same report |
+| half-adder, full-adder | pass, settle 8, 18; 0 and 22 glitches | the same | – | same report |
+| decoder, rom | pass, settle 14, 16; 0 and 3 glitches | the same | – | same report |
+| ripple-adder-4, `four-bit-adder` | pass, 559 changes, settle 54, 16 glitches | the same | – | same report |
+| compact-full-adder, compact-adder-4 | pass, settle 18, 26; 20 and 0 glitches | the same | pass (compact-full-adder) | same report |
+| bus-adder-4 | pass, 556 changes, settle 26 (analysis 30) | the same | – | same report |
+| register-1, register-4, register-8, `four-bit-register` | pass, settle 12, 14, 16, 14 | the same | settle 12, 14, 16 | same report |
+| register-adder-4 | pass, settle 32 (analysis 38) | the same | settle 32 | same report |
+| barrel-rom-4 | pass, settle 74 (analysis 82), 15 glitches | the same | settle 74 | same report |
+| barrel-rom-16, `barrel-rom` | pass, 240 changes, 28,560 samples, settle 104 (analysis 114), 549 glitches | the same | – | same report |
+| register-file-2x4 | first: pass, 4 glitches. After the fix: pass, settle 36 (analysis 44), 6 glitches | pass, 6 glitches | pass, 4 glitches | same report after the fix (below) |
+| register-file-4x4, `register-file` | pass, settle 52 (analysis 70), 14 glitches | the same | – | same report (before and after the fix) |
+| register-file-adder | first: 4 glitches. After the fix: pass, settle 54 (analysis 68), 6 glitches | pass, 6 glitches | – | same report after the fix |
+| yosys-mux2 | pass, settle 12, 4 glitches | the same | – | same report |
+| yosys-counter4 | first: FAIL, 61 wrong final levels. After the tracer fix: pass, 0 … 15, 0, 1, settle 18 | pass | – | same report after the fix (below) |
+
+Every delay range is the same on both backends, so the declared delays hold on vanilla too. Two differences had causes outside the cells:
+
+1. The register file's decoders were saved off their state at rest (next section). Fixed in the design.
+2. The Fabric tracer reused one placement for all cases of a sequence. A counter kept counting ([below](#the-counter-on-fabric-a-sequence-needs-a-fresh-placement-2026-12-13)). Fixed in the tracer.
+
+Run times with up to three servers side by side: ripple-adder-4 about 30 minutes, barrel-rom-16 (28,560 samples) about 26 minutes, the sequence benches a few minutes each (a build per case).
 
 ## Register file: decoders saved off their rest state (Fabric, 2026-12-13)
 

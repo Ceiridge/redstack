@@ -96,7 +96,7 @@ export const towerTicks = (rows: number): number => (rows / 2) * T;
  */
 export function registerFileData(k: number, n: number): ComponentType<Record<string, never>> {
   checkSize(k, n);
-  return component({ name: `RegisterFileData${k}x${n}`, description: `write data towers of a ${k} × ${n} register file.`, status: "draft" }, (c) => {
+  return component({ name: `RegisterFileData${k}x${n}`, description: `write data towers of a ${k} × ${n} register file.`, status: "game-tested" }, (c) => {
     const cells = new Cells(`RegisterFileData${k}x${n}`);
     const top = rowOf(k - 1);
     for (let i = 0; i < n; i++) {
@@ -144,7 +144,7 @@ export function killLineRepeaters(n: number): number[] {
  */
 export function registerFileRead(k: number, n: number): ComponentType<Record<string, never>> {
   checkSize(k, n);
-  return component({ name: `RegisterFileRead${k}x${n}`, description: `read port of a ${k} × ${n} register file.`, status: "draft" }, (c) => {
+  return component({ name: `RegisterFileRead${k}x${n}`, description: `read port of a ${k} × ${n} register file.`, status: "game-tested" }, (c) => {
     const cells = new Cells(`RegisterFileRead${k}x${n}`);
     const top = rowOf(k - 1);
     const x = REGFILE.killLine;
@@ -268,7 +268,7 @@ const missNegative = (r: number, j: number): boolean => ((r >> j) & 1) === 1;
  */
 export function registerFileReadDecoder(k: number): ComponentType<Record<string, never>> {
   const bits = checkSize(k, 1);
-  return component({ name: `RegisterFileReadDecoder${k}`, description: `read address decoder of a ${k}-register file.`, status: "draft" }, (c) => {
+  return component({ name: `RegisterFileReadDecoder${k}`, description: `read address decoder of a ${k}-register file.`, status: "game-tested" }, (c) => {
     const cells = new Cells(`RegisterFileReadDecoder${k}`);
     const base = 1;
     const top = rowOf(k - 1) + 1;
@@ -300,7 +300,7 @@ export function registerFileReadDecoder(k: number): ComponentType<Record<string,
  */
 export function registerFileWriteDecoder(k: number): ComponentType<Record<string, never>> {
   const bits = checkSize(k, 1);
-  return component({ name: `RegisterFileWriteDecoder${k}`, description: `write address decoder of a ${k}-register file.`, status: "draft" }, (c) => {
+  return component({ name: `RegisterFileWriteDecoder${k}`, description: `write address decoder of a ${k}-register file.`, status: "game-tested" }, (c) => {
     const cells = new Cells(`RegisterFileWriteDecoder${k}`);
     const wx = REGFILE.regD + REGISTER_BIT.bottomLine[0];
     const base = -3;
@@ -346,7 +346,7 @@ export function registerFile(k: number, n: number, opts: { readonly name?: strin
   const bits = checkSize(k, n);
   const name = opts.name ?? `RegisterFile${k}x${n}`;
   const reg = register(n, `Register${n}`);
-  return component({ name, description: `${k} registers of ${n} bits: write port d/wa/we, read port ra/q, buses on a ${REGISTER_BIT.pitch}-block pitch.`, status: "draft" }, (c) => {
+  return component({ name, description: `${k} registers of ${n} bits: write port d/wa/we, read port ra/q, buses on a ${REGISTER_BIT.pitch}-block pitch.`, status: "game-tested" }, (c) => {
     const data = c.add(registerFileData(k, n), undefined, "data").at([0, 0, 0]);
     const read = c.add(registerFileRead(k, n), undefined, "read").at([0, 0, 0]);
     const regs = Array.from({ length: k }, (_, r) => c.add(reg, undefined, `reg${r}`).at([REGFILE.regD, rowOf(r), 0]));

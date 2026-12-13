@@ -44,7 +44,7 @@ export function rippleAdder(n: number, name = `RippleAdder${n}`): ComponentType<
   const FullAdder = fullAdderSlice();
   const { width, depth } = sliceExtent();
   const [dx, dz] = [width + 1, depth + 2];
-  return component({ name, description: `${n}-bit ripple-carry adder: full-adder slices on a staircase, ${dx} columns and ${dz} rows apart.`, status: "draft" }, (c) => {
+  return component({ name, description: `${n}-bit ripple-carry adder: full-adder slices on a staircase, ${dx} columns and ${dz} rows apart.`, status: "game-tested" }, (c) => {
     const bits = Array.from({ length: n }, (_, i) => c.add(FullAdder, undefined, `bit${i}`).at([i * dx, 0, i * dz]));
     bits.forEach((b, i) => {
       c.expose(`a${i}`, b.port("a"));

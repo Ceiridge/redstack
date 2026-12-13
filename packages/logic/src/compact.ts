@@ -193,7 +193,7 @@ export function compactAdder(n: number, name = `CompactAdder${n}`): ComponentTyp
  * in0…, out0…: a tile that drives a bus, e.g. the compact adder's `b` when placed at (-2, 3, 1) beside it.
  */
 export function bufferRow(n: number, name = `BufferRow${n}`): ComponentType<Record<string, never>> {
-  return component({ name, description: `${n} buffers on a ${COMPACT_SLICE.pitch}-block pitch, bus ports in and out.`, status: "draft" }, (c) => {
+  return component({ name, description: `${n} buffers on a ${COMPACT_SLICE.pitch}-block pitch, bus ports in and out.`, status: "game-tested" }, (c) => {
     const cells = Array.from({ length: n }, (_, i) => c.add(Or, undefined, `buf${i}`).at([0, 0, COMPACT_SLICE.pitch * i]));
     c.bus("in", cells.map((x) => x.port("in")));
     c.bus("out", cells.map((x) => x.port("out")));

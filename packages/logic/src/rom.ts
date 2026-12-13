@@ -110,7 +110,7 @@ export function romCore(words: readonly number[], item = ROM_ITEM): ComponentTyp
   const n = words.length;
   if (n < 2 || (n & (n - 1)) !== 0) throw new Error(`romCore: ${n} words is not a power of 2 (2, 4, 8, 16).`);
   for (const v of words) if (!Number.isInteger(v) || v < 0 || v > 15) throw new Error(`romCore: word ${v} is not 0–15.`);
-  return component({ name: `RomCore${n}`, description: `${n} barrels read by gated comparators, chained along z.`, status: "draft" }, (c) => {
+  return component({ name: `RomCore${n}`, description: `${n} barrels read by gated comparators, chained along z.`, status: "game-tested" }, (c) => {
     const cells = new Cells(`RomCore${n}`);
     for (let w = 0; w < n; w++) {
       const z = 2 * w;
@@ -182,7 +182,7 @@ export const romLineStart = (side: Side): Vec3 => sideFrame(side).at(-1, 0, 1);
  * port hangs (on: x_j = 0); a repeater at (0,0,4j+2) reads the line one dust later (on: x_j ≥ 2) into the kill port.
  */
 export function romLine(m: number, side: Side): ComponentType<Record<string, never>> {
-  return component({ name: `RomLine${m}${side === "west" ? "W" : "E"}`, description: `analog word select of a barrel ROM, ${side} side (${m} words).`, status: "draft" }, (c) => {
+  return component({ name: `RomLine${m}${side === "west" ? "W" : "E"}`, description: `analog word select of a barrel ROM, ${side} side (${m} words).`, status: "game-tested" }, (c) => {
     const { at, dir } = sideFrame(side);
     const cells = new Cells(`RomLine ${side}`);
     for (let j = 0; j < m; j++) {
@@ -230,7 +230,7 @@ export function romHeadDelay(i: number, side: Side): number {
  * starts, analog). See the decoder comment above.
  */
 export function romHead(k: number): ComponentType<Record<string, never>> {
-  return component({ name: `RomHead${k}`, description: `${k} address bits → the two lines' start values of a barrel ROM.`, status: "draft" }, (c) => {
+  return component({ name: `RomHead${k}`, description: `${k} address bits → the two lines' start values of a barrel ROM.`, status: "game-tested" }, (c) => {
     const cells = new Cells(`RomHead${k}`);
     // The chain: redstone block, R_3, dust, relay, dust, R_2, …, R_1, D (the value U), the west gate
     const top = HEAD_STAGE_Z(3) - 1;
@@ -305,7 +305,7 @@ export const A2B_PITCH = 6;
  * b0 (20,0,0). The cells south of the chain stay empty: a comparator reading J would read a container there.
  */
 export function analogToBinary(item = ROM_ITEM): ComponentType<Record<string, never>> {
-  return component({ name: "AnalogToBinary", description: "Signal strength (0–15) → 4 bits, from comparators and constant barrels.", status: "draft" }, (c) => {
+  return component({ name: "AnalogToBinary", description: "Signal strength (0–15) → 4 bits, from comparators and constant barrels.", status: "game-tested" }, (c) => {
     const cells = new Cells("AnalogToBinary");
     const outs: Array<{ name: string; at: Vec3 }> = [];
     [3, 2, 1].forEach((k, i) => {
@@ -359,7 +359,7 @@ export function barrelRom(words: readonly number[], opts: { readonly name?: stri
   const k = Math.log2(n);
   if (!Number.isInteger(k) || k < 1 || k > 4) throw new Error(`rom: ${n} words; give 2, 4, 8 or 16.`);
   const item = opts.item ?? ROM_ITEM;
-  return component({ name: opts.name ?? `BarrelRom${n}`, description: `${n}-word barrel ROM, 4-bit words, address a0…a${k - 1}.`, status: "draft" }, (c) => {
+  return component({ name: opts.name ?? `BarrelRom${n}`, description: `${n}-word barrel ROM, 4-bit words, address a0…a${k - 1}.`, status: "game-tested" }, (c) => {
     const core = c.add(romCore(words, item), undefined, "core").at([0, 0, 0]);
     const head = c.add(romHead(k), undefined, "head").at([0, 0, 0]);
     const lines = { west: c.add(romLine(n / 2, "west"), undefined, "west").at([0, 0, 0]), east: c.add(romLine(n / 2, "east"), undefined, "east").at([0, 0, 0]) };

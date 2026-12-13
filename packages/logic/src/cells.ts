@@ -171,7 +171,7 @@ export const Latch = component(
  * before clk rises until 4 after (the master locks 4 game ticks after clk rises).
  */
 export const Dff = component(
-  { name: "Dff", description: "Rising-edge D flip-flop from two repeater-lock latches. In: d, clk. Out: out.", status: "draft" },
+  { name: "Dff", description: "Rising-edge D flip-flop from two repeater-lock latches. In: d, clk. Out: out.", status: "game-tested" },
   (c) => {
     c.block(M.support).at([0, 0, 0]);
     on(c, B.repeater(1).signalTowards("east"), [1, 0, 0]); // master
