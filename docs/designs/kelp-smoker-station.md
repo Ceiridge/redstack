@@ -376,12 +376,30 @@ smoker). Nothing in these results looks specific to Horizon. The pocket trap fol
 needs a local port per RCON command (the intake scenarios now sample less often), and it took 0.3–1.1 ms per tick
 for the runs without many items but 4–21 ms per tick with thousands of item entities.
 
-### What Fabric must confirm (compact)
+### Fabric results (compact, 2026-12-13)
 
-1. `kelp-station-pocket-compact-20` with the chest source.
-2. `kelp-station-intake-compact-40` (loads) and `-40-burst`; `kelp-station-intake-compact-20-last`.
-3. `kelp-station-production-compact-20` and `kelp-station-stop-compact-20`.
-4. A real player's drop into a kelp hole (Q, Ctrl+Q): do the stacks land in the run, and do they spread out?
+A second Fabric 26.3 + Carpet server (the same files as the main test server, its own folder and ports), one
+scenario at a time. Stand-ins for smokers and crafters as on Horizon, except in production and stop.
+
+| Scenario | Fabric | Horizon | Verdict |
+|---|---|---|---|
+| `kelp-station-pocket-compact-20` (waterlogged chest source) | **PASS: 100 of 100 stacks** in the columns; 2,816 kelp at game tick 505, 4,992 at 1,010, all 6,400 at 1,212; nothing on the ground; 1.3 ms per tick | 100 of 100; 2,816 at 500, 4,864 at 1,000, all by 1,500 | same |
+| `kelp-station-intake-compact-40` (30 per smoker in loads of 10 per hole every 40 game ticks) | **PASS: 1,200 of 1,200 stacks**, all in 3,131 game ticks after the last load; 2.5 ms per tick | 1,200 of 1,200, all in 3,700 after the last load | same (Fabric a little faster) |
+| `kelp-station-intake-compact-40-burst` (18 per smoker at once) | **PASS: 720 of 720 stacks**, the last ones by game tick 5,555; the stock steps once per lap, about 700 game ticks apart; 7.2 ms per tick | 720 of 720 by 5,600; lap ~680 | same |
+| `kelp-station-intake-compact-20-last` | **PASS:** the last taps' columns got 5,264 kelp (at least 1,536 expected) | 5,336 | same |
+| `kelp-station-production-compact-20`, 2 h | **PASS: 1,600.1 dried kelp blocks/h** (model 1,600); 132–136 blocks per 6,000 game ticks from the first sample on; 0.23 ms per tick | 1,600.0/h, 0.50 ms per tick | same |
+| `kelp-station-stop-compact-20` | **PASS:** 1,596 blocks after the running hour, **0 more** in the hour after the lever; nothing on the ground | 1,596, then 0 | same |
+| `kelp-station-coal-compact-80` (60 stacks onto the 4 coal hoppers) | **PASS:** all 3,840 coal blocks taken by game tick 3,006; nothing on the ground | all by 3,000 | same |
+| `kelp-station-box-lift-compact-20`, `kelp-station-box-shaft-compact-20` | **PASS:** 6 of 6 boxes in the pit chest, 10 of 10 in the loader's chest, both by game tick 501 (the first sample) | the same, within 500 | same |
+
+Every Horizon result holds on vanilla, within one sample interval. No difference needed a cause. `SmokerPair` and
+`DropSpot` are now `game-tested`.
+
+### Still open (compact)
+
+1. A real player's drop into a kelp hole (Q, Ctrl+Q): do the stacks land in the run, and do they spread out? The
+   test server has no real player; the scenarios spawn the stacks at the hole with no motion (the worst case: one
+   clump).
 
 ## Fabric results (2026-12-12, `stack` packing, 20 smokers, 2 barrels per smoker)
 

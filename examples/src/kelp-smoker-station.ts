@@ -139,7 +139,7 @@ export function stationFigures(o: StationOptions = {}): StationFigures & { reado
  * (a hole in a roof), at the average rate the station uses.
  */
 export const DropSpot = component(
-  { name: "DropSpot", description: "The operator drops loose items here. Output: out (the cell itself).", status: "draft", params: { item: KELP, perHour: 14_400 } },
+  { name: "DropSpot", description: "The operator drops loose items here. Output: out (the cell itself).", status: "game-tested", params: { item: KELP, perHour: 14_400 } },
   (c, { item, perHour }) => {
     c.output("out", [0, 0, 0], { item, external: true, rate: { perHour, basis: "estimate", note: "dropped by the operator: what the station uses on average" } });
     c.viewpoint([0, 0, 0], "operator");

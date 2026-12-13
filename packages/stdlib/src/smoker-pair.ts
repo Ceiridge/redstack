@@ -60,7 +60,7 @@ export const SmokerPair = component(
   {
     name: "SmokerPair",
     description: "Two mirrored 4-wide smoker modules with barrel tiers. Inputs: inWest, inEast (loose kelp), coalWest, coalEast (fuel), trigger. Outputs: out (dried kelp blocks), exitWest, exitEast (kelp no hopper took).",
-    status: "draft",
+    status: "game-tested",
     params: { cells: 10, tiers: 2, fuel: "minecraft:coal_block", itemsPerFuel: 80 },
   },
   (c, { cells, tiers, fuel, itemsPerFuel }) => {
