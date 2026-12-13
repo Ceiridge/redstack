@@ -42,27 +42,31 @@ import { clockScenario, extenderScenario, observerWireScenario } from "./signal-
 
 const CROPS = ["items", "block-updates", "random-ticks", "fake-player"] as const;
 
+/** Shears with damage 200 last 38 carvings: 4,500 / 38 = 118 an hour, and no more (a despawned spare adds to it) */
+const SPARE_SHEARS_PER_HOUR = Math.ceil((1.03 * 4_500) / (238 - 200));
+
 /**
  * The SettleChute alone, nobody taking its item: the item on the plate despawns after 6,000 game ticks, the plate
  * releases and the dropper drops the next one. Exactly one item lies there at any time, so the stock falls by one per
- * item lifetime (about 6,030 game ticks with the release delay), five in 30,000 game ticks from the first drop on.
- * An observer on the plate fired on both edges and dropped two per lifetime. mc-tick models item entities, cobwebs
- * and plates; on Fabric the same holds (pumpkin-carving-station-shears).
+ * item lifetime (about 6,030 game ticks with the release delay): four in 30,000 game ticks after the first item is
+ * put on the plate by hand. An observer on the plate fired on both edges and dropped two per lifetime. mc-tick
+ * models item entities, cobwebs and plates; on Fabric the same holds (pumpkin-carving-station-shears).
  */
 export function settleChuteIdleScenario() {
   const r = assembly("settle-chute-idle", (f) => void f.add(SettleChute).at([0, 0, 0])).resolve();
   const item = "minecraft:shears";
-  const dropper: Vec3 = [0, 2, 0];
-  const stock = [[-1, 3, 0], [-1, 2, 0], dropper] as Vec3[];
+  const chest: Vec3 = [-1, 2, 1];
+  const stock = [chest, [-1, 1, 1], [0, 1, 1]] as Vec3[];
   return scenario(r, {
     requires: ["items", "redstone", "block-updates"],
-    world: { terrain: "flat", groundY: -2 },
+    world: { terrain: "flat", groundY: -3 },
     durationTicks: 30_000,
     sampleEveryTicks: 1_000,
-    // Into the dropper: the lit torch fires it as the chute is placed, the first item lands on the plate
-    actions: [{ type: "insert", at: dropper, item, count: 9, stack: 1 }, { type: "insert", at: [-1, 3, 0], item, count: 27, stack: 1 }],
+    // As a player sets it up: the chest filled after building (the torch is lit already, so the dropper does not
+    // fire as it fills), the first item by hand onto the plate
+    actions: [{ type: "insert", at: chest, item, count: 27, stack: 1 }, { type: "drop", at: [0, 0, 0], item, count: 1 }],
     measure: { containers: stock, items: [item] },
-    expectations: [{ type: "stock-range", item, min: 31, max: 31, at: "end" }],
+    expectations: [{ type: "stock-range", item, min: 23, max: 23, at: "end" }, { type: "no-ground-items", except: [[0, 0, 0]] }],
   });
 }
 
@@ -609,6 +613,15 @@ export const scenarios: Record<string, () => Scenario> = {
   "pumpkin-carving-station-deepslate": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 6_000, { ...v, palette: "deepslate", decor: true }), name: "pumpkin-carving-station-deepslate" }),
   // One hour: worn-out shears alone take 18.9 an hour; a spare that lies too long despawns and adds to it
   "pumpkin-carving-station-shears": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 72_000, v, 20), name: "pumpkin-carving-station-shears", repeats: 1, sampleEveryTicks: 6_000 }),
+  // A carved pumpkin that the hopper under P takes too late lands on the guard: 240 an hour, far more than seen. The
+  // seed loader's catchers must take every one; a seed box with one would never get full (2026-12-13).
+  "pumpkin-carving-station-strays": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 12_000, v, undefined, { straysPerHour: 240 }), name: "pumpkin-carving-station-strays", repeats: 1 }),
+  // The user's sequence: a spare taken by hand with free slots, the next one taken from the web, the button pressed
+  "pumpkin-carving-station-hand-pickup": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 6_000, v, 60, { handPickup: true }), name: "pumpkin-carving-station-hand-pickup", repeats: 1 }),
+  // The spare shears at the two edges the blocks let a player stand at, after a stop of 6,500 game ticks (the spare on
+  // the plate despawns), with shears that break every 38 carvings (608 game ticks) and stray drops absorbed
+  "pumpkin-carving-station-spares-south": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 12_000, v, SPARE_SHEARS_PER_HOUR, { spares: { edge: "south", idleTicks: 6_500, spareDamage: 200 } }), name: "pumpkin-carving-station-spares-south", repeats: 1 }),
+  "pumpkin-carving-station-spares-north": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 12_000, v, SPARE_SHEARS_PER_HOUR, { spares: { edge: "north", idleTicks: 6_500, spareDamage: 200 } }), name: "pumpkin-carving-station-spares-north", repeats: 1 }),
   "cactus-row-fence": () => cactusSurvival("row", "fence"),
   "cactus-row-glass": () => cactusSurvival("row", "glass"),
   "cactus-ring-fence": () => cactusSurvival("ring", "fence"),

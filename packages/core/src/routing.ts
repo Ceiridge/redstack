@@ -11,7 +11,8 @@
  * - A hopper pushes into the block it faces: down or horizontal, never up.
  * - A hopper pulls from a container directly above it. So a route hopper must
  *   not sit below a foreign container (it would drain it) and not above a
- *   foreign hopper (that hopper would drain the route).
+ *   foreign hopper (that hopper would drain the route), unless that hopper is
+ *   one of the route's `drains`: a catcher meant to take strays out of it.
  * - A foreign hopper or dropper facing into a cell would feed foreign items
  *   into a route hopper placed there.
  * - Pull-from-above can create loops in a tree; new hoppers therefore never
@@ -95,6 +96,8 @@ interface SearchOptions {
    * where the items are going anyway; without this a hopper input whose sides are walled in could not be fed at all.
    */
   readonly into?: string;
+  /** Foreign hoppers that may sit under a route hopper: catchers that pull only strays out of the route */
+  readonly drains?: ReadonlySet<string>;
 }
 
 /** Can a new hopper go into this cell without picking up or losing foreign items? */
@@ -111,7 +114,7 @@ function usable(w: RoutingWorld, p: Vec3, o: SearchOptions, isStart: boolean): b
   if (aboveId && isContainer(aboveId) && !o.allowedFeeds.has(key(above)) && !o.own.has(key(above))) return false;
   if (o.noAbove?.has(key(below))) return false;
   const belowId = w.blockAt(below);
-  if (belowId === "minecraft:hopper" && !o.own.has(key(below)) && key(below) !== o.into) return false;
+  if (belowId === "minecraft:hopper" && !o.own.has(key(below)) && key(below) !== o.into && !o.drains?.has(key(below))) return false;
   if (!isStart) {
     // A foreign hopper/dropper pushing into this cell would inject items
     const pushers = w.pushersInto
@@ -183,7 +186,7 @@ function goalsInto(target: Vec3): Map<string, Exclude<Dir, "up">> {
  * Shortest hopper chain whose first hopper is at `start` and whose last one
  * pushes into the block at `target`.
  */
-export function routeHoppers(w: RoutingWorld, start: Vec3, target: Vec3, allowedFeeds: readonly Vec3[] = []): RouteResult {
+export function routeHoppers(w: RoutingWorld, start: Vec3, target: Vec3, allowedFeeds: readonly Vec3[] = [], drains: readonly Vec3[] = []): RouteResult {
   if (start[1] < target[1]) {
     return {
       ok: false,
@@ -191,7 +194,7 @@ export function routeHoppers(w: RoutingWorld, start: Vec3, target: Vec3, allowed
       message: `Hoppers cannot move items up (from y=${start[1]} to y=${target[1]}); use a dropper elevator or a bubble column.`,
     };
   }
-  const o: SearchOptions = { own: new Set(), allowedFeeds: new Set(allowedFeeds.map(key)), noBelow: new Set(), into: key(target) };
+  const o: SearchOptions = { own: new Set(), allowedFeeds: new Set(allowedFeeds.map(key)), noBelow: new Set(), into: key(target), drains: new Set(drains.map(key)) };
   const path = search(w, start, goalsInto(target), o);
   if (!path) return { ok: false, reason: "blocked", message: `No hopper route from (${start.join(",")}) into (${target.join(",")}) through free space.` };
   return { ok: true, hoppers: path };

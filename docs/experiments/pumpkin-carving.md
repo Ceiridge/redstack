@@ -262,10 +262,96 @@ The unit test `SettleChute` in `packages/stdlib/src/stdlib.test.ts` fails if an 
 
 **What could make it smaller:** a change to the parts, not a move. For example, a loader whose supply chest or collecting chest stands beside it instead of above or below it would be one layer lower. Such a loader needs its own game test first.
 
+## Two faults in a real build (2026-12-13)
+
+**Question:** The user built the station on DonutSMP (20 TPS, Hard, 26.x) and reports two faults. (1) Carved pumpkins sometimes end in a seed box; that box never reaches signal 15, so the seed loader stops. The user made it work by putting fewer items into the reference dropper. (2) Sometimes the player has no shears although the chest still holds some. A spare lay on the plate for a long time with the repeater on. The user took it by hand, the repeater went off, and no new pair came. In a test by hand the chute works.
+
+**Method:** Game code of 26.3 (decompiled server jar: `Block.popResource`, `Entity.moveTowardsClosestSpace`, `ItemEntity`, `Player.aiStep`, `Inventory.add`, `BasePressurePlateBlock`, `RedstoneWireBlock`, `DispenserBlock`). Measurements on the Fabric test server with `scripts/carving-station-run.mjs` (modes `late`, `ready`, `stand`, `foreign`, `pickup`) and the scenarios below. The 2026-12-12 station was built from its commit for the comparisons.
+
+### Fault 1: carved pumpkins in the seed path
+
+**Hypotheses:** (a) Hc misses the drop and it leaves P, west onto the guard and into the seed hoppers. Since `redstack shrink` removed the walls north and south of P, it can also leave north or south. (b) Hc is late because it is on cooldown, for example after a box swap or with click jitter. (c) Something else on a real server.
+
+**Game code:** The piston destroys the carved pumpkin. `popResource` spawns the drop in P with a random offset of ±0.25 and a speed of up to 0.1 sideways and 0.2 up. Hc takes it in the same game tick if Hc is not on cooldown and not full. An item inside a block's collision box (the piston head, or the next pumpkin) is moved towards the nearest neighbour cell that is not a full block: north, south, west or up. West is the guard cell, which must stay a thin block.
+
+**Results:**
+
+| Test | Result |
+|---|---|
+| `ready`: drops with clicks every 3–5 game ticks (jitter), both block-entity orders of Hc and the hopper under it | 362 of 362 drops taken by Hc in their own game tick (cooldown 8 right after each) |
+| Station, 36,000 game ticks each: clicks every 3, 4, 5, 6, 7 game ticks; and jitter 3–5 | 0 carved pumpkins in the seed path |
+| `late`: Hc locked for 4 / 8 / 12 game ticks from each carving, 40 carvings each, no walls beside P | into the seed path 0 / 3 / 7; on the floor below the station 1 / 10 / 11 |
+| The same with walls north and south of P | into the seed path 0 / 10 / 15; on the floor 0 / 0 / 0 |
+| Hc locked for 1,600 game ticks | 85 carved pumpkins stay in Hc's bowl, 6 leave P north or south |
+
+**Conclusion:** The leak needs a hopper under P that takes the drop 4 or more game ticks late. On vanilla 26.3 with a flowing carved path that does not happen: Hc only misses drops when it is full, that is when the carved path is backed up all the way (its hoppers buffer about 43 minutes). A Paper-based server that checks hoppers for items less often than every game tick would make Hc late; the user's server could not be checked. Of the drops that leave P, about a third went west into the seed path; the rest fell to the floor below the station and despawned.
+
+**What a stray does in the seed path:** the hopper under the guard keeps it in a slot of its own while seeds flow, because a hopper passes its first slot (seeds) first. It lets the stray go when it runs dry, when the player stops. Then the stray goes on into a seed lane and into a box, and the box stops at signal 14.
+
+**Candidates:**
+
+| Candidate | Blocks | Effect |
+|---|---|---|
+| Walls north and south of P back | +2 | Every stray goes west into the seed path, none to the floor. Alone it makes fault 1 worse. |
+| A catcher hopper in each seed lane (`StrayCatcher`) | +2 | Pulls only carved pumpkins out of the lane: its first slot holds 1 carved pumpkin, the other four a full stack of cobblestone, and it faces a block. 63 strays each. |
+| Item sorter in each lane | about +12 | Same effect, more blocks and redstone. |
+| Full detection that tolerates a foreign slot (break when the filling hoppers back up) | +5 to +8 | Rejected: both lanes run at a hopper's full rate, so every box swap leaves a lasting backlog of an item or two in them; after enough swaps the detection fires on a box that is not full. |
+| Fewer items in the reference dropper (the user's workaround) | 0 | Every box is broken at signal 14 (25 of 27 stacks). |
+
+**Decision:** walls beside P back and a catcher in each seed lane: +4 blocks. The catchers sit under the last sideways-moving hopper of each lane (the router now lets a route pass over a hopper declared as its `drains`). The loaders stay where the layout search put them on 2026-12-12, so a station built before needs only these four blocks.
+
+**Wrong turn:** the first catcher stood beside the seed loader's gap. In the one-hour run a full seed box that sprang sideways when it broke got stuck under the catcher's rim and despawned: 1,728 seeds lost, 16,115 seeds/h. Under the last hopper of the lane, away from the gap, the same run gives 18,000 seeds/h.
+
+### Fault 2: no shears although shears are left
+
+**Hypotheses:** (a) When the shears break, another item in the player's pickup range takes the empty main-hand slot. (b) The spare despawns or the release does not fire the dropper. (c) The spare falls beside the plate, or the player takes the sinking spare from the web. (d) A real player differs from the fake player: where they stand, what they pick up.
+
+**Game code:** A player picks up items whose box overlaps its own grown by 1 sideways and 0.5 up and down. `Inventory.add` puts an item into a matching part stack (main hand first, then the offhand), else into the first free slot: after a break, slot 1 of the hotbar. Entities are picked up in the order of their entity sections, and in a section in the order they arrived. An oak pressure plate counts every entity in its box (1/16 to 15/16 of the cell, 1/4 high), players too. A lone dust cross stays a cross on updates (`RedstoneWireBlock.updateShape`). A dropper fires on a rising edge (`neighborChanged`).
+
+**Results:**
+
+| Test | Result |
+|---|---|
+| `stand`, 2026-12-12 chute: player centre z = 0.5, 0.7 | takes the spare, the next one lands |
+| z = 0.8 or more (south part of the cell) | takes the spare; the player's body holds the plate down, so no new spare comes |
+| z = 0.05 (north edge of the cell) | does not reach the spare: the main hand stays empty, the spare stays on the plate, the repeater stays on |
+| `pickup`, 2026-12-12 chute, the spare on the plate for 3,000 game ticks while the station carves, then taken by a second player | 4 of 4 times the torch relit and the dropper fired (release after 12 game ticks, torch after 16) |
+| The same, the second player standing in the AFK cell with free slots | it takes the spare and then the next one from the web: the plate never presses, the torch stays lit, the dropper stays triggered, and no spare comes again |
+| `foreign`, plate and player in one chunk section | the spare wins against a pumpkin, seeds or a carved pumpkin at the feet (it has lain there longer) |
+| The same with a chunk border between the player and the plate (`ORIGIN=0,100,15`) | a surplus pumpkin (offhand full) took the main hand in 1 of 2 breaks, seeds in 2 of 2 |
+
+**Conclusion:** The redstone does what it should; every measured failure comes from where the player stands and what the player holds. The user's observation fits this sequence: the player stands near the north edge of the AFK cell, so at a break the spare is out of reach and stays on the plate (repeater on) while the station stops. The user takes it by hand with free slots. The chute drops the next pair, which the user takes from the web as it sinks (it is within reach for most of its 17 s in the web). The plate never presses, so the chute waits forever: "no new shears", although the dropper is full. Hypothesis (b) is not supported: the release fired the dropper in every test, also after the spare had lain for minutes. (a) happens only when the build straddles a chunk border and something lies at the feet. (c) happens only with a free slot.
+
+**Changes:**
+- **Block north of the AFK cell (+1):** the player's centre stays at z ≥ 0.3, from where the spare is in reach.
+- **Raised plate:** the plate lies on a solid block at the player's foot level. That block keeps the player's body at z ≤ 0.7, 0.06 blocks short of the plate's box, so no player position holds the plate down. The pressed plate powers that block, and a wall torch on its south face powers the block above it, which fires the dropper beside the web. The dropper drops north into the web. The chute has 4 blocks fewer than before (no repeater, block and dust) and the box does not grow.
+- **Button on the plate's support:** it turns the torch off for a moment and drops one pair. It drops the first pair (no more throwing) and restarts the chute after a pair was taken from the web. While a pair lies on the plate it does nothing.
+- **Inventory:** about 32 pumpkins in the offhand, not 64, so extra pumpkins from the feeder go there; one slot with a few seeds and one with a few carved pumpkins, so a stray drop at the feet joins them instead of taking the empty main hand.
+- The unit test `from every spot the player can stand on, the spare is in reach and its plate free` computes where a real player can stand from the blocks around the AFK cell. It fails for the 2026-12-12 station on both counts.
+
+**Limit:** a player with a free slot beside the chute still takes a pair from the web. With full slots this cannot happen: after a break the player takes the pair on the plate at once, and the next one lands 3,808 game ticks before the next break. If it happens, press the button.
+
+### Scenarios (Fabric, new design)
+
+| Scenario | Result |
+|---|---|
+| `pumpkin-carving-station` (2 × 6,000 game ticks): carved pumpkins only in the carved path, seeds only in the seed path, nothing on the ground but the spare on its plate | 4,507 carved/h, 17,971 seeds/h, all path checks pass |
+| `pumpkin-carving-station-shears` (72,000 game ticks) | 4,500 carved/h, 18,000 seeds/h, 18.5 shears/h (no spare despawned) |
+| `pumpkin-carving-station-strays`: 30 strays before the start, 240/h during 12,000 game ticks | 0 in the seed boxes; the 30 early strays and 2 later ones in the catchers, 36 kept by the hopper under the guard; 4,503 carved/h and 17,987 seeds/h |
+| `pumpkin-carving-station-spares-north` and `-south`: the player at z = 0.3 or 0.7, a stop of 6,500 game ticks (the spare despawns and the chute drops a new one), then shears that break every 38 carvings (608 game ticks) | 4,503 carved/h; 117.8 shears/h, as computed for 38 carvings per pair |
+| `pumpkin-carving-station-hand-pickup`: a player with two free slots takes the spare and the next one from the web, fills the slots, presses the button | 4,507 carved/h after the button |
+| `pumpkin-carving-station-deepslate` | 4,507 carved/h |
+| mc-tick `settle-chute-idle` (the chute alone, 30,000 game ticks) | one pair per item lifetime, exactly one on the plate |
+
+**Test setup notes:**
+- A `/kill` of items next to the station is an `entity_die` vibration (frequency 15). Sculk sensor B hears it while it is "deaf", so it fires the piston and the pumpkin feeder. The runner moves items away before it kills them. Mob deaths within 8 blocks of the station do the same on a real server.
+- A fake player stands where it is put. The scenarios now place it at the edges that the blocks let a real player reach (`standLimits`).
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
 - **Server rules:** Whether DonutSMP allows AFK right-clicking.
 - **Sneaking:** The player must not sneak. A sneaking player who holds an item skips the block's own use, and carving is the pumpkin's use. Tested on 2026-12-12: 0 carvings in 1,200 game ticks while sneaking, 73 after standing up. Without sneaking, other players see the name tag through walls within 64 blocks. Building at the bottom of the world keeps it out of their range.
 - **Storage:** 350 stacks per hour leave the station. The towers hold about 50 minutes of seeds and 90 minutes of carved pumpkins. Selling that much is untested on DonutSMP.
-- **Pickup reach:** The player picks up items within 1 block of their body. The web drops the spare in the middle of the plate, at most 1.375 blocks from the player's cell edge. A player anywhere in their cell reaches up to 1.6, so this is computed, not tested with a real player.
+- **Pickup reach:** Settled on 2026-12-13: blocks north and south of the AFK cell hold the player where the spare is in reach (see above).
+- **Hopper timing on DonutSMP:** whether its hoppers take items from above in every game tick, as vanilla does, is not known. The walls beside P and the catchers make a late hopper harmless.

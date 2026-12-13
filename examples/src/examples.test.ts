@@ -7,7 +7,7 @@ import { registry } from "@redstack/nucleation";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { compactMossFarm } from "./compact-moss.js";
-import carvingStation from "./pumpkin-carving-station.js";
+import carvingStation, { standLimits } from "./pumpkin-carving-station.js";
 import { barrelsFor, compactLapTicks, compactShape, kelpSmokerStation, stackShape, stationFigures } from "./kelp-smoker-station.js";
 import { containerSignal } from "@redstack/stdlib";
 
@@ -74,6 +74,27 @@ describe("example farms", () => {
     for (const b of barrels) {
       const items = (b.block.items ?? []).reduce((n, x) => n + x.count, 0);
       assert.equal(containerSignal([[items, 64]], 27), 6);
+    }
+  });
+  // A real player stands anywhere in the AFK cell, or half over its edge where no block stops them (a fake player
+  // stands in the middle). From every such spot the body must stay off the spare's pressure plate (a pressed plate
+  // never releases, so no spare follows) and the spare must lie within pickup reach (the body grown by 1 sideways,
+  // 0.5 up and down). The station of 2026-12-12 failed both: south of z = 0.76 the player held the plate down, north
+  // of z = 0.08 the spare was out of reach (docs/experiments/pumpkin-carving.md, 2026-12-13).
+  it("pumpkin carving station: from every spot the player can stand on, the spare is in reach and its plate free", () => {
+    const r = carvingStation.resolve();
+    const { x: [x0, x1], z: [z0, z1] } = standLimits(r);
+    const overlap = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b0 < a1;
+    const plates = [...r.blocks.values()].filter((b) => /pressure_plate$/.test(b.block.id));
+    assert.equal(plates.length, 1);
+    const [px, py, pz] = plates[0]!.pos;
+    // Every body position together: the centre's range grown by half the player's width (0.3); 1.8 high
+    const pressed = overlap(x0 - 0.3, x1 + 0.3, px + 1 / 16, px + 15 / 16) && overlap(0, 1.8, py, py + 0.25) && overlap(z0 - 0.3, z1 + 0.3, pz + 1 / 16, pz + 15 / 16);
+    assert.ok(!pressed, `the player can stand on the plate (centre x ${x0}…${x1}, z ${z0}…${z1})`);
+    // The spare lies in the middle of the plate (an item is 0.25 wide and high); reach from the worst corners
+    for (const cx of [x0, x1]) for (const cz of [z0, z1]) {
+      const reach = overlap(cx - 1.3, cx + 1.3, px + 0.375, px + 0.625) && overlap(-0.5, 2.3, py, py + 0.25) && overlap(cz - 1.3, cz + 1.3, pz + 0.375, pz + 0.625);
+      assert.ok(reach, `the spare is out of reach from (${cx}, ${cz})`);
     }
   });
 });

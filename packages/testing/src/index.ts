@@ -70,17 +70,25 @@ export type Action =
   /**
    * The AFK player holds right-click from the AFK spot until the run ends, like an AFK player in survival:
    * `mainHand` in the selected hotbar slot, `offHand` in the offhand, every other slot a full stack of `fill`
-   * (so the player picks up only what fits the hands). The player looks at `lookAt`, a point in assembly
-   * coordinates (e.g. [3, 0.5, 0.5] for the middle of the west face of cell (3, 0, 0)). One click every
-   * `intervalTicks` (default 4, a held button).
+   * (so the player picks up only what fits the hands), except the last slots, which hold the `partial` stacks
+   * in order. The player looks at `lookAt`, a point in assembly coordinates (e.g. [3, 0.5, 0.5] for the middle
+   * of the west face of cell (3, 0, 0)). One click every `intervalTicks` (default 4, a held button).
+   * `standAt`: where the player's feet are, in assembly coordinates (default: the middle of the AFK cell). A real
+   * player stands anywhere the blocks around let them.
    */
+  /** The AFK player lets go of right-click (an AFK player who stops for a while); a later hold-use starts again */
+  | { readonly type: "stop-use" }
   | {
       readonly type: "hold-use";
       readonly lookAt: Vec3;
       readonly mainHand: string;
       readonly offHand?: { readonly item: string; readonly count: number };
       readonly fill?: string;
+      readonly partial?: ReadonlyArray<{ readonly item: string; readonly count: number }>;
+      /** Inventory slots left empty (the last ones, before the partial stacks): a player who picks things up */
+      readonly empty?: number;
       readonly intervalTicks?: number;
+      readonly standAt?: Vec3;
     };
 
 /**
@@ -112,6 +120,11 @@ export interface Measurement {
    * For outputs that would fill up within the run and stop the farm (a full chest pauses a locked row).
    */
   readonly collect?: readonly Vec3[];
+  /**
+   * Named groups of containers counted on their own, as `item@group` (e.g. `minecraft:carved_pumpkin@seeds`):
+   * which item ends up in which path. Check them with `stock-range`.
+   */
+  readonly groups?: Readonly<Record<string, readonly Vec3[]>>;
 }
 
 export type Expectation =
@@ -124,7 +137,8 @@ export type Expectation =
   | { readonly type: "rate-at-least"; readonly item: string; readonly perHour: number }
   /** E.g. 0 for an item that must not arrive (crosstalk from a neighbouring container) */
   | { readonly type: "rate-at-most"; readonly item: string; readonly perHour: number }
-  | { readonly type: "no-ground-items" }
+  /** `except`: cells where items may lie at the end (a spare tool on a plate, drops on their way into a hopper) */
+  | { readonly type: "no-ground-items"; readonly except?: readonly Vec3[] }
   | { readonly type: "no-stuck-hoppers" }
   | { readonly type: "matches-flow-model"; readonly tolerance: number };
 
@@ -411,6 +425,17 @@ export function ratesFromSamples(samples: readonly Sample[], warmupTicks: number
   return out;
 }
 
+/**
+ * Cells of the stacks a ground-items event reports. Stacks a backend did not list get no cell, so an unlisted
+ * stack is never taken as allowed.
+ */
+function groundCells(e: TestEvent): Vec3[] {
+  const positions = Array.isArray(e.data?.["positions"]) ? (e.data["positions"] as Vec3[]) : [];
+  const stacks = typeof e.data?.["stacks"] === "number" ? (e.data["stacks"] as number) : positions.length || 1;
+  if (positions.length >= stacks) return positions;
+  return [...positions, ...Array.from({ length: stacks - positions.length }, (): Vec3 => [NaN, NaN, NaN])];
+}
+
 /** Evaluates a scenario's expectations against its runs. */
 export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], flow: FlowAnalysis = analyzeFlow(s.assembly)): ExpectationResult[] {
   const summary = summarize(runs);
@@ -456,8 +481,10 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
         return { expectation: e, passed: m <= e.perHour, message: `${e.item}: ${m.toFixed(1)}/h measured, at most ${e.perHour}/h allowed.` };
       }
       case "no-ground-items": {
-        const n = events.filter((x) => x.type === "ground-items").length;
-        return { expectation: e, passed: n === 0, message: n ? `Items on the ground in ${n} run(s).` : "No items on the ground." };
+        const allowed = new Set((e.except ?? []).map((p) => p.join(",")));
+        const lying = events.filter((x) => x.type === "ground-items").flatMap((x) => groundCells(x).filter((p) => !allowed.has(p.join(","))));
+        const where = [...new Set(lying.map((p) => `(${p.join(",")})`))].slice(0, 10).join(" ");
+        return { expectation: e, passed: lying.length === 0, message: lying.length ? `Items on the ground at ${where}.` : allowed.size ? "No items on the ground outside the allowed cells." : "No items on the ground." };
       }
       case "no-stuck-hoppers": {
         const n = events.filter((x) => x.type === "stuck-hopper").length;
