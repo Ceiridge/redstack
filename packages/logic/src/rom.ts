@@ -30,8 +30,12 @@ const R = repeaterTicks(1);
 const C = COMPARATOR_TICKS;
 const T = TORCH_TICKS;
 
-/** The item barrels are filled with by default: it stacks to 64, which is what mc-tick assumes for every item */
-export const ROM_ITEM = "minecraft:cobblestone";
+/**
+ * The item barrels are filled with by default. The fill depends only on the item's stack size (count / stack size per
+ * slot), so an unstackable item needs the fewest: 210 for the 16 strengths 0–15, against 12,967 of a 64-stack item.
+ * A wooden shovel is the cheapest unstackable item to craft.
+ */
+export const ROM_ITEM = "minecraft:wooden_shovel";
 
 /** Items in a barrel that reads `value` */
 export function barrelFill(value: number, item = ROM_ITEM): number {

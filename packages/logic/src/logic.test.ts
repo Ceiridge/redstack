@@ -239,8 +239,11 @@ describe("register", () => {
 });
 
 describe("barrel ROM", () => {
-  it("fills each word's barrel with the fewest items for its strength (64-stack cobblestone)", () => {
-    assert.deepEqual([0, 1, 2, 8, 15].map((v) => barrelFill(v)), [0, 1, 124, 864, 1728]);
+  it("fills each word's barrel with the fewest items for its strength", () => {
+    // Unstackable wooden shovels by default: 1 item per slot, 27 for a full barrel; 210 for every strength once
+    assert.deepEqual([0, 1, 2, 8, 15].map((v) => barrelFill(v)), [0, 1, 2, 14, 27]);
+    assert.equal(Array.from({ length: 16 }, (_, v) => barrelFill(v)).reduce((a, b) => a + b, 0), 210);
+    assert.deepEqual([0, 1, 2, 8, 15].map((v) => barrelFill(v, "minecraft:cobblestone")), [0, 1, 124, 864, 1728]);
     assert.throws(() => romCore([1, 2, 3]), /not a power of 2/);
     assert.throws(() => romCore([1, 16]), /not 0–15/);
   });
