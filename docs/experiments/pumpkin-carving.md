@@ -465,6 +465,48 @@ The user rebuilt the station from the despawn-race schematic (188 blocks) and fo
 - The first pause run took the spare away and then switched the lever on. Taking it away released the plate, which dropped the next pair at once; that pair landed during the pause and looked like a pause that leaked. Now the lever goes on while the pair lies there.
 - The first `settle-chute-paused` scenario switched the lever from the east (the default cell for `use`): the ray hit the wall above the lever, nothing switched, and the run looked like the idle chute. The scenarios now switch it from the cell north of it.
 
+## Whitelist instead of stray catchers (2026-12-14, work in progress)
+
+**Question:** Can each loader input take only its own item at full hopper speed (9,000/h per seed lane), with everything else going to a junk chest, without the station growing?
+
+**Why a lock is needed:** a hopper that holds the item in one slot and full stacks of a filler in the others fits only that item. But anything that drains it (its own push, a hopper below) empties the item slot when the flow stops, and an empty slot fits anything. So the hopper under the filter must be locked until the filter holds one item more than its reserve.
+
+**Why no torch:** the classic sorter inverts with a torch. At 9,000/h the torch goes out once every 8 game ticks, 8 times in 56 game ticks, and `RedstoneTorchBlock` burns a torch out after 8 switches within 60 game ticks: the hopper below then stays unlocked for 160 game ticks and can empty the reserve if the flow stops meanwhile.
+
+**Candidates:**
+
+| Option | Blocks per lane | At 9,000/h | Foreign item: 64-stack / 16-stack / unstackable | Flow stops and restarts |
+|---|---|---|---|---|
+| StrayCatcher (before) | 1 | catches its one item | only the kinds it is primed with / none / none | fine |
+| Loader input hopper primed with 4 shulker boxes (the box rejects them) | 0 | full speed | passes once the item slot ran dry | a foreign item after a stop goes into the box |
+| Textbook sorter (comparator, 2 dust, torch) | about 8 | torch burns out (game code, not built) | to junk | the reserve can be emptied during a burnout |
+| stdlib ItemFilter (reference dropper, subtract, repeater, 6 dust, torch) | about 22 | **0 of 1,024 seeds missed, reserve 18 kept** (Fabric, `classic-filter-1`; 2 in series: the same) | to junk | fine in the test; the torch stays off only because its loop delay is exactly 8 game ticks |
+| **WhitelistFilter (new): filter hopper 63 + 4 full filler stacks, comparator, 2 dust, subtract comparator against a reference dropper (14), no torch** | **9 + the filter hopper** | **0 of 1,024 seeds missed, 8,915 items/h** | **all 401 foreign items to junk** | **6 stops, each restarted with a foreign item first: 0 foreign in the output, 384 of 384 seeds** |
+
+**Measured (Fabric, `whitelist-full-speed`, `whitelist-restart`):** 16 stacks of seeds with carved pumpkins, pumpkins, eggs (16), shears, cobblestone (the filler) and dirt in between, fed at full hopper speed: every seed in the output, none in the junk chest; every foreign item in the junk chest. The filter hopper takes each item in the game tick it arrives, before the path hopper passes it on.
+
+**Fitting it into the station (not finished):** the filter needs three levels (filter hopper, locked hopper, the lock's supports below it). Under the AFK player the seed lanes are only 2–3 hoppers long, and the carved loader's dust at x = 2, y = −4 is in the way of every lock for the lower seed lane. Searched exhaustively (filter orientations, AfkClicker exits facing sideways or left out, both loaders' positions and orientations, crosstalk rules):
+- Seed lanes: 164 arrangements fit with the seed loader where it is, if the carved loader moves.
+- No arrangement of the carved loader fits into 10 × 10 × 6 with them. One layer more (10 × 11 × 6 = 660 cells) fits with the carved filter as the hopper under P itself (foreign items stay in P and despawn); a carved filter with its own junk path needs 11 × 11 × 6. The hopper router did not yet accept the routes of the 660-cell candidates.
+
+**Next:** lay the 660-cell arrangement by hand (or a loader whose supply and collecting chests stand beside it), then the station scenarios on Fabric.
+
+## Spare shears on the hoppers (2026-12-14)
+
+**Question:** Can the chute's dropper throw a pair out of its cell onto the drop hoppers (the user saw a pair lying on them)?
+
+**Method:** Monte Carlo of the dropper throw with the 26.3 item physics (spawn 0.7 in front of the dropper, kick 0.2–0.3 plus ±0.1 forward, 0.2 ± 0.1 up, ±0.1 sideways; gravity 0.04, drag 0.98, ground friction 0.6 × 0.98; full-block collisions).
+
+| Drop cell | On the plate | Elsewhere |
+|---|---|---|
+| Current (closed west, east and top, no web) | 100,000 of 100,000 | none |
+| Open, no web (the 2026-12-13 landing test without web and seals: measured 60 of 80 on the plate) | 63 % | 30 % on the walls beside the cell, the rest over the top and down, **2 in 20,000 onto the hopper in front of the player (1,−1,0)** |
+| Top block missing | 96 % | **9 in 20,000 onto the hopper (1,−1,0)**, others over the roof |
+| West or east seal missing | 86 % | on that side's wall |
+| Web versions (2026-12-12 and the morning of 2026-12-13) | all: the first tick moves the pair at most 0.1 sideways, then the web holds it | none |
+
+**Conclusion:** only a drop cell without web and without its three sealing blocks, or with the top block missing, throws a pair onto the hoppers in front of the player: for example while the station was changed from the web chute to the clock chute and the web was gone before the three blocks were placed. The current schematic cannot do it (no fix needed); check that (−1,2,1), (1,2,1) and (0,3,1) are in place. A pair that lies on (1,−1,0) instead of going in means that lane was backed up, which fits a seed loader stopped by a stray in a box. Not yet confirmed on Fabric.
+
 ## Open
 
 - **Real client:** It must hold right-click with the window focused. Network jitter cannot deadlock version 2 (see the test with clicks every game tick).
