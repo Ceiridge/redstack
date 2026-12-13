@@ -235,3 +235,34 @@ describe("build figures", () => {
     assert.equal(build.handSteps, 1, "only the barrel has contents to put in");
   });
 });
+
+describe("item frames in the viewer", () => {
+  const labelled = () =>
+    assembly("labelled", (f) => {
+      f.block(B.of("minecraft:stone")).at([-2, -1, -2]);
+      f.block(B.of("minecraft:stone")).at([2, 1, 2]);
+      f.label(f.block(B.chest().with({ facing: "south" })).at([0, 0, 0]), "minecraft:pumpkin");
+    }).resolve();
+
+  it("lists each frame with its item, and counts frames and items as materials and hand steps", () => {
+    const m = toVizModel(labelled(), undefined, [], { icons: { "minecraft:pumpkin": "data:image/png;base64,AAAA", "minecraft:dirt": "data:x" } });
+    assert.equal(m.frames?.length, 1);
+    assert.equal(m.frames![0]!.item, "minecraft:pumpkin");
+    assert.deepEqual(Object.keys(m.icons ?? {}), ["minecraft:pumpkin"], "only the icons of framed items");
+    const materials = Object.fromEntries(m.build!.materials.map((x) => [x.item, x.count]));
+    assert.equal(materials["item_frame"], 1);
+    assert.equal(materials["pumpkin"], 1);
+    assert.equal(m.build!.handSteps, 1);
+  });
+
+  it("draws a framed icon in the plan and the 3D view, and lists it under Operate", () => {
+    const m = toVizModel(labelled(), undefined, [], { icons: { "minecraft:pumpkin": "data:image/png;base64,AAAA" } });
+    const svg = toSvg(m);
+    assert.match(svg, /<g class="frame"><title>Item frame: pumpkin/);
+    assert.match(svg, /<image href="data:image\/png;base64,AAAA"/);
+    const html = toHtml(m);
+    assert.match(html, /class="frame-ref" data-at="0,0,1"/);
+    // Without an icon the plan names the item
+    assert.match(toSvg(toVizModel(labelled())), />pum</);
+  });
+});

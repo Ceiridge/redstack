@@ -3,7 +3,7 @@
  * compare, release, …).
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Assembly, type CheckOptions, type ComponentSpec, type ComponentType, type ResolvedAssembly } from "@redstack/core";
@@ -11,6 +11,7 @@ import { MECHANICS_VERSIONS, mechanicsFor } from "@redstack/mechanics";
 import { defaultResourcePackPath, loadThreeSources, meshGlb, registry } from "@redstack/nucleation";
 import type { TestReport } from "@redstack/testing";
 import { type TestSummary, toHtml, type toVizModel } from "@redstack/viz";
+import { itemIcons } from "./item-icons.js";
 
 type Exported = Assembly | ComponentType<object> | ComponentSpec<object>;
 
@@ -34,9 +35,12 @@ export async function loadAssembly(target: string): Promise<Assembly> {
   throw new Error(`${target} is not an Assembly or a component.`);
 }
 
-/** Viewer HTML, with a textured 3D tab when the resource pack is available. */
+/** Viewer HTML, with a textured 3D tab and item icons in the frames when the resource pack is available. */
 export function viewer(resolved: ResolvedAssembly, model: ReturnType<typeof toVizModel>, with3d: boolean): string {
-  if (!with3d || !existsSync(defaultResourcePackPath())) return toHtml(model);
+  const pack = defaultResourcePackPath();
+  const items = [...new Set((resolved.frames ?? []).map((f) => f.item))];
+  if (items.length && existsSync(pack)) model = { ...model, icons: itemIcons(readFileSync(pack), items) };
+  if (!with3d || !existsSync(pack)) return toHtml(model);
   const three = loadThreeSources();
   if (!three) console.warn('three.js is not in the cache: the 3D tab will load it from jsDelivr. Run "pnpm assets" to embed it.');
   return toHtml(model, { glb: meshGlb(resolved), ...(three ? { three } : {}) });

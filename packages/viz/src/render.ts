@@ -106,7 +106,13 @@ export function renderSvg(model: VizModel, options: RenderOptions = {}): string 
     .filter((b) => b.pos[1] <= maxY && b.pos[1] >= lowY)
     .map((b) => ({ ...b, v: view(b.pos), style: b.style ?? fallbackStyle(b.block) }));
   const solid = new Set(blocks.filter((b) => b.style.solid).map((b) => b.v.join(",")));
-  blocks.sort((p, q) => p.v[0] + p.v[1] + p.v[2] - (q.v[0] + q.v[1] + q.v[2]) || p.v[1] - q.v[1]);
+  // Item frames are drawn with the blocks, in the same back-to-front order
+  const frames = (model.frames ?? []).filter((f) => f.at[1] <= maxY && f.at[1] >= lowY).map((f) => ({ frame: f, v: view(f.at) }));
+  const order = (v: V3) => v[0] + v[1] + v[2];
+  type Item = { kind: "block"; b: (typeof blocks)[number] } | { kind: "frame"; f: (typeof frames)[number] };
+  const items: Item[] = [...blocks.map((b): Item => ({ kind: "block", b })), ...frames.map((f): Item => ({ kind: "frame", f }))];
+  const vOf = (i: Item) => (i.kind === "block" ? i.b.v : i.f.v);
+  items.sort((p, q) => order(vOf(p)) - order(vOf(q)) || vOf(p)[1] - vOf(q)[1] || (p.kind === "frame" ? 1 : 0) - (q.kind === "frame" ? 1 : 0));
 
   const out: string[] = [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxYs = -Infinity;
@@ -130,7 +136,35 @@ export function renderSvg(model: VizModel, options: RenderOptions = {}): string 
     return parts.join("");
   };
 
-  for (const b of blocks) {
+  // An item frame: a wooden square 12/16 wide, 1/16 off the block it hangs on, and the item's icon (or its name)
+  const drawFrame = ({ frame: f, v }: (typeof frames)[number]) => {
+    const d = viewDir(DIR[f.facing]!);
+    const [x, y, z] = v;
+    // The plane: the cell's side towards the block, moved 1/16 into the cell
+    const u0 = 0.125, u1 = 0.875;
+    const along = d[0] !== 0 ? "x" : "z";
+    const plane = along === "x" ? x + (d[0] > 0 ? 0.0625 : 0.9375) : z + (d[2] > 0 ? 0.0625 : 0.9375);
+    const corner = (s: number, t: number): [number, number] => (along === "x" ? P(plane, y + t, z + s) : P(x + s, y + t, plane));
+    const pts = [corner(u0, u0), corner(u1, u0), corner(u1, u1), corner(u0, u1)];
+    const inner = [corner(0.25, 0.25), corner(0.75, 0.25), corner(0.75, 0.75), corner(0.25, 0.75)];
+    const [cx, cy] = corner(0.5, 0.5);
+    const icon = model.icons?.[f.item];
+    const name = f.item.replace(/^minecraft:/, "").replace(/_/g, " ");
+    const label = icon
+      ? `<image href="${icon}" x="${(cx - a * 0.3).toFixed(1)}" y="${(cy - a * 0.3).toFixed(1)}" width="${(a * 0.6).toFixed(1)}" height="${(a * 0.6).toFixed(1)}" style="image-rendering:pixelated"/>`
+      : `<text x="${cx.toFixed(1)}" y="${(cy + a * 0.12).toFixed(1)}" font-size="${(a * 0.34).toFixed(1)}" text-anchor="middle" fill="#fff" font-family="ui-sans-serif,system-ui,sans-serif">${esc(name.slice(0, 3))}</text>`;
+    out.push(
+      `<g class="frame"><title>${esc(`Item frame: ${name}\n(${f.at.join(", ")}) facing ${f.facing}, on (${f.on.join(", ")})`)}</title>` +
+        poly(pts, "#8a5a2b", ` stroke="#4a2f14" stroke-width="0.8"`) + poly(inner, "#6b4421") + label + `</g>`,
+    );
+  };
+
+  for (const item of items) {
+    if (item.kind === "frame") {
+      drawFrame(item.f);
+      continue;
+    }
+    const b = item.b;
     const [x, y, z] = b.v;
     const s = b.style;
     const hidden = {
