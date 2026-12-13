@@ -1,11 +1,13 @@
 //! redstack-mctick: runs a structure in mc-tick and reports what a test needs.
 //!
 //! stdin: one JSON request (see `Request`), stdout: one JSON response.
+//! With `--serve`: one JSON request per line, one JSON response per line, until stdin closes, so a caller keeps
+//! one process for many runs.
 //! The structure is gametest-flavoured SNBT with its lowest corner at 0,0,0;
 //! the caller translates coordinates.
 
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{BufRead, Read, Write};
 use std::time::Instant;
 
 use mc_test::mc_tick::{Pos, Simulation, Structure};
@@ -29,6 +31,9 @@ struct Request {
     /// Debugging: report block state and contents of these cells at the end
     #[serde(default)]
     probes: Vec<[i32; 3]>,
+    /// Ticks after the actions at which to read the probes' block states, in one run (signal traces)
+    #[serde(default)]
+    probe_ticks: Vec<u64>,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +70,14 @@ struct Response {
     ms_per_tick: Option<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     probes: Vec<Probe>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    probe_samples: Vec<ProbeSample>,
+}
+
+#[derive(Serialize)]
+struct ProbeSample {
+    tick: u64,
+    blocks: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -139,6 +152,21 @@ fn run(req: Request) -> Result<Response, String> {
             }
         }
     }
+    let mut probe_samples = vec![];
+    if !req.probe_ticks.is_empty() {
+        let mut ticks = req.probe_ticks.clone();
+        ticks.sort_unstable();
+        ticks.dedup();
+        let from = sim.tick_count();
+        for t in ticks {
+            let now = sim.tick_count() - from;
+            if t > now {
+                sim.run(t - now);
+            }
+            let blocks = req.probes.iter().map(|p| sim.registry().descriptor(sim.world().get(Pos::new(p[0], p[1], p[2]))).map(|d| d.to_string()).unwrap_or_default()).collect();
+            probe_samples.push(ProbeSample { tick: t, blocks });
+        }
+    }
     let mut samples = vec![];
     let start = sim.tick_count();
     samples.push(Sample { tick: 0, stored: count(&sim, &req.containers, &req.items) });
@@ -177,26 +205,40 @@ fn run(req: Request) -> Result<Response, String> {
         ground_items,
         ms_per_tick: if done > 0 { Some(elapsed / done as f64) } else { None },
         probes,
+        probe_samples,
     })
 }
 
-fn main() {
-    let mut input = String::new();
-    std::io::stdin().read_to_string(&mut input).expect("stdin");
-    let response = match serde_json::from_str::<Request>(&input) {
-        Err(e) => Response { ok: false, error: Some(format!("request: {e}")), samples: vec![], ground_items: vec![], ms_per_tick: None, probes: vec![] },
+fn failure(error: String) -> Response {
+    Response { ok: false, error: Some(error), samples: vec![], ground_items: vec![], ms_per_tick: None, probes: vec![], probe_samples: vec![] }
+}
+
+fn answer(input: &str) -> Response {
+    match serde_json::from_str::<Request>(input) {
+        Err(e) => failure(format!("request: {e}")),
         Ok(req) => match std::panic::catch_unwind(|| run(req)) {
             Ok(Ok(r)) => r,
-            Ok(Err(e)) => Response { ok: false, error: Some(e), samples: vec![], ground_items: vec![], ms_per_tick: None, probes: vec![] },
-            Err(p) => Response {
-                ok: false,
-                error: Some(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "engine panic".into())),
-                samples: vec![],
-                ground_items: vec![],
-                ms_per_tick: None,
-                probes: vec![],
-            },
+            Ok(Err(e)) => failure(e),
+            Err(p) => failure(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "engine panic".into())),
         },
-    };
-    println!("{}", serde_json::to_string(&response).expect("json"));
+    }
+}
+
+fn main() {
+    if std::env::args().any(|a| a == "--serve") {
+        let stdin = std::io::stdin();
+        let mut out = std::io::stdout().lock();
+        for line in stdin.lock().lines() {
+            let line = line.expect("stdin");
+            if line.trim().is_empty() {
+                continue;
+            }
+            writeln!(out, "{}", serde_json::to_string(&answer(&line)).expect("json")).expect("stdout");
+            out.flush().expect("stdout");
+        }
+        return;
+    }
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).expect("stdin");
+    println!("{}", serde_json::to_string(&answer(&input)).expect("json"));
 }

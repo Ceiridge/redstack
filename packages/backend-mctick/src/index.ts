@@ -11,7 +11,7 @@
  * submodule: `git submodule update --init --checkout vendor/nucleation`).
  */
 
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -54,6 +54,7 @@ interface NativeResponse {
   groundItems: Array<{ item: string; count: number; pos: [number, number, number] }>;
   msPerTick?: number;
   probes?: Array<{ at: [number, number, number]; block: string }>;
+  probeSamples?: Array<{ tick: number; blocks: string[] }>;
 }
 
 /** Whether a block state descriptor ("minecraft:iron_trapdoor[open=true,powered=true]") shows power */
@@ -61,22 +62,101 @@ export function poweredState(descriptor: string): boolean {
   return /[[,](powered|lit)=true[,\]]/.test(descriptor);
 }
 
-/** Runs the native tool on one request without blocking, so several can run at once */
-function runNative(binary: string, request: unknown): Promise<NativeResponse> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"] });
-    const chunks: Buffer[] = [];
-    child.stdout.on("data", (c: Buffer) => chunks.push(c));
-    child.on("error", reject);
-    child.on("close", () => {
+/**
+ * Native processes kept for many runs: each runs the tool with `--serve` (one JSON request per line, one answer per
+ * line). Up to one per core minus one, started on demand. They do not keep Node alive; when Node exits, their stdin
+ * closes and they end.
+ */
+class NativePool {
+  readonly #binary: string;
+  readonly #max: number;
+  readonly #idle: NativeWorker[] = [];
+  readonly #waiting: Array<(w: NativeWorker) => void> = [];
+  #count = 0;
+
+  constructor(binary: string, max = Math.max(1, availableParallelism() - 1)) {
+    this.#binary = binary;
+    this.#max = max;
+  }
+
+  async run(request: unknown): Promise<NativeResponse> {
+    const worker = await this.#acquire();
+    try {
+      return await worker.send(request);
+    } finally {
+      if (worker.alive) {
+        const next = this.#waiting.shift();
+        if (next) next(worker);
+        else this.#idle.push(worker);
+      } else {
+        this.#count--;
+        // A dead worker's place goes to the next waiting request
+        const next = this.#waiting.shift();
+        if (next) void this.#acquire().then(next);
+      }
+    }
+  }
+
+  #acquire(): Promise<NativeWorker> {
+    const idle = this.#idle.pop();
+    if (idle) return Promise.resolve(idle);
+    if (this.#count < this.#max) {
+      this.#count++;
+      return Promise.resolve(new NativeWorker(this.#binary));
+    }
+    return new Promise((r) => this.#waiting.push(r));
+  }
+}
+
+class NativeWorker {
+  readonly #child: ChildProcessWithoutNullStreams;
+  #buffer = "";
+  #pending: { resolve: (r: NativeResponse) => void; reject: (e: Error) => void } | undefined;
+  alive = true;
+
+  constructor(binary: string) {
+    this.#child = spawn(binary, ["--serve"], { stdio: ["pipe", "pipe", "pipe"] });
+    this.#child.unref();
+    for (const stream of [this.#child.stdin, this.#child.stdout, this.#child.stderr]) (stream as unknown as { unref?: () => void }).unref?.();
+    this.#child.stdout.setEncoding("utf8");
+    this.#child.stdout.on("data", (chunk: string) => {
+      this.#buffer += chunk;
+      const end = this.#buffer.indexOf("\n");
+      if (end < 0) return;
+      const line = this.#buffer.slice(0, end);
+      this.#buffer = this.#buffer.slice(end + 1);
+      const pending = this.#pending;
+      this.#pending = undefined;
       try {
-        resolvePromise(JSON.parse(Buffer.concat(chunks).toString()) as NativeResponse);
+        pending?.resolve(JSON.parse(line) as NativeResponse);
       } catch (e) {
-        reject(new Error(`mc-tick: unreadable answer (${String(e)})`));
+        pending?.reject(new Error(`mc-tick: unreadable answer (${String(e)})`));
       }
     });
-    child.stdin.end(JSON.stringify(request));
-  });
+    const fail = (e: Error) => {
+      this.alive = false;
+      this.#pending?.reject(e);
+      this.#pending = undefined;
+    };
+    this.#child.on("error", fail);
+    this.#child.on("exit", (code) => fail(new Error(`mc-tick: the tool exited (code ${code})`)));
+  }
+
+  send(request: unknown): Promise<NativeResponse> {
+    return new Promise((resolve, reject) => {
+      if (!this.alive) return reject(new Error("mc-tick: the tool is not running"));
+      this.#pending = { resolve, reject };
+      this.#child.stdin.write(`${JSON.stringify(request)}\n`);
+    });
+  }
+}
+
+const pools = new Map<string, NativePool>();
+/** The shared pool for a binary */
+function nativePool(binary: string): NativePool {
+  let pool = pools.get(binary);
+  if (!pool) pools.set(binary, (pool = new NativePool(binary)));
+  return pool;
 }
 
 export function defaultBinary(platform: NodeJS.Platform = process.platform): string {
@@ -192,50 +272,41 @@ export class McTickBackend implements TestBackend, SignalTracer {
   }
 
   /**
-   * Levels tick by tick. The tool reads block states only at the end of a run, so every sample is its own run from
-   * a fresh placement: deterministic redstone gives the same history each time. Runs go in parallel.
+   * Levels tick by tick: one run per request from a fresh placement; the tool reads the probes at each requested
+   * tick of that run. Requests run in parallel on the pool's kept processes.
    */
   async traceSignals(requests: readonly SignalTraceRequest[]): Promise<SignalSample[][]> {
     const binary = this.#opts.binary ?? defaultBinary();
     if (!existsSync(binary)) throw new Error(`mc-tick tool not built: ${binary} (run pnpm mctick:build).`);
-    const jobs: Array<{ request: number; tick: number; body: unknown }> = [];
-    for (const [i, r] of requests.entries()) {
+    // One run per request: the tool reads the probes at every requested tick of that run
+    const jobs = requests.map((r) => {
       const { snbt, offset } = toStructureSnbt(r.assembly);
       const rel = (p: Vec3) => sub(p, offset);
-      for (const tick of r.ticks) {
-        jobs.push({
-          request: i,
-          tick,
-          body: {
-            snbt,
-            settle: "placement",
-            dataVersion: DATA_VERSION,
-            seed: this.#opts.seed ?? 1,
-            actions: [
-              ...r.before.flatMap((step) => [...step.flip.map((at) => ({ type: "use", at: rel(at) })), { type: "wait", ticks: step.waitTicks }]),
-              ...r.flip.map((at) => ({ type: "use", at: rel(at) })),
-              ...(tick > 0 ? [{ type: "wait", ticks: tick }] : []),
-            ],
-            durationTicks: 0,
-            sampleEvery: 1,
-            containers: [],
-            items: [],
-            probes: r.probes.map(rel),
-          },
-        });
-      }
-    }
-    const out: SignalSample[][] = requests.map(() => []);
-    let next = 0;
-    const worker = async () => {
-      for (let j = next++; j < jobs.length; j = next++) {
-        const job = jobs[j]!;
-        const res = await runNative(binary, job.body);
+      return {
+        snbt,
+        settle: "placement",
+        dataVersion: DATA_VERSION,
+        seed: this.#opts.seed ?? 1,
+        actions: [
+          ...r.before.flatMap((step) => [...step.flip.map((at) => ({ type: "use", at: rel(at) })), { type: "wait", ticks: step.waitTicks }]),
+          ...r.flip.map((at) => ({ type: "use", at: rel(at) })),
+        ],
+        durationTicks: 0,
+        sampleEvery: 1,
+        containers: [],
+        items: [],
+        probes: r.probes.map(rel),
+        probeTicks: [...r.ticks],
+      };
+    });
+    const pool = nativePool(binary);
+    const out: SignalSample[][] = await Promise.all(
+      jobs.map(async (body) => {
+        const res = await pool.run(body);
         if (!res.ok) throw new Error(`mc-tick: ${res.error}`);
-        out[job.request]!.push({ tick: job.tick, powered: (res.probes ?? []).map((p) => poweredState(p.block)) });
-      }
-    };
-    await Promise.all(Array.from({ length: Math.max(1, availableParallelism() - 1) }, worker));
+        return (res.probeSamples ?? []).map((p) => ({ tick: p.tick, powered: p.blocks.map(poweredState) }));
+      }),
+    );
     for (const samples of out) samples.sort((x, y) => x.tick - y.tick);
     return out;
   }
@@ -281,9 +352,7 @@ export class McTickBackend implements TestBackend, SignalTracer {
         containers: (s.measure.containers ?? storagePositions(a)).map(rel),
         items,
       };
-      const res = spawnSync(binary, [], { input: JSON.stringify(request), maxBuffer: 256 * 1024 * 1024 });
-      if (res.error) throw res.error;
-      const out = JSON.parse(res.stdout.toString()) as NativeResponse;
+      const out = await nativePool(binary).run(request);
       if (!out.ok) throw new Error(`mc-tick: ${out.error}`);
       const events: TestEvent[] = [];
       if (out.groundItems.length) {
