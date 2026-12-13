@@ -15,6 +15,9 @@
 import { B, M, component, hopperItemsPerHour, material } from "@redstack/core";
 import { itemFacts, vibrationFrequency } from "@redstack/mechanics";
 
+/** Where an exit hopper of the AfkClicker passes its items */
+export type ExitFacing = "down" | "north" | "south" | "east" | "west";
+
 /** Game ticks between the clicks of a held right-click (vanilla client) */
 export const HELD_CLICK_TICKS = 4;
 
@@ -34,6 +37,15 @@ export const clickGuard = material("clickGuard", "#minecraft:wool_carpets", "min
  * - `offhand` (items in): the player's head cell. Items dropped there go into the offhand stack.
  * - `mainhand` (items in): the cell south of the player's waist for a spare tool, picked up when the tool breaks.
  *   The chute there must stop the player's body (SettleChute: its raised plate's support).
+ *
+ * `exits`: where the hopper under P (`product`), the one west of the guard's (`dropsWest`) and the one below it
+ * (`dropsDown`) pass their items; down by default. Facing sideways, the port is still the cell below the hopper,
+ * where a filter that pulls only the right item sits (WhitelistFilter with `path: false`), and everything else goes
+ * on sideways to a port `<name>Rest` (docs/experiments/pumpkin-carving.md, 2026-12-13, whitelist). The hopper under
+ * P facing west passes its rest into the hopper under the guard: into the drop paths and their filters. `dropsDown:
+ * "none"` leaves the hopper below the guard's out: a filter hopper there pulls the drops out of the guard's hopper, and
+ * everything else goes on west. `product: "none"` leaves the hopper under P out in the same way: a filter hopper there
+ * takes the product straight out of P and leaves anything else in P, where it despawns.
  */
 export const AfkClicker = component(
   {
@@ -55,9 +67,11 @@ export const AfkClicker = component(
        * the piston retracts (SculkPair: a sensor's 10 active ticks + 2)
        */
       clearTicks: 12,
+      exits: {} as { readonly product?: ExitFacing | "none"; readonly dropsWest?: ExitFacing; readonly dropsDown?: ExitFacing | "none" },
     },
   },
-  (c, { placed, tool, product, drop, useSound, dropsPerUse, clickTicks, clearTicks }) => {
+  (c, { placed, tool, product, drop, useSound, dropsPerUse, clickTicks, clearTicks, exits }) => {
+    if (exits.dropsWest === "east") throw new Error("AfkClicker: the dropsWest hopper must not pass back into the hopper under the guard.");
     // Uses before the tool breaks: its durability (shears 238)
     const toolUses = itemFacts(tool).maxDamage;
     const reach = 3;
@@ -81,12 +95,15 @@ export const AfkClicker = component(
     const sides = [c.block(M.wall).at([reach, 0, -1]), c.block(M.wall).at([reach, 0, 1])];
     c.essential(sides, "a drop that the hopper under P misses lands in the drop hoppers, not on the floor (docs/experiments/pumpkin-carving.md, 2026-12-13)");
     const piston = c.block(B.piston().pushing("down")).at([reach, 1, 0]);
-    const collector = c.block(B.hopper().outputTo("down")).at([reach, -1, 0]);
+    // `none`: no hopper under P; a filter hopper there (WhitelistFilter with `path: false`) takes only the product
+    const collector = exits.product === "none" ? undefined : c.block(B.hopper().outputTo(exits.product ?? "down")).at([reach, -1, 0]);
 
     // Drops: the hopper under the guard pushes west; one below it pulls. Each moves 9,000 items/h.
     const under = c.block(B.hopper().outputTo("west")).below(guard);
-    const west = c.block(B.hopper().outputTo("down")).nextTo(under, "west");
-    const below = c.block(B.hopper().outputTo("down")).below(under);
+    const west = c.block(B.hopper().outputTo(exits.dropsWest ?? "down")).nextTo(under, "west");
+    // `none`: no hopper below; whatever goes there pulls from the hopper under the guard (a WhitelistFilter's filter
+    // hopper, which takes only drops and leaves the rest to the west exit)
+    const below = exits.dropsDown === "none" ? undefined : c.block(B.hopper().outputTo(exits.dropsDown ?? "down")).below(under);
 
     // What sculk sensors nearby hear: placing the block and using the tool on it
     c.sound("block_place", vibrationFrequency("block_place"), [reach, 0, 0]);
@@ -95,9 +112,15 @@ export const AfkClicker = component(
     c.input("trigger", piston, { kind: "signal", description: "power clears P" });
     c.input("offhand", [0, 1, 0], { item: placed, description: `${placed} dropped onto the player goes into the offhand` });
     c.input("mainhand", [0, 1, 1], { item: tool, description: `spare ${tool} south of the player's waist` });
-    c.output("product", collector.down, { item: product });
+    c.output("product", collector ? collector.down : [reach, -1, 0], { item: product });
     c.output("dropsWest", west.down, { item: drop });
-    c.output("dropsDown", below.down, { item: drop });
+    c.output("dropsDown", below ? below.down : under.down, { item: drop });
+    // Sideways exits: what the filter under the hopper does not take. West from under P it joins the drop paths.
+    for (const [name, hopper] of [["product", collector], ["dropsWest", west], ["dropsDown", below]] as const) {
+      const facing = exits[name];
+      if (!hopper || !facing || facing === "down" || facing === "none" || (name === "product" && facing === "west")) continue;
+      c.output(`${name}Rest`, hopper.neighbor(facing), { description: `what the filter under the ${name} hopper does not take` });
+    }
 
     // The cycle: use, P is free `clearTicks` later, the next click on the click grid places, the one after uses
     const cycle = Math.ceil(clearTicks / clickTicks) * clickTicks + clickTicks;
