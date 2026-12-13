@@ -14,10 +14,11 @@ import { InputPin, Probe } from "./cells.js";
 
 export type Bits = Readonly<Record<string, boolean>>;
 /**
- * The expected outputs for the inputs. Sequential designs (a latch) also get the outputs before the change;
- * the design starts with every input and output off.
+ * The expected outputs for the inputs. Sequential designs (a latch) also get the outputs before the change and
+ * the inputs of every step before it, oldest first (for state that the outputs do not show, such as the words of a
+ * register file); the design starts with every input and output off.
  */
-export type Reference = (inputs: Bits, previous: Bits) => Bits;
+export type Reference = (inputs: Bits, previous: Bits, history: readonly Bits[]) => Bits;
 
 export interface Testbench {
   readonly name: string;
@@ -216,7 +217,8 @@ export async function runTestbench(tb: Testbench, tracer: SignalTracer, opts: Ru
   }));
   const results = await tracer.traceSignals(requests);
   const off: Bits = Object.fromEntries(tb.outputs.map((o) => [o.name, false]));
-  const outputsAfter = (vectors: readonly number[]) => vectors.reduce((prev, v) => tb.reference(bitsOf(names, v), prev), tb.reference(bitsOf(names, 0), off));
+  const outputsAfter = (vectors: readonly number[]) =>
+    vectors.reduce((prev, v, k) => tb.reference(bitsOf(names, v), prev, vectors.slice(0, k).map((x) => bitsOf(names, x))), tb.reference(bitsOf(names, 0), off, []));
 
   const failures: string[] = [];
   const glitches: string[] = [];
@@ -227,7 +229,7 @@ export async function runTestbench(tb: Testbench, tracer: SignalTracer, opts: Ru
     const u = c.history[c.history.length - 1] ?? 0;
     const v = c.to;
     const before = outputsAfter(c.history);
-    const expected = tb.reference(bitsOf(names, v), before);
+    const expected = tb.reference(bitsOf(names, v), before, c.history.map((x) => bitsOf(names, x)));
     const changed = names.filter((_, i) => ((u ^ v) >> i) & 1);
     const what = `${c.history.length > 1 ? `${c.history.length - 1} step(s), then ` : ""}${vecText(names, u)} → ${vecText(names, v)}`;
     for (const [k, out] of tb.outputs.entries()) {

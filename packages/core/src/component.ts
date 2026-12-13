@@ -1475,6 +1475,11 @@ export class ComponentBuilder {
       );
       if (!r.ok) {
         diagnostics.push({ severity: "error", code: "wire-failed", message: r.message, at: start });
+        if (w.opts.stopOnFailure) {
+          const rest = this.#wires.length - this.#wires.indexOf(w) - 1;
+          if (rest) diagnostics.push({ severity: "error", code: "wire-skipped", message: `${rest} later wire(s) not laid: the wire at (${start.join(",")}) failed and asked to stop there.` });
+          break;
+        }
         continue;
       }
       const n = (this.#counters.get(label) ?? 0) + 1;

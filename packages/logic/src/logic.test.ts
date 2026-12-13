@@ -6,8 +6,9 @@ import { COMPACT_SLICE, CompactFullAdder, compactAdder } from "./compact.js";
 import { And, Latch, Not, Or, Xor } from "./cells.js";
 import { and, circuit, decoder, fullAdder, halfAdder, nor, not, or, placeCells, rom, xor } from "./netlist.js";
 import { REGISTER_DELAYS, lineRepeaters, register } from "./register.js";
-import { A2B_DELAYS, barrelFill, barrelRom, romCore, romFeedX, romLines } from "./rom.js";
-import { testbench } from "./testbench.js";
+import { A2B_DELAYS, barrelFill, barrelRom, romCore, romKilled, romLineValues } from "./rom.js";
+import type { SignalSample, SignalTraceRequest, SignalTracer } from "@redstack/testing";
+import { runTestbench, testbench } from "./testbench.js";
 
 describe("netlists", () => {
   it("record one gate per call, nets wired into a port are ORed", () => {
@@ -239,19 +240,25 @@ describe("register", () => {
 });
 
 describe("barrel ROM", () => {
-  it("fills each word's barrel with the fewest items for its strength (64-stack cobblestone)", () => {
-    assert.deepEqual([0, 1, 2, 8, 15].map((v) => barrelFill(v)), [0, 1, 124, 864, 1728]);
+  it("fills each word's barrel with the fewest items for its strength", () => {
+    // Unstackable wooden shovels by default: 1 item per slot, 27 for a full barrel; 210 for every strength once
+    assert.deepEqual([0, 1, 2, 8, 15].map((v) => barrelFill(v)), [0, 1, 2, 14, 27]);
+    assert.equal(Array.from({ length: 16 }, (_, v) => barrelFill(v)).reduce((a, b) => a + b, 0), 210);
+    assert.deepEqual([0, 1, 2, 8, 15].map((v) => barrelFill(v, "minecraft:cobblestone")), [0, 1, 124, 864, 1728]);
     assert.throws(() => romCore([1, 2, 3]), /not a power of 2/);
     assert.throws(() => romCore([1, 16]), /not 0–15/);
   });
 
-  it("taps the literals a word does not match: a0 on the west side, ¬a0 on the east", () => {
-    const west = romLines(3, "west").map((l) => `${l.positive ? "" : "¬"}a${l.bit}@${l.x}`);
-    assert.deepEqual(west, ["a0@-2", "a1@-5", "¬a1@-8", "a2@-11", "¬a2@-14"]);
-    assert.deepEqual(romLines(2, "east").map((l) => `${l.positive ? "" : "¬"}a${l.bit}@${l.x}`), ["¬a0@6", "a1@9", "¬a1@12"]);
-    // Each bit's feed lies between its two lines
-    assert.equal(romFeedX(1, "west"), -6);
-    assert.equal(romFeedX(1, "east"), 10);
+  it("decodes the address as a signal strength: exactly the addressed word is alive", () => {
+    // 16 words, address 6 (a0 = 0, a1 = 1, a2 = 1): x_0 = 15 - 8 = 7 on the west line, 0 on the east line
+    assert.deepEqual(romLineValues(4, 6, "west"), [7, 5, 3, 1, 0, 0, 0, 0]);
+    assert.deepEqual(romLineValues(4, 6, "east"), [0, 0, 0, 0, 0, 0, 0, 0]);
+    for (const k of [1, 2, 3, 4]) {
+      for (let a = 0; a < 1 << k; a++) {
+        const alive = ["west", "east"].flatMap((side, s) => romLineValues(k, a, side as "west" | "east").flatMap((x, j) => (romKilled(x) ? [] : [2 * j + s])));
+        assert.deepEqual(alive, [a], `k = ${k}, address ${a}`);
+      }
+    }
   });
 
   it("builds 4 and 16 words without errors or warnings, every barrel with a fill note", () => {
@@ -262,7 +269,7 @@ describe("barrel ROM", () => {
     }
   });
 
-  it("declares the slowest read: address, decoder chain, the word chain and three decoder stages", () => {
+  it("declares the slowest read: address head, line, the word chain and three decoder stages", () => {
     const a = assembly("t", (x) => {
       const r = x.add(barrelRom(BARREL_ROM_WORDS));
       for (let i = 0; i < 4; i++) x.expose(`a${i}`, r.port(`a${i}`));
@@ -271,6 +278,28 @@ describe("barrel ROM", () => {
     const settle = Object.fromEntries(analyzeTiming(a).ends.map((e) => [e.end.label, e.maxTicks]));
     // b0 is last: three stages of at most A2B_DELAYS.passMax after the word chain
     assert.equal(settle["b0"]! - settle["b3"]!, 3 * A2B_DELAYS.passMax + 2 - A2B_DELAYS.toBit);
-    assert.equal(settle["b0"], 106);
+    assert.equal(settle["b0"], 114);
+  });
+});
+
+describe("testbench", () => {
+  it("the reference gets the inputs of every step before, oldest first", async () => {
+    const seen: string[] = [];
+    // A tracer that reports every probe off: only the reference's arguments matter here
+    const tracer: SignalTracer = {
+      id: "fake",
+      traceSignals: async (reqs: readonly SignalTraceRequest[]) => reqs.map((r) => r.ticks.map((tick): SignalSample => ({ tick, powered: r.probes.map(() => false) }))),
+    };
+    const tb = testbench("history", Not, {
+      inputs: ["in"],
+      outputs: ["out"],
+      reference: (x, _prev, history) => {
+        seen.push(`${history.map((h) => Number(h["in"])).join("")}>${Number(x["in"])}`);
+        return { out: false };
+      },
+    });
+    await runTestbench(tb, tracer, { sequence: [1, 0, 1] });
+    // Case 3 (step 1, 0, then 1) replays the history: the start, then the steps before with their own histories
+    assert.ok(seen.includes(">0") && seen.includes(">1") && seen.includes("1>0") && seen.includes("10>1"), seen.join(" "));
   });
 });

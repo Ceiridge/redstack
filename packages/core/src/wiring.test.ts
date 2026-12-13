@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type Vec3, add, key } from "./geometry.js";
 import { poweredCells } from "./routing.js";
-import { type WireWorld, routeWire } from "./wiring.js";
+import { CellGrid, type WireWorld, routeWire } from "./wiring.js";
 
 /** A world from "x,y,z": "id[facing=…]" entries; everything below y=0 is free too. */
 function world(blocks: Record<string, string>, min: Vec3 = [-6, -3, -6], max: Vec3 = [24, 6, 6]): WireWorld {
@@ -155,5 +155,46 @@ describe("wire router", () => {
     const r = routeWire(w, [0, 0, 0], [6, 0, 0], "east");
     assert.ok(r.ok, !r.ok ? r.message : "");
     for (const e of r.elements) if (e.kind === "dust") assert.ok(!["2,0,1", "4,0,1", "3,0,0", "3,0,2", "3,1,1"].includes(key(e.pos)), `dust at ${key(e.pos)} next to the torch`);
+  });
+});
+
+describe("cell grid of a wire search", () => {
+  it("gives every cell its own number, inside the box and its margin and outside", () => {
+    const grid = new CellGrid([-2, 0, 5], [3, 2, 9], 1);
+    const seen = new Map<number, string>();
+    for (let x = -5; x <= 6; x++) for (let y = -3; y <= 5; y++) for (let z = 2; z <= 12; z++) {
+      const k = grid.key([x, y, z]);
+      assert.equal(seen.get(k), undefined, `${x},${y},${z} shares ${k} with ${seen.get(k)}`);
+      seen.set(k, `${x},${y},${z}`);
+      const inside = x >= -3 && x <= 4 && y >= -1 && y <= 3 && z >= 4 && z <= 10;
+      assert.equal(k >= 0 && k < grid.size, inside, `${x},${y},${z}`);
+    }
+  });
+
+  it("computes a function of a cell once per cell, inside and outside", () => {
+    const grid = new CellGrid([0, 0, 0], [2, 2, 2]);
+    let calls = 0;
+    const odd = grid.test((p) => (calls++, (p[0] + p[1] + p[2]) % 2 === 1));
+    const name = grid.memo((p) => (calls++, p.join("/")));
+    for (let i = 0; i < 3; i++) {
+      assert.equal(odd([1, 0, 0]), true);
+      assert.equal(odd([1, 1, 0]), false);
+      assert.equal(odd([90, 0, 1]), true);
+      assert.equal(name([1, 2, 3]), "1/2/3");
+      assert.equal(name([-50, 0, 0]), "-50/0/0");
+    }
+    assert.equal(calls, 5);
+  });
+});
+
+describe("wire router lookups", () => {
+  it("asks the world about each cell at most once per wire", () => {
+    const w = world({ "3,0,1": "stone", "5,0,-1": "hopper", "9,1,0": "stone" });
+    const asked = new Map<string, number>();
+    const count = (p: Vec3) => asked.set(key(p), (asked.get(key(p)) ?? 0) + 1);
+    const counted: WireWorld = { ...w, blockAt: (p) => (count(p), w.blockAt(p)) };
+    const r = routeWire(counted, [0, 0, 0], [9, 1, 0], "east");
+    assert.ok(r.ok);
+    assert.deepEqual([...asked].filter(([, n]) => n > 1), []);
   });
 });

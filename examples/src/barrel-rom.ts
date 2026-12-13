@@ -5,8 +5,9 @@
  *   redstack test examples/dist/barrel-rom.js --backend mc-tick
  *   redstack all examples/dist/barrel-rom.js -o out/barrel-rom.litematic
  *
- * Levers north of the address head set a0…a3 (a0 nearest the barrels); the iron trapdoors east of the strength
- * decoder show b0…b3. Every barrel carries a note with the number of items it needs (64-stack cobblestone).
+ * Levers on the west side set a0…a3 (a0 beside the first barrel, a3 at the north end); the iron trapdoors east of
+ * the strength decoder show b0…b3. Every barrel carries a note with the number of items it needs (unstackable
+ * wooden shovels: 210 for all 16 words).
  * The words: every strength 0–15 once, so the bench checks every step of the strength decoder too.
  */
 
@@ -26,7 +27,7 @@ function read(x: Bits): Bits {
 export const BarrelRom = barrelRom(WORDS, { name: "BarrelRom" });
 
 export default withPins("barrel-rom", BarrelRom, inputs, outputs, {
-  glitchesHarmless: "a read is valid once the outputs have settled (106 game ticks); while the old word fades and the new one arrives, bits may flicker",
+  glitchesHarmless: "a read is valid once the outputs have settled (114 game ticks); while the old word fades and the new one arrives, bits may flicker",
 }).assembly;
 
 export const benches: Record<string, BenchSpec> = {
