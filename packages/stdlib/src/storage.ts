@@ -16,9 +16,9 @@ export const ChestTower = component(
     name: "ChestTower",
     description: "Double chests stacked with hoppers between them; fills from the top. In: the top chest.",
     status: "game-tested",
-    params: { levels: 2, stackSize: 64, window: false },
+    params: { levels: 2, stackSize: 64, window: false, item: "" },
   },
-  (c, { levels, stackSize, window }) => {
+  (c, { levels, stackSize, window, item }) => {
     if (!Number.isInteger(levels) || levels < 1) throw new Error("ChestTower: levels must be a whole number ≥ 1.");
     for (let level = 0; level < levels; level++) {
       const y = -2 * level;
@@ -31,6 +31,8 @@ export const ChestTower = component(
     if (window) c.block(M.window).at([0, 1, -1]);
     c.input("in", [[0, 0, 0], [0, 0, -1]]);
     c.viewpoint([0, 0, 0], "operator");
+    // `item`: what the operator takes out, in an item frame at the top chest
+    if (item) c.label([[0, 0, 0], [0, 0, -1]], item);
     c.stores("in", 54 * levels * stackSize, "game-mechanic", `${levels} double chests`);
   },
 );

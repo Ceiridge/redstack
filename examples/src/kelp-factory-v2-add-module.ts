@@ -1,4 +1,4 @@
-import { add, assembly, rotateVec } from "@redstack/core";
+import { add, assembly, rotateVec, sliceLabels } from "@redstack/core";
 import { PITCH, kelpFactoryV2 } from "./kelp-factory-v2.js";
 
 /**
@@ -39,6 +39,8 @@ export default assembly("kelp-factory-v2-add-module", (f) => {
       if (at[0] >= ADD_FROM_X && at[0] <= ADD_TO_X && two.blocks.has(at.join(","))) f.accept(n.code, at, n.reason);
     }
   }
+  // The item frames the whole build hangs on blocks of the slice, where it hangs them
+  for (const l of sliceLabels(two, (p) => p[0] >= ADD_FROM_X && p[0] <= ADD_TO_X)) f.label(l.cells, l.item, { frame: l.frame });
   // Litematica places a schematic by its lowest north-west corner: where that goes, relative to the first build's
   const [dx, dy, dz] = [0, 1, 2].map((i) => sliceLo[i]! - lo[i]!) as [number, number, number];
   f.note(

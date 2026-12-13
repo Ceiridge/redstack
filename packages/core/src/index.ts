@@ -21,3 +21,4 @@ export * from "./extent.js";
 export * from "./crosstalk.js";
 export * from "./squeeze.js";
 export * from "./timing.js";
+export * from "./labels.js";

@@ -15,7 +15,7 @@
  * Server setup: see this package's README.
  */
 
-import { DIR_VECTORS, type Dir, type ResolvedAssembly, type Vec3, add, blockEntitySnbt, bounds, formatBlock, key, sub } from "@redstack/core";
+import { DIR_VECTORS, type Dir, type ItemFrame, type ResolvedAssembly, type Vec3, add, blockEntitySnbt, bounds, formatBlock, framePosition, key, sub } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import {
   type Action,
@@ -238,6 +238,8 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       const nbt = blockEntitySnbt(b.block);
       await server.ok(`setblock ${p.join(" ")} ${formatBlock(b.block)}${nbt}${strict(b.instanceId) ? " strict" : ""}`, /Changed the block/);
     }
+    // 3. Item frames (labels), once their blocks stand: as a player hangs them, not fixed
+    for (const f of a.frames ?? []) await server.ok(summonFrame(f, this.#opts.origin), /Summoned/);
     return { w, box, lo, hi };
   }
 
@@ -256,6 +258,12 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       await this.#prepareServer(server, s);
       const { w } = await this.#build(server, s);
       await server.sprint(ticks);
+      // A frame whose block does not hold it drops within 100 game ticks (BlockAttachedEntity#tick)
+      if (a.frames?.length) {
+        const area = (() => { const { min, max } = bounds(a); const lo = w(add(min, [-1, -1, -1])), hi = w(add(max, [1, 1, 1])); return `x=${lo[0]},y=${lo[1]},z=${lo[2]},dx=${hi[0] - lo[0]},dy=${hi[1] - lo[1]},dz=${hi[2] - lo[2]}`; })();
+        const left = await server.count(`execute if entity @e[type=minecraft:item_frame,${area}]`);
+        this.#opts.log?.(`settle: ${left} of ${a.frames.length} item frame(s) still hang after ${ticks} game ticks`);
+      }
       const cells = new Map<string, Vec3>();
       for (const b of a.blocks.values()) cells.set(key(b.pos), b.pos);
       for (const c of a.clear.values()) cells.set(key(c.pos), c.pos);
@@ -622,6 +630,13 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
         data: { items, stacks: ground.length, positions: at },
       });
     }
+    // An item frame that broke (moved, its block gone or pushed) changes the farm or shows it was in the way
+    if (a.frames?.length) {
+      const left = await server.count(`execute if entity @e[type=minecraft:item_frame,${area}]`);
+      if (left < a.frames.length) {
+        events.push({ tick, type: "custom", message: `${a.frames.length - left} of ${a.frames.length} item frame(s) broke during the run.`, data: { frames: a.frames.length, left } });
+      }
+    }
     for (const b of a.blocks.values()) {
       if (b.block.id !== "minecraft:hopper") continue;
       const n = await server.count(`execute if items block ${w(b.pos).join(" ")} container.* ${ITEM_ALL}`);
@@ -918,4 +933,12 @@ class Server {
       await new Promise((r) => setTimeout(r, Math.min(250, 20 + i * 10)));
     }
   }
+}
+
+/** The summon command for an item frame: its entity NBT as in the schematic (nucleation's itemFrameSnbt), `block_pos` absolute. */
+export function summonFrame(f: ItemFrame, origin: Vec3): string {
+  const facing = { north: 2, south: 3, west: 4, east: 5 }[f.facing];
+  const pos = add(framePosition(f), origin);
+  const cell = add(f.at, origin);
+  return `summon minecraft:item_frame ${pos.join(" ")} {Facing:${facing}b,block_pos:[I;${cell.join(",")}],Item:{id:"${f.item}",count:1},Fixed:0b}`;
 }

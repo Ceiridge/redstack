@@ -66,6 +66,7 @@ export const SettleChute = component(
       const lever = c.block(B.of("minecraft:lever", { face: "wall", facing: "east", powered: false })).nextTo(support, "east");
       const name = item.replace(/^minecraft:/, "").replace(/_/g, " ");
       c.note(`${name[0]!.toUpperCase()}${name.slice(1)} pause: on = no spares drop. Off: the chute keeps one on the plate again.`, lever);
+      c.label(lever, item);
       c.input("pause", lever, { kind: "signal", optional: true, description: "the lever: on, the chute drops nothing" });
     }
     for (const p of [[-2, -1, 1], [-2, -1, 0]] as const) c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
@@ -82,7 +83,8 @@ export const SettleChute = component(
     const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
     // Facing east, a left half joins the half south of it
     const chest = c.block(B.chest().with({ facing: "east", type: double ? "right" : "single" })).above(hopper);
-    if (double) c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(chest, "north");
+    const other = double ? c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(chest, "north") : undefined;
+    c.label(other ? [chest, other] : chest, item);
     c.note(`Fill this chest with ${item}. The first one drops onto the plate by itself, and the plate always holds exactly one: while it is empty, another drops every ${SETTLE_CHUTE_REFIRE_TICKS} game ticks.`, chest);
     c.viewpoint(chest, "operator");
     c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
@@ -107,8 +109,9 @@ export const PulseFeeder = component(
     const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
     // Facing east, a right half joins the half north of it
     const left = c.block(B.chest().with({ facing: "east", type: "right" })).above(hopper);
-    c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(left, "north");
+    const right = c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(left, "north");
     c.note(`Fill this double chest with ${item}.`, left);
+    c.label([left, right], item);
     c.viewpoint(left, "operator");
     c.input("fire", dropper, { kind: "signal", description: "one item per rising edge" });
     c.input("stock", hopper, { item, optional: true, description: "more stock: a hopper pointing into the feeding hopper" });

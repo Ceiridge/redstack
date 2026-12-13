@@ -70,6 +70,7 @@ export const ShulkerLoader = component(
     const refItems = itemsForSignal(14, 9);
     c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing([reference, refItems])).at([1, 0, 2]);
     c.note(referenceSetup(reference, refItems, "The comparator next to it compares the box with this reference: a box counts as full only at signal 15, never at 14."), [1, 0, 2]);
+    c.label([1, 0, 2]);
 
     // Comparator → repeater → dust → repeater into the piston (dust next to the
     // comparator would bend towards it instead of pointing at the piston)
@@ -238,6 +239,7 @@ export const FastShulkerLoader = component(
     c.block(solid()).at([1, -1, -1]);
     c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing([reference, itemsForSignal(14, 9)])).at([1, 0, -2]);
     c.note(referenceSetup(reference, itemsForSignal(14, 9), "The comparator next to it compares the box with this reference: a box counts as full only at signal 15, never at 14."), [1, 0, -2]);
+    c.label([1, 0, -2]);
     c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
     c.block(solid()).at([2, -1, 0]);
 

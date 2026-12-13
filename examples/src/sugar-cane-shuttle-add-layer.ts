@@ -1,4 +1,4 @@
-import { add, assembly, rotateVec } from "@redstack/core";
+import { add, assembly, rotateVec, sliceLabels } from "@redstack/core";
 import { LAYER, LINE, sugarCaneShuttle } from "./sugar-cane-shuttle.js";
 
 /**
@@ -32,6 +32,7 @@ export function addLayerSlice(lines = 20, n = 3) {
         if (at[1] >= from && at[1] <= to) f.accept(n.code, at, n.reason);
       }
     }
+    for (const l of sliceLabels(next, (p) => p[1] >= from && p[1] <= to)) f.label(l.cells, l.item, { frame: l.frame });
     const base = sugarCaneShuttle(lines, n).resolve();
     const lo = [Infinity, Infinity, Infinity];
     for (const b of base.blocks.values()) for (let k = 0; k < 3; k++) lo[k] = Math.min(lo[k]!, b.pos[k]!);

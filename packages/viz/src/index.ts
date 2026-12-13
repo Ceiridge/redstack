@@ -46,6 +46,13 @@ export interface VizModel {
   readonly details?: readonly string[];
   /** One marker per operator note, grouped by block; a note repeated in copies of a part lists its other places in `also`. */
   readonly notePins?: ReadonlyArray<{ at: Vec3; messages: readonly string[]; also?: readonly Vec3[] }>;
+  /**
+   * Item frames that label operator containers (`c.label`): the cell each hangs in, where it faces, the block it
+   * hangs on and the item it shows
+   */
+  readonly frames?: ReadonlyArray<{ at: Vec3; facing: "north" | "east" | "south" | "west"; on: Vec3; item: string }>;
+  /** Item icons as data URLs (PNG from the resource pack), by item id, for the frames */
+  readonly icons?: Readonly<Record<string, string>>;
   /** What it takes to build: size in blocks (X, Y, Z) and the items to place, most first */
   readonly build?: {
     readonly size: Vec3;
@@ -53,7 +60,7 @@ export interface VizModel {
     /** Cells of the bounding box (blocks and cells kept clear): what is dug out underground */
     readonly dig: number;
     readonly materials: ReadonlyArray<{ item: string; count: number }>;
-    /** Steps besides placing blocks: containers to fill by hand, block data to set (crafter slots …) */
+    /** Steps besides placing blocks: containers to fill by hand, block data to set (crafter slots …), item frames to hang */
     readonly handSteps: number;
   };
 }
@@ -122,6 +129,8 @@ export interface VizOptions {
   readonly registry?: BlockRegistry;
   /** A test report's result, shown with the headline figures */
   readonly test?: TestSummary;
+  /** Item icons as data URLs by item id, for the item frames (see VizModel.icons) */
+  readonly icons?: Readonly<Record<string, string>>;
 }
 
 /** What the viewer shows of a test report (see @redstack/testing's TestReport). */
@@ -258,6 +267,10 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
     ...(options.test ? { test: options.test } : {}),
     details: [...details],
     notePins: [...notePins.values()],
+    ...(a.frames?.length ? { frames: a.frames.map((f) => ({ at: f.at, facing: f.facing, on: f.on, item: f.item })) } : {}),
+    ...(a.frames?.length && options.icons
+      ? { icons: Object.fromEntries([...new Set(a.frames.map((f) => f.item))].filter((i) => options.icons![i]).map((i) => [i, options.icons![i]!])) }
+      : {}),
     build: buildInfo(a),
   };
 }
@@ -280,6 +293,11 @@ function buildInfo(a: ResolvedAssembly): NonNullable<VizModel["build"]> {
     blocks++;
     if (b.block.items?.length || Object.keys(b.block.data ?? {}).length) handSteps++;
     for (const [item, n] of itemsFor(b.block.id, b.block.props)) counts.set(item, (counts.get(item) ?? 0) + n);
+  }
+  // Item frames: hung by hand, one item in each
+  for (const f of a.frames ?? []) {
+    handSteps++;
+    for (const item of ["item_frame", f.item.replace(/^minecraft:/, "")]) counts.set(item, (counts.get(item) ?? 0) + 1);
   }
   const size: Vec3 = blocks ? [hi[0]! - lo[0]! + 1, hi[1]! - lo[1]! + 1, hi[2]! - lo[2]! + 1] : [0, 0, 0];
   const materials = [...counts].map(([item, count]) => ({ item, count })).sort((x, y) => y.count - x.count || x.item.localeCompare(y.item));

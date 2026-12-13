@@ -69,6 +69,7 @@ export const ItemFilter = component(
         ]),
     ).at([0, 0, 0]);
     c.note(`By hand: put 18 ${item.replace("minecraft:", "").replace(/_/g, " ")} into the first slot of this hopper and 1 ${junk.replace("minecraft:", "").replace(/_/g, " ")} into each of the other four. The filter passes only what is above the 18; the single items keep the other slots taken.`, [0, 0, 0]);
+    c.label(filter, item);
     c.block(M.window).at([0, 0, -1]); // the filter hopper points into nothing
     const lower = c.block(B.hopper().outputTo("down")).at([0, -1, 0]);
     // Lock: a torch beside the lower hopper, on a block the extra-item signal powers
@@ -81,6 +82,7 @@ export const ItemFilter = component(
     c.block(solid()).at([-1, -1, 1]);
     c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing([junk, itemsForSignal(1, 9)])).at([-2, 0, 1]);
     c.note(referenceSetup(junk, itemsForSignal(1, 9), "It is the reference (signal 1) that tells the filter hopper holding one item too many."), [-2, 0, 1]);
+    c.label([-2, 0, 1]);
     c.block(B.repeater(1).signalTowards("south")).at([0, 0, 2]);
     c.block(solid()).at([0, -1, 2]);
     const path: Vec3[] = [
@@ -229,6 +231,7 @@ export const Crafter = component(
     c.block(solid()).at([1, -1, 1]);
     c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing(["minecraft:cobblestone", itemsForSignal(8, 9)])).at([1, 0, 2]);
     c.note(referenceSetup("minecraft:cobblestone", itemsForSignal(8, 9), "It is the reference (signal 8) the crafter's comparator is measured against: the crafter fires only with every open slot filled."), [1, 0, 2]);
+    c.label([1, 0, 2]);
     // → repeater → dust → repeater into a block behind the crafter, which powers it
     c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
     c.block(solid()).at([2, -1, 0]);

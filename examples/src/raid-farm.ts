@@ -711,16 +711,16 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
     f.route(sorter.port("unstackables"), unstackables.port("in"));
     const unstackablePerHour = (model.perRaid["minecraft:totem_of_undying"]! + model.perRaid["minecraft:saddle"]!) * model.raidsPerHour;
     f.add(SupplyChest, { item: "minecraft:shulker_box", perHour: unstackablePerHour / BOX, double: true }).attach("out", unstackables.port("boxes"));
-    f.add(DoubleChest, { stackSize: BOX }).attach("in", unstackables.port("out"));
+    f.add(DoubleChest, { stackSize: BOX, item: "minecraft:totem_of_undying" }).attach("in", unstackables.port("out"));
 
     if (o.redstone === "shulkers") {
       const red = f.add(ShulkerLoader, { boxesReused: true }).at([-6, KILL_Y - 9, 6]);
       f.route(sorter.port("redstone"), red.port("in"));
       const redPerHour = model.perRaid["minecraft:redstone"]! * model.raidsPerHour;
       f.add(SupplyChest, { item: "minecraft:shulker_box", perHour: redPerHour / (27 * 64) }).attach("out", red.port("boxes"));
-      f.add(DoubleChest, { stackSize: 27 * 64 }).attach("in", red.port("out"));
+      f.add(DoubleChest, { stackSize: 27 * 64, item: "minecraft:redstone" }).attach("in", red.port("out"));
     } else {
-      f.route(sorter.port("redstone"), f.add(DoubleChest).at([-4, KILL_Y - 9, 3]).port("in"));
+      f.route(sorter.port("redstone"), f.add(DoubleChest, { item: "minecraft:redstone" }).at([-4, KILL_Y - 9, 3]).port("in"));
     }
 
     // The trash dropper: a comparator clock, always on

@@ -43,6 +43,9 @@ export function barrelFill(value: number, item = ROM_ITEM): number {
 }
 
 /** The note that tells a builder what to put into a barrel */
+/** Why a data barrel needs no item frame (see `c.label`) */
+const DATA_BARREL = "a data barrel: its count, not its item, is the value, filled once from its note; nobody refills it";
+
 export function barrelNote(value: number, item: string): string {
   const count = barrelFill(value, item);
   return count ? `Fill with ${count} × ${item.replace(/^minecraft:/, "")}: a comparator reads ${value}.` : "Leave empty: a comparator reads 0.";
@@ -117,6 +120,7 @@ export function romCore(words: readonly number[], item = ROM_ITEM): ComponentTyp
       const even = w % 2 === 0;
       cells.put(ROM_CORE.barrel(w), barrel(words[w]!, item));
       c.note(`Word ${w}. ${barrelNote(words[w]!, item)}`, ROM_CORE.barrel(w));
+      c.accept("unlabelled-container", ROM_CORE.barrel(w), DATA_BARREL);
       cells.comparator([even ? 1 : 3, 0, z], even ? "east" : "west", "subtract");
       cells.repeater([even ? 1 : 3, 0, z + 1], "north");
       cells.block(ROM_CORE.kill(w));
@@ -318,12 +322,14 @@ export function analogToBinary(item = ROM_ITEM): ComponentType<Record<string, ne
       cells.comparator([x0 + 5, 0, 0], "east", "compare"); // copy into the next J
       cells.put([x0 - 2, 0, -1], barrel(2 ** k - 1, item));
       c.note(`Constant. ${barrelNote(2 ** k - 1, item)}`, [x0 - 2, 0, -1]);
+      c.accept("unlabelled-container", [x0 - 2, 0, -1], DATA_BARREL);
       cells.comparator([x0 - 1, 0, -1], "east", "compare"); // constant 2^k - 1 into T's side
       cells.comparator([x0, 0, -1], "north", "subtract"); // T
       cells.comparator([x0 + 1, 0, -1], "south", "subtract"); // G into R's side
       cells.comparator([x0 + 2, 0, -1], "west", "compare"); // constant 15 - 2^k into G's side
       cells.put([x0 + 3, 0, -1], barrel(15 - 2 ** k, item));
       c.note(`Constant. ${barrelNote(15 - 2 ** k, item)}`, [x0 + 3, 0, -1]);
+      c.accept("unlabelled-container", [x0 + 3, 0, -1], DATA_BARREL);
       cells.block([x0, 0, -2]); // T's output
       cells.block([x0 + 1, 0, -2]); // Z: G reads 15 from it while b is on
       cells.repeater([x0, 0, -3], "north"); // b

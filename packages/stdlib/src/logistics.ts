@@ -21,25 +21,27 @@ export const HopperLine = component(
   },
 );
 
-/** Single chest as storage. */
+/** Single chest as storage. `item`: what the operator takes out, shown in an item frame (`c.label`). */
 export const Chest = component(
-  { name: "Chest", description: "Single chest as storage (27 slots).", status: "game-tested", params: { stackSize: 64 } },
-  (c, { stackSize }) => {
+  { name: "Chest", description: "Single chest as storage (27 slots).", status: "game-tested", params: { stackSize: 64, item: "" } },
+  (c, { stackSize, item }) => {
     c.input("in", c.block(B.chest()));
     c.viewpoint([0, 0, 0], "operator");
+    if (item) c.label([0, 0, 0], item);
     c.stores("in", 27 * stackSize, "game-mechanic", `27 slots × ${stackSize}`);
   },
 );
 
-/** Double chest as storage (54 slots); input into either half. */
+/** Double chest as storage (54 slots); input into either half. `item`: what the operator takes out, shown in an item frame. */
 export const DoubleChest = component(
-  { name: "DoubleChest", description: "Double chest as storage (54 slots).", status: "game-tested", params: { stackSize: 64 } },
-  (c, { stackSize }) => {
+  { name: "DoubleChest", description: "Double chest as storage (54 slots).", status: "game-tested", params: { stackSize: 64, item: "" } },
+  (c, { stackSize, item }) => {
     // facing south: the left half (seen from the front) is the east one
     const a = c.block(B.chest().with({ facing: "south", type: "right" })).at([0, 0, 0]);
     const b = c.block(B.chest().with({ facing: "south", type: "left" })).at([1, 0, 0]);
     c.input("in", [a, b]);
     c.viewpoint(a, "operator");
+    if (item) c.label([a, b], item);
     c.stores("in", 54 * stackSize, "game-mechanic", `54 slots × ${stackSize}`);
   },
 );
@@ -59,8 +61,9 @@ export const SupplyChest = component(
   (c, { item, perHour, double }) => {
     // `double`: a second half east of it; the hopper below one half draws from both
     const chest = c.block(double ? B.chest().with({ facing: "south", type: "right" }) : B.chest());
-    if (double) c.block(B.chest().with({ facing: "south", type: "left" })).nextTo(chest, "east");
+    const other = double ? c.block(B.chest().with({ facing: "south", type: "left" })).nextTo(chest, "east") : undefined;
     c.note(`Fill this chest with ${item}.`, chest);
+    c.label(other ? [chest, other] : chest, item);
     c.viewpoint(chest, "operator");
     c.output("out", chest.down, {
       item,

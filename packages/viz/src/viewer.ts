@@ -141,10 +141,19 @@ function operatePanel(model: VizModel): string {
         )
         .join("")}</ol>`
     : "";
+  // Item frames: what goes where, to hang by hand (Litematica shows them in the schematic)
+  const frames = model.frames?.length
+    ? `<h3>Item frames <span class="sub">— ${model.frames.length} to hang, each with its item; they show what goes where</span></h3><ul class="frames">${model.frames
+        .map((f) => {
+          const icon = model.icons?.[f.item];
+          return `<li><button class="frame-ref" data-at="${f.at.join(",")}" title="Show in 3D">${icon ? `<img src="${icon}" alt="">` : ""}${esc(itemName(f.item))}</button> <span class="coord">${coord(f.at)}, facing ${f.facing}, on ${coord(f.on)}</span></li>`;
+        })
+        .join("")}</ul>`
+    : "";
   const fallback = !pins.length && model.operation?.length ? `<ul>${model.operation.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "";
   return `${general.length ? `<div class="general">${general.map((n) => `<p>${esc(n)}</p>`).join("")}</div>` : ""}${
     steps ? `<h3>At the blocks <span class="sub">— click a number to fly there</span></h3>${steps}` : fallback
-  }${!general.length && !steps && !fallback ? `<p class="sub">No operating instructions declared.</p>` : ""}
+  }${frames}${!general.length && !steps && !fallback && !frames ? `<p class="sub">No operating instructions declared.</p>` : ""}
   <p class="sub">Coordinates are relative to the assembly origin (X, Y, Z); the schematic's lowest north-west corner is (${lowCorner(model).join(", ")}).</p>
   ${model.details?.length ? `<details><summary>All details (${model.details.length})</summary><ul class="small">${model.details.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></details>` : ""}`;
 }
@@ -283,6 +292,10 @@ const CSS = `
   ol.steps { list-style:none; padding:0; margin:0; }
   ol.steps li { display:grid; grid-template-columns:32px 1fr; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
   ol.steps li p { margin:0 0 4px; }
+  ul.frames { list-style:none; padding:0; margin:0; }
+  ul.frames li { padding:4px 0; border-bottom:1px solid var(--line); }
+  .frame-ref { display:inline-flex; align-items:center; gap:6px; min-height:0; padding:2px 8px; background:#8a5a2b; color:#fff; border-radius:4px; }
+  .frame-ref img { width:20px; height:20px; image-rendering:pixelated; background:#6b4421; }
   .pin-ref { width:28px; height:28px; min-height:0; padding:0; border-radius:50%; background:#00695c; color:#fff; font-weight:700; }
   .pin-ref:hover { background:#e8590c; }
   .coord { font:12px ui-monospace,monospace; color:var(--muted); }
@@ -532,6 +545,31 @@ try {
       cube.renderOrder = 10;
       cube.userData.y = h.at[1];
       marks.add(cube);
+    }
+    // Item frames: a wooden board 12/16 wide and 1/16 thick against the block, the item's icon on it
+    const frames3d = new THREE.Group(); scene.add(frames3d);
+    const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a2b });
+    const step = { north: [0, 0, -1], south: [0, 0, 1], east: [1, 0, 0], west: [-1, 0, 0] };
+    const turn = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 };
+    const iconTexture = (item) => {
+      const url = model.icons?.[item];
+      if (url) { const t = new THREE.TextureLoader().load(url, () => renderer.render(scene, camera)); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t; }
+      const c = document.createElement("canvas"); c.width = c.height = 64;
+      const g = c.getContext("2d"); g.fillStyle = "#6b4421"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#fff"; g.font = "bold 18px sans-serif"; g.textAlign = "center";
+      const words = item.replace(/^minecraft:/, "").split("_");
+      words.slice(0, 3).forEach((w, i) => g.fillText(w.slice(0, 7), 32, 22 + i * 18));
+      return new THREE.CanvasTexture(c);
+    };
+    for (const f of model.frames ?? []) {
+      const d = new THREE.Vector3(...step[f.facing]);
+      const centre = blockCenter(f.at).addScaledVector(d, -0.46875);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(d.x ? 0.0625 : 0.75, 0.75, d.z ? 0.0625 : 0.75), wood);
+      board.position.copy(centre);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: iconTexture(f.item), transparent: true, alphaTest: 0.1 }));
+      face.position.copy(centre).addScaledVector(d, 0.035);
+      face.rotation.y = turn[f.facing];
+      board.userData.y = face.userData.y = f.at[1];
+      frames3d.add(board, face);
     }
     const pins = [];
     for (const [index, pin] of (model.notePins ?? []).entries()) {

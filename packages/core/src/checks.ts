@@ -9,6 +9,7 @@ import { type BlockRegistry, accepts } from "./registry.js";
 import { type CrosstalkWorld, describeCrosstalk, findCrosstalk } from "./crosstalk.js";
 import { dustConnections, isContainer } from "./routing.js";
 import { checkExtent } from "./extent.js";
+import { checkLabels } from "./labels.js";
 import { checkStyle } from "./style-checks.js";
 import { checkTiming } from "./timing.js";
 import { type CheckMechanics, checkLids, checkPistons, checkPulses } from "./mechanics-checks.js";
@@ -43,6 +44,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkWaterTightness(a),
     ...checkBuffers(a),
     ...checkBuildByHand(a),
+    ...checkLabels(a),
     ...checkStyle(a),
     ...checkTiming(a),
     ...(options.registry ? [...checkBlockStates(a, options.registry), ...checkMaterials(a, options.registry)] : []),

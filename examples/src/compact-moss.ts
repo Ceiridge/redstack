@@ -135,7 +135,7 @@ export function compactMossFarm(period = 184, split = period === 184) {
     const farm = c.add(CompactMoss, { period, split }).at([0, 0, 0]);
     c.expose("starter", farm.port("starter"));
     c.expose("enable", farm.port("enable"));
-    const store = c.add(Chest).at(chest);
+    const store = c.add(Chest, { item: "minecraft:bone_meal" }).at(chest);
     c.connect(farm.port("surplus"), store.port("in"));
     c.note("Build the fluid walls first. Fill the slabs with water before placing the lava. Leave the clock lever powered during setup.");
     c.note("Add the starter meal, then release the lever. Collect only from the chest.");

@@ -113,6 +113,8 @@ export function decorFreeCells(a: ResolvedAssembly): (p: Vec3) => boolean {
   const { lo, hi } = buildBox(a);
   const ports = new Set<string>();
   for (const i of a.instances.values()) for (const port of i.ports.values()) for (const c of port.absCells) ports.add(key(c));
+  // Item frames hang in empty cells: decoration keeps out of them
+  for (const f of a.frames ?? []) ports.add(key(f.at));
   const powered = poweredCells(a.blocks.values(), { pulses: true });
   const idAt = (p: Vec3) => a.blocks.get(key(p))?.block.id;
   return (p: Vec3) => {

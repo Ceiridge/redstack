@@ -205,7 +205,7 @@ function packAndLift(f: ComponentBuilder, box: Vec3, top: number) {
   f.connect(loader.port("out"), stream.port("in"));
   f.connect(stream.port("out"), lift.port("in"));
   // A full box counts as the 1,728 blocks in it
-  f.add(Chest, { stackSize: 27 * 64 }).attach("in", lift.port("out"));
+  f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).attach("in", lift.port("out"));
   f.note("Full boxes of dried kelp blocks arrive in this chest. /sell takes the boxes and gives them back empty.", [bx - 2, top + 1, bz + 4]);
   // Empty boxes: a hole in the floor, a glass shaft, a hopper over the chest over the loader's box hopper
   f.add(SupplyChest, { item: BOX, perHour: 0 }).attach("out", loader.port("boxes"));
@@ -287,7 +287,7 @@ function compactStation(f: ComponentBuilder, o: StationOptions): void {
   const liftAt: Vec3 = [7, by - 3, -4];
   const boxLift = f.add(BubbleLift, { height: 1 - liftAt[1], item: BOX, entry: "joint", into: "north" }).at(liftAt).rotated(3);
   f.connect(stream.port("out"), boxLift.port("in"));
-  const boxes = f.add(Chest, { stackSize: 27 * 64 }).at([5, 0, -6]);
+  const boxes = f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).at([5, 0, -6]);
   f.route(boxLift.port("out"), boxes.port("in"));
   f.keepClear([5, 1, -6]);
   f.note("Full boxes of dried kelp blocks arrive in the chest below this opening. /sell takes the boxes and gives them back empty: drop those into the box hole.", [5, 1, -6]);
@@ -351,7 +351,7 @@ export function kelpSmokerStation(o: StationOptions = {}): Assembly {
         f.route(caught.port("out"), loader.port(port));
       }
       f.add(SupplyChest, { item: BOX, perHour: 0, double: true }).attach("out", loader.port("boxes"));
-      f.add(DoubleChest, { stackSize: 27 * 64 }).attach("in", loader.port("out"));
+      f.add(DoubleChest, { stackSize: 27 * 64, item: BLOCK }).attach("in", loader.port("out"));
       f.note("Far end: full boxes collect in the double chest under the loader; keep the chest above it stocked with empty boxes.", [0, -5, cells + 3]);
     }
     f.delivers(BLOCK, perHour / 9, "game-mechanic", `${fig.smokers} smokers × 720 kelp/h (100 game ticks per item), 9 per block`);

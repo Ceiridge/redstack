@@ -26,7 +26,7 @@ export function waterComposter(receiver: Vec3 = [12, -1, 6], recipe = mossCompos
     // The router lays a water channel to wherever the composter is
     const cell = c.add(CompostCell, { recipe }).at(receiver);
     c.route(c.port("loose"), cell.port("in"), { via: "water" });
-    cell.to(Chest);
+    cell.to(Chest({ item: "minecraft:bone_meal" }));
     c.note("The lever on the clock holds the dropper off. Release it to feed the water channel.");
   });
 }
