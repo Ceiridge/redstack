@@ -14,7 +14,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(readFileSync(join(here, "..", "server-manifest.json"), "utf8"));
@@ -120,7 +120,7 @@ async function stop() {
       .filter(Boolean)
       .map((l) => l.split("=", 2)),
   );
-  const { Rcon } = await import(join(here, "..", "dist", "rcon.js"));
+  const { Rcon } = await import(pathToFileURL(join(here, "..", "dist", "rcon.js")).href);
   const rcon = await Rcon.connect(env.REDSTACK_RCON_HOST, Number(env.REDSTACK_RCON_PORT), env.REDSTACK_RCON_PASSWORD);
   await rcon.command("stop").catch(() => undefined);
   rcon.close();
