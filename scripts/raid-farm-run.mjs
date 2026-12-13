@@ -33,6 +33,9 @@ const hours = Number(opt("hours", "6"));
 const amplifiers = opt("amplifiers", "1").split(",").map(Number);
 const out = resolve(opt("out", `out/reports/raid-farm-${mode}.json`));
 const BOT = "redstack";
+const watchSorter = args.includes("--watch-sorter");
+const watchRavagers = args.includes("--watch-ravagers");
+const watchItems = args.includes("--watch-items");
 const log = (m) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
 
 const design = farm[opt("farm", "raidFarmTwoBottles")];
@@ -202,6 +205,9 @@ async function watch(maxTicks, step, until) {
     wallMs += Date.now() - s0;
     ticks += next - now;
     now = next;
+    if (watchSorter) await sorterCheck(now);
+    if (watchRavagers) await ravagerCheck(now);
+    if (watchItems && now % 20 < step) await itemCheck(now);
     const eff = await effects();
     if (eff.bad_omen && !lastBad) log(`Bad Omen ${eff.bad_omen.amplifier + 1}`);
     lastBad = !!eff.bad_omen;
@@ -243,6 +249,43 @@ async function watch(maxTicks, step, until) {
   return { records, msPerTick: ticks ? wallMs / ticks : 0, ticks };
 }
 
+/** --watch-sorter: logs the sorter's dropper D whenever it holds two items or more, a banner south of it, or a totem or saddle in the hopper under it (the way to the lava) */
+const sorterBlocks = [...r.blocks.values()].filter((b) => b.instanceId === "DropSorter#1" && /hopper|dropper/.test(b.block.id));
+const slots = async (p) => [...(await cmd(`data get block ${W(p)} Items`)).matchAll(/Slot: (\d+)b, id: "minecraft:(\w+)"(?:, count: (\d+))?/g)].map((m) => `${m[1]}:${m[2]}${m[3] ? "x" + m[3] : ""}`);
+const D = farm.SORTER_AT ?? [-4, -13, 1];
+async function sorterCheck(now) {
+  const d = await slots(D);
+  const s = await slots([D[0], D[1], D[2] + 1]);
+  const n = await slots([D[0], D[1] - 1, D[2]]);
+  if (d.length >= 2 || s.some((x) => x.includes("banner")) || n.some((x) => /totem|saddle/.test(x))) {
+    const all = {};
+    for (const b of sorterBlocks) { const c = await slots(b.pos); if (c.length) all[b.pos.join(",")] = c.join(" "); }
+    log(`t=${now} D=[${d.join(" ")}] S=[${s.join(" ")}] ${JSON.stringify(all)}`);
+  }
+}
+
+/** --watch-ravagers: logs every ravager east of the fall line (centre east of x = −1.4), from the deck down to the pen */
+async function ravagerCheck(now) {
+  const t = await cmd(`execute as @e[type=ravager,x=${origin[0] - 0.4},y=${origin[1] + 3},z=${origin[2] - 6},dx=8,dy=99,dz=12] run data get entity @s Pos`);
+  for (const m of t.matchAll(/\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]/g)) log(`t=${now} ravager at ${JSON.stringify(rel([Number(m[1]), Number(m[2]), Number(m[3])]))}`);
+}
+
+let lastArrows = 0;
+/** --watch-items: logs totems and saddles lying anywhere but over the kill floor's hoppers, and the number of arrows around the farm when it changes */
+async function itemCheck(now) {
+  const arrows = await count(`@e[type=arrow,x=${origin[0] - 20},y=${origin[1] - 25},z=${origin[2] - 20},dx=40,dy=125,dz=40]`);
+  if (arrows !== lastArrows) log(`t=${now} arrows: ${arrows}`);
+  lastArrows = arrows;
+  for (const id of ["totem_of_undying", "saddle"]) {
+    const t = await cmd(`execute as @e[type=item,nbt={Item:{id:"minecraft:${id}"}}] run data get entity @s Pos`);
+    for (const m of t.matchAll(/\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]/g)) {
+      const p = rel([Number(m[1]), Number(m[2]), Number(m[3])]);
+      const overFloor = p[0] >= -5 && p[0] < 0 && p[2] >= -5 && p[2] < 2 && p[1] < 90;
+      if (!overFloor) log(`t=${now} ${id} item at ${JSON.stringify(p)}`);
+    }
+  }
+}
+
 function summarize(rec) {
   const byWave = {};
   for (const x of rec.raiders) (byWave[x.wave] ??= []).push(x);
@@ -280,7 +323,7 @@ if (mode === "spawn-kill") {
   await botReady(false);
   for (let i = 0; i < raids; i++) {
     const before = await totals();
-    await cmd(`effect give ${BOT} minecraft:bad_omen 6000 1`);
+    await cmd(`effect give ${BOT} minecraft:bad_omen 6000 ${Number(opt("omen", "2")) - 1}`);
     let doneAt;
     const res = await watch(14_000, 4, async ({ now, alive, eff, cur }) => {
       const quiet = !eff.raid_omen && !eff.bad_omen && alive === 0 && cur && cur.raiders.length > 0;
@@ -312,7 +355,7 @@ if (mode === "spawn-kill") {
   if (!feederChest) throw new Error("no feeder chest");
   const half2 = [...r.blocks.values()].filter((b) => b.instanceId === feederChest.instanceId && b.block.id === "minecraft:chest").map((b) => b.pos);
   let k = 0;
-  for (const p of half2) for (let slot = 0; slot < 27; slot++) await cmd(`item replace block ${W(p)} container.${slot} with minecraft:ominous_bottle[minecraft:ominous_bottle_amplifier=${amplifiers[k++ % amplifiers.length]}] 1`);
+  for (const p of half2) for (let slot = 0; slot < 27; slot++) await cmd(`item replace block ${W(p)} container.${slot} with minecraft:ominous_bottle[minecraft:ominous_bottle_amplifier=${amplifiers[k++ % amplifiers.length]}] ${mode === "long" ? 5 : 1}`);
   await botReady(true);
   // The omen clock's lever last: the farm starts here
   const t0 = await gameTime();
