@@ -205,3 +205,17 @@ describe("HoneyShuttle", () => {
     assert.ok(mine.every((d) => d.severity === "info" && d.message.includes("Accepted:")));
   });
 });
+
+describe("dust stairs", () => {
+  // RedstoneWireBlock.getConnectingSide: a dust steps up only when the block above it does not conduct. In the
+  // carving hub a trough wall over a shulker loader's dust stair cut it, and the loader never broke a full box.
+  const wire = () => B.of("minecraft:redstone_wire");
+  const stair = (above: Block): ReadonlyArray<readonly [Vec3, Block]> => [[[0, 0, 0], wire()], [[0, -1, 0], stone()], [[1, 0, 0], stone()], [[1, 1, 0], wire()], [[0, 1, 0], above]];
+  it("dust-cut: a conductor above the lower dust of a stair cuts it; glass does not", () => {
+    const d = findings(stair(stone()), "dust-cut");
+    assert.equal(d.length, 1);
+    assert.equal(d[0]!.severity, "error");
+    assert.deepEqual(d[0]!.at, [0, 0, 0]);
+    assert.deepEqual(findings(stair(B.of("minecraft:glass")), "dust-cut"), []);
+  });
+});

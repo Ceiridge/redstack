@@ -523,3 +523,32 @@ export function checkLids(a: ResolvedAssembly, m: CheckMechanics): Diagnostic[] 
   }
   return out;
 }
+
+/**
+ * Dust stairs that a block cuts (`dust-cut`, error): a dust connects to the dust one step up beside it only when the
+ * block above the lower dust does not conduct redstone (`RedstoneWireBlock.getConnectingSide`: `!aboveState
+ * .isRedstoneConductor`). A conductor there leaves both ends unconnected, and the signal stops. In the pumpkin
+ * carving hub a wall of the pumpkin trough above a shulker loader's dust stair did this, and the loader never broke a
+ * full box (docs/experiments/pumpkin-carving.md, 2026-12-14).
+ */
+export function checkDustStairs(a: ResolvedAssembly, m: CheckMechanics): Diagnostic[] {
+  const { of, at } = facts(a, m);
+  const out: Diagnostic[] = [];
+  for (const b of a.blocks.values()) {
+    if (b.block.id !== "minecraft:redstone_wire") continue;
+    const above = at(add(b.pos, DIR_VECTORS.up));
+    if (!above || !of(above).conductor) continue;
+    for (const d of ["north", "east", "south", "west"] as const) {
+      const upper = at(add(add(b.pos, DIR_VECTORS[d]), DIR_VECTORS.up));
+      if (upper?.block.id !== "minecraft:redstone_wire") continue;
+      out.push({
+        severity: "error",
+        code: "dust-cut",
+        at: b.pos,
+        instances: [...new Set([b.instanceId, upper.instanceId, above.instanceId])],
+        message: `${b.instanceId}: the dust at ${cell(b.pos)} does not connect up to the dust at ${cell(upper.pos)}: the ${short(above.block.id)} above it (${above.instanceId}) conducts redstone. Put a block there that does not conduct (glass: M.window) or nothing.`,
+      });
+    }
+  }
+  return out;
+}
