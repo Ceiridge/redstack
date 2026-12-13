@@ -7,7 +7,7 @@
 import type { ResolvedAssembly, ResolvedBlock } from "./assembly.js";
 import { REDSTONE_RELEVANT } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { DIR_VECTORS, type Dir, OPPOSITE, type Vec3, add, key, scale, sub } from "./geometry.js";
+import { DIR_VECTORS, type Dir, OPPOSITE, type Vec3, add, key, rotateVec, scale, sub } from "./geometry.js";
 import { dustConnections, dustPoints } from "./routing.js";
 
 export type PushReaction = "normal" | "destroy" | "block" | "ignore" | "push_only";
@@ -467,6 +467,59 @@ export function checkPulses(a: ResolvedAssembly, m: CheckMechanics): Diagnostic[
       instances: [...new Set([first.hopper.instanceId, first.source.instanceId])],
       message: `The hopper at ${cell(first.hopper.pos)} (${first.hopper.instanceId})${more} is locked for ${ticks} game tick${ticks === "1" ? "" : "s"} at a time by ${/^[aeiou]/.test(kind!) ? "an" : "a"} ${kind}, less than its move cooldown (${cooldown}): it keeps most of its speed and may not hold back a single item. A lock that must hold needs a pulse of ${cooldown} ticks or more.`,
     });
+  }
+  return out;
+}
+
+// ---------- Lids ----------
+
+const LIDDED = /^minecraft:(chest|trapped_chest|ender_chest)$/;
+const SHULKER_BOX = /^minecraft:([a-z_]+_)?shulker_box$/;
+/** Blocks without a collision box: they leave a shulker box's lid free */
+const NO_COLLISION = /^minecraft:((cave_|void_)?air|light|water|lava|cobweb|redstone_wire|tripwire|sculk_vein|glow_lichen|vine|lever|[a-z_]*(torch|button|pressure_plate|rail|_sign|banner))$/;
+
+/**
+ * Containers a player must open that do not open (`blocked-lid`, error):
+ * - A chest, trapped chest or ender chest does not open while the block above it conducts redstone
+ *   (`ChestBlock.isChestBlockedAt` → `isBlockedChestByBlock`: `isRedstoneConductor` of the block above;
+ *   `EnderChestBlock.useWithoutItem` the same, 26.3). A double chest opens only when both halves are free. Every
+ *   chest counts: a player fills or empties it. A chest no one opens (a buffer in a hopper line) accepts the
+ *   code at its cell.
+ * - A shulker box opens only when the half of the cell in front of its lid (its `facing`) has nothing with a
+ *   collision box in it (`ShulkerBoxBlock.canOpen`). Shulker boxes in machines are moved, not opened, so only boxes
+ *   marked for people count: an operator viewpoint or a note at the box.
+ */
+export function checkLids(a: ResolvedAssembly, m: CheckMechanics): Diagnostic[] {
+  const { of, at } = facts(a, m);
+  const marked = new Set<string>();
+  for (const i of a.instances.values()) {
+    const cells = [...(i.template.viewpoints ?? []).filter((v) => v.kind === "operator"), ...(i.template.locatedNotes ?? [])];
+    for (const n of cells) marked.add(key(add(i.origin, rotateVec(n.at, i.rotation))));
+  }
+  const out: Diagnostic[] = [];
+  for (const b of a.blocks.values()) {
+    if (LIDDED.test(b.block.id)) {
+      const above = at(add(b.pos, DIR_VECTORS.up));
+      if (!above || !of(above).conductor) continue;
+      out.push({
+        severity: "error",
+        code: "blocked-lid",
+        at: b.pos,
+        instances: [...new Set([b.instanceId, above.instanceId])],
+        message: `${b.instanceId}: the ${short(b.block.id)} at ${cell(b.pos)} does not open: the ${short(above.block.id)} above it (${above.instanceId}) conducts redstone. Put a block there that does not conduct (glass: M.window, a slab, a hopper) or nothing.`,
+      });
+    } else if (SHULKER_BOX.test(b.block.id) && marked.has(key(b.pos))) {
+      const facing = dirOf(b) ?? "up";
+      const front = at(add(b.pos, DIR_VECTORS[facing]));
+      if (!front || NO_COLLISION.test(front.block.id)) continue;
+      out.push({
+        severity: "error",
+        code: "blocked-lid",
+        at: b.pos,
+        instances: [...new Set([b.instanceId, front.instanceId])],
+        message: `${b.instanceId}: the shulker box at ${cell(b.pos)} does not open: its lid faces ${facing} into the ${short(front.block.id)} at ${cell(front.pos)} (${front.instanceId}). Leave that cell free or turn the box.`,
+      });
+    }
   }
   return out;
 }

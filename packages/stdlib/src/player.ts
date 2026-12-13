@@ -61,8 +61,11 @@ export const AfkClicker = component(
     // Uses before the tool breaks: its durability (shears 238)
     const toolUses = itemFacts(tool).maxDamage;
     const reach = 3;
-    // The floor the player stands on is the spot people see most: an accent for palettes
-    c.block(M.accent).at([0, -1, 0]);
+    // The floor the player stands on: glass (any window block), which does not conduct. The drop hoppers run under
+    // the player, and a chest or container often sits right below; a conductor there keeps a chest shut
+    // (ChestBlock.isChestBlockedAt). The station of 2026-12-13 had its box supply chest there. It also shows the
+    // player the machine below.
+    c.block(M.window).at([0, -1, 0]);
     // The player's cells and the click ray from the eyes to P's front face
     c.keepClear([0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [reach, 0, 0]);
     const guard = c.block(c.material(clickGuard)).at([reach - 1, 0, 0]);

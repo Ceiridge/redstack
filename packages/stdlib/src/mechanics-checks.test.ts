@@ -155,6 +155,48 @@ describe("pulse lengths", () => {
   });
 });
 
+describe("lids", () => {
+  // ChestBlock.isChestBlockedAt: a redstone conductor above keeps a chest shut. The carving station of 2026-12-13 had
+  // its box supply chest under the AFK player's floor block.
+  it("blocked-lid: a chest or ender chest under a conductor does not open; glass, a hopper or a slab above it do not stop it", () => {
+    for (const chest of [B.chest(), B.of("minecraft:trapped_chest"), B.of("minecraft:ender_chest")]) {
+      const d = findings([[[0, 0, 0], chest], [[0, 1, 0], stone()]], "blocked-lid");
+      assert.equal(d.length, 1, chest.id);
+      assert.equal(d[0]!.severity, "error");
+      assert.deepEqual(d[0]!.at, [0, 0, 0]);
+    }
+    for (const above of [B.of("minecraft:glass"), B.hopper(), B.of("minecraft:smooth_stone_slab"), B.chest()]) {
+      assert.deepEqual(findings([[[0, 0, 0], B.chest()], [[0, 1, 0], above]], "blocked-lid"), [], above.id);
+    }
+  });
+
+  it("blocked-lid: a chest that nobody opens accepts it", () => {
+    const r = assembly("t", (c) => {
+      c.block(B.chest()).at([0, 0, 0]);
+      c.block(stone()).at([0, 1, 0]);
+      c.accept("blocked-lid", [0, 0, 0], "a water source");
+    }).resolve();
+    const d = runChecks(r, { mechanics }).filter((x) => x.code === "blocked-lid");
+    assert.equal(d.length, 1);
+    assert.equal(d[0]!.severity, "info");
+  });
+
+  it("blocked-lid: a shulker box people open needs the cell in front of its lid free of anything solid", () => {
+    const box = (front: Block | undefined, marked: boolean) =>
+      assembly("t", (c) => {
+        c.block(B.of("minecraft:shulker_box", { facing: "east" })).at([0, 0, 0]);
+        if (front) c.block(front).at([1, 0, 0]);
+        if (marked) c.note("Take the box out.", [0, 0, 0]);
+      }).resolve();
+    const lid = (r: ReturnType<typeof box>) => runChecks(r, { mechanics }).filter((x) => x.code === "blocked-lid");
+    assert.equal(lid(box(B.of("minecraft:glass"), true)).length, 1);
+    assert.deepEqual(lid(box(B.of("minecraft:redstone_torch"), true)), []);
+    assert.deepEqual(lid(box(undefined, true)), []);
+    // A box in a machine is moved, not opened
+    assert.deepEqual(lid(box(B.of("minecraft:glass"), false)), []);
+  });
+});
+
 describe("HoneyShuttle", () => {
   it("accepts what makes a flying machine move: its dock and its sticky pistons dropping their halves", () => {
     const r = assembly("s", (c) => void c.add(HoneyShuttle, { travel: 8 }).at([0, 0, 0])).resolve();

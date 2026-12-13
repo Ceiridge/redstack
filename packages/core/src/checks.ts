@@ -11,7 +11,7 @@ import { dustConnections, isContainer } from "./routing.js";
 import { checkExtent } from "./extent.js";
 import { checkStyle } from "./style-checks.js";
 import { checkTiming } from "./timing.js";
-import { type CheckMechanics, checkPistons, checkPulses } from "./mechanics-checks.js";
+import { type CheckMechanics, checkLids, checkPistons, checkPulses } from "./mechanics-checks.js";
 
 export interface CheckOptions {
   /** Enables block-state and material checks */
@@ -46,7 +46,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkStyle(a),
     ...checkTiming(a),
     ...(options.registry ? [...checkBlockStates(a, options.registry), ...checkMaterials(a, options.registry)] : []),
-    ...(options.mechanics ? [...checkPistons(a, options.mechanics), ...checkPulses(a, options.mechanics)] : []),
+    ...(options.mechanics ? [...checkPistons(a, options.mechanics), ...checkPulses(a, options.mechanics), ...checkLids(a, options.mechanics)] : []),
   ].map(judged);
 }
 

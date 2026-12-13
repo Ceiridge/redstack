@@ -4,6 +4,7 @@ import { DIR_VECTORS, type Dir, type ResolvedAssembly, VANILLA_26_3, add, assemb
 import { analyzeFlow } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
 import {
+  AfkClicker,
   CACTUS_SURVIVAL,
   CactusCell,
   CactusRow,
@@ -147,6 +148,17 @@ describe("SettleChute", () => {
     assert.deepEqual(around.filter((b) => b && /redstone|repeater|comparator|observer|lever|button|pressure_plate/.test(b.id)).map((b) => b!.id), []);
     // Alone its port is unconnected; nothing else may be reported
     assert.deepEqual(errorsAndWarnings(r).filter((d) => d.code !== "unconnected-port"), []);
+  });
+
+});
+
+describe("AfkClicker", () => {
+  // The station of 2026-12-13 had a supply chest under the player: a conductor there keeps a chest shut
+  it("stands the player on a window block, which conducts no redstone", () => {
+    const r = assembly("p", (c) => void c.add(AfkClicker).at([0, 0, 0])).resolve();
+    const floor = r.blocks.get(key([0, -1, 0]))!;
+    assert.equal(floor.block.role, "window");
+    assert.equal(floor.block.id, "minecraft:glass");
   });
 });
 

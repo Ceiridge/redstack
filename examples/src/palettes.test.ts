@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import { Assembly, CLASS_TAGS, PALETTES, REDSTONE_RELEVANT, type ResolvedAssembly, type ResolvedBlock, applyDecor, applyPalette, behaviourOf, formatBlock, isContainer, key, poweredCells, runChecks } from "@redstack/core";
-import { MECHANICS_VERSION, blockFacts } from "@redstack/mechanics";
+import { MECHANICS_VERSION, blockFacts, mechanicsFor } from "@redstack/mechanics";
 import { registry } from "@redstack/nucleation";
 
 /** Every example module with a default export (farms and demos; not the scenario lists) */
@@ -68,6 +68,21 @@ describe("palettes on every example", () => {
           assert.ok(b.block.role && palette.roles[b.block.role], `${file} ${k}: ${b.block.id} has no styled role`);
           assert.equal(behaviourOf(s.block.id)?.class, behaviourOf(b.block.id)?.class, `${file} ${k}: ${b.block.id} → ${s.block.id}`);
         }
+      }
+    });
+  }
+});
+
+describe("every chest opens", () => {
+  // A chest under a redstone conductor stays shut (ChestBlock.isChestBlockedAt). The carving station of 2026-12-13
+  // had its box supply chest under the AFK player's floor block; the operator could not fill it.
+  for (const file of MODULES) {
+    it(`${file}: no chest under a conductor, no marked shulker box with its lid against a block (plain and deepslate)`, async () => {
+      const plain = await load(file);
+      if (!plain) return;
+      for (const a of [plain, applyDecor(applyPalette(plain, PALETTES["deepslate"]!), PALETTES["deepslate"]!)]) {
+        const shut = runChecks(a, { mechanics: mechanicsFor(a.env.minecraft) }).filter((d) => d.code === "blocked-lid" && d.severity !== "info");
+        assert.deepEqual(shut.map((d) => d.message), []);
       }
     });
   }
