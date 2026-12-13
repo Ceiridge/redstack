@@ -37,6 +37,7 @@ import { distributorScenario } from "./deep-water-distributor.js";
 import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
 import { waterComposterScenario } from "./water-composter.js";
 import { carvingStationScenario } from "./pumpkin-carving-station.js";
+import { classicFilterRate, whitelistFullSpeed, whitelistRestart } from "./whitelist-scenarios.js";
 import { compactMossScenario, compactMossReserveScenario, compactMossRestartScenario, compactMossStoppedScenario } from "./compact-moss.js";
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
 
@@ -628,6 +629,10 @@ export const scenarios: Record<string, () => Scenario> = {
   "shulker-unloader": shulkerUnloaderScenario,
   "fast-shulker-loader": fastShulkerLoaderScenario,
   "item-filter": itemFilterScenario,
+  "whitelist-full-speed": whitelistFullSpeed,
+  "whitelist-restart": whitelistRestart,
+  "classic-filter-1": () => classicFilterRate(1),
+  "classic-filter-2": () => classicFilterRate(2),
   smelter: smelterScenario,
   "crafter-chest": crafterScenario,
   "torch-clock-12": () => torchClockScenario(12),

@@ -1,4 +1,6 @@
-import { B, type ComponentBuilder, M, type Vec3, component, mirrored } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, component, hopperItemsPerHour, mirrored } from "@redstack/core";
+import { referenceSetup } from "./hand-setup.js";
+import { itemsForSignal } from "./shulker.js";
 import { TorchClock, torchClockPeriod } from "./redstone.js";
 
 /**
@@ -311,5 +313,77 @@ export const StrayCatcher = component(
     c.label(hopper, item);
     c.essential([hopper], "takes stray items out of the path before they stop a shulker loader (docs/experiments/pumpkin-carving.md, 2026-12-13)");
     c.input("in", hopper.up, { item, optional: true, description: `the hopper above, whose stray ${name(item)}s it takes` });
+  },
+);
+
+/** Directions a hopper can pass items to sideways or down */
+type HopperOut = "north" | "south" | "east" | "west" | "down";
+
+/**
+ * Whitelist at full hopper speed: a hopper path passes over it, it takes `item` out at up to 9,000 an hour and lets
+ * everything else go on to `junk`. Nothing but `item` ever reaches `out`, also after the path stopped and started
+ * again (docs/experiments/pumpkin-carving.md, 2026-12-13, whitelist). Built for shulker loaders, whose box reads full
+ * only at signal 15: one foreign item in a box stops the loader for good.
+ *
+ * Frame: the path hopper L (0,2,0) passes everything towards `junk`. The filter hopper F (0,1,0) under it holds
+ * 63 `item` and a full stack of `filler` in each other slot: it can take exactly one more `item` and nothing else,
+ * and it pulls that one out of L in the game tick it arrives, before L passes it on (L waits 7–8 game ticks).
+ * F faces its comparator C1 (0,1,1), so it passes nothing on itself. The hopper B (0,0,0) under F takes the extra
+ * item out of F and passes it to `out`; B is locked unless F holds an extra item:
+ * - C1 reads F: 14 with 63, 15 with 64. A dust W1 (0,1,2) on C1's output and a dust W2 (1,0,2) one lower carry it
+ *   to the side of the comparator C2 (1,0,1): 14 or 15, minus one for W2.
+ * - C2 subtracts that from its reference R (2,0,1), a dropper with signal 14: 1 while F holds 63, 0 with 64. C2
+ *   powers C1's support S (0,0,1), and S locks B beside it.
+ * - So B is unlocked from 4 game ticks after F took an item until 4 game ticks after B took it out: B takes exactly
+ *   one item per item that F took. F never falls below 63, so its free room only ever fits `item`.
+ * - No torch: a torch that inverts the signal goes out and on again with every item, 8 times in 64 game ticks at
+ *   9,000 an hour, and a torch that switches 8 times within 60 game ticks burns out (`RedstoneTorchBlock`), which
+ *   would leave B unlocked to empty F.
+ * - F with fewer than 63 locks B until enough `item` came in; F with 64 unlocks it until F holds 63.
+ *
+ * `path: false` leaves L out: the caller's hopper above F, passing sideways, is the path (e.g. AfkClicker `exits`).
+ *
+ * Ports: `in` (L: items from above or from a hopper pointing into it; without L the filter's own cell), `out` (the cell B passes into, `out`
+ * direction), `junk` (with L: the cell L passes into, `junk` direction: everything that is not `item`, and `item` only when
+ * B cannot take it, e.g. when `out` stayed blocked until B is full). B holds its last item until the next one comes.
+ *
+ * Keep free: the cell (1,1,2) beside W1, over which W1 steps down to W2. S, W1's support (0,0,2) and the cells
+ * next to W1 and W2 must not touch other redstone, hoppers or droppers (the crosstalk check reports it).
+ */
+export const WhitelistFilter = component(
+  {
+    name: "WhitelistFilter",
+    description: "Lets only one item kind through at full hopper speed; everything else goes on to junk. Input: in. Outputs: out (the item), junk (the rest).",
+    status: "game-tested",
+    params: { item: "minecraft:pumpkin_seeds", filler: "minecraft:cobblestone", reference: "minecraft:cobblestone", out: "down" as Exclude<HopperOut, "south">, junk: "north" as Exclude<HopperOut, "down">, path: true },
+  },
+  (c, { item, filler, reference, out, junk, path: withPath }) => {
+    const name = (id: string) => id.replace(/^minecraft:/, "").replace(/_/g, " ");
+    const solid = () => c.materialBlock(M.support);
+    const path = withPath ? c.block(B.hopper().outputTo(junk)).at([0, 2, 0]) : undefined;
+    const filter = c.block(B.hopper().outputTo("south").containing([item, 63], [filler, 64], [filler, 64], [filler, 64], [filler, 64])).at([0, 1, 0]);
+    const below = c.block(B.hopper().outputTo(out)).at([0, 0, 0]);
+    c.block(B.comparator("compare").signalTowards("south")).at([0, 1, 1]);
+    const lock = c.block(solid()).at([0, 0, 1]);
+    c.block(B.of("minecraft:redstone_wire", { north: "side", east: "side", south: "none", west: "none", power: 0 })).at([0, 1, 2]);
+    c.block(solid()).at([0, 0, 2]);
+    c.keepClear([1, 1, 2]);
+    c.block(B.of("minecraft:redstone_wire", { north: "side", east: "none", south: "none", west: "up", power: 0 })).at([1, 0, 2]);
+    c.block(solid()).at([1, -1, 2]);
+    c.block(B.comparator("subtract").signalTowards("west")).at([1, 0, 1]);
+    c.block(solid()).at([1, -1, 1]);
+    const refItems = itemsForSignal(14, 9);
+    const ref = c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing([reference, refItems])).at([2, 0, 1]);
+    c.note(`By hand: 63 ${name(item)} in the first slot of this hopper and a full stack of ${name(filler)} in each other slot. It then fits only ${name(item)}: it takes them out of the hopper above and lets everything else go on.`, filter);
+    c.label(filter, item);
+    c.note(referenceSetup(reference, refItems, "The comparator in front of it unlocks the hopper under the filter only while the filter holds 64."), ref);
+    c.label(ref);
+    c.essential([filter, lock], "a whitelist: nothing but the filter's item reaches the output (docs/experiments/pumpkin-carving.md, 2026-12-13, whitelist)");
+    if (path) {
+      c.input("in", path, { description: "everything on the path: from above or from a hopper pointing into it" });
+      c.output("junk", path.neighbor(junk), { optional: true, description: `everything but ${name(item)}` });
+    } else c.input("in", filter, { description: "the cell of the filter hopper: it pulls from the path hopper above it, which must pass its items sideways" });
+    c.output("out", below.neighbor(out), { item, description: `only ${name(item)}` });
+    c.passes("in", "out", hopperItemsPerHour(c.env), "measured", "whitelist-full-speed (Fabric): 1,024 of 1,024 seeds at full hopper speed, 0 foreign items through");
   },
 );

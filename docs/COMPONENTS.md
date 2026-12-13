@@ -31,6 +31,7 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `FastShulkerLoader` | game-tested | piston on top pushes the full box down, the dispenser places from the side, so two hoppers fill each box: 18,000 items/h, box swap under 10 ticks. `drop`: the full box falls through a gap; `fallTo: 1` leaves the cell under the gap to the caller (a stream) |
 | `ShulkerUnloader` | game-tested | breaks the box only when it just became empty (observer + locked repeater); 8,700 items/h |
 | `ItemFilter` | game-tested | classic hopper sorter: took all coal from a mixed line, not one cobblestone |
+| `WhitelistFilter` | game-tested | Only one item kind reaches `out` at full hopper speed, everything else goes on to `junk`; no torch (a subtract comparator locks the hopper below). Fabric: 1,024 of 1,024 seeds, all 401 foreign items to junk, 6 stops each restarted with a foreign item: none through. [Experiment](experiments/pumpkin-carving.md) |
 | `SmelterArray` | game-tested | 4 furnaces: 1,440 stone/h after the warm-up (= model) |
 | `BatchHopper` | game-tested | Buffers items that stack to 64. Two 23-item batches passed; the next 22 items stayed in the buffer. [Charcoal consumption with sparse kelp](experiments/kelp-packing.md) |
 | `Crafter` | game-tested | fires only on a full grid, so the recipe cannot be pre-empted: planks → 1,127 chests/h, zero buttons, plates or sticks |
