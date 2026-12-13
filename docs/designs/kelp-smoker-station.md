@@ -173,8 +173,8 @@ probably stays plain water, where items float up at most 0.06. On Fabric the lif
 
 ## Recommendation
 
-**Superseded by the [compact packing](#compact-packing) below, if Fabric confirms its pocket and its intake rounds:** the same
-profit in a quarter of the room, one operating place, a 5-hour refill in 3 rounds. The recommendation below compared
+**Superseded by the [compact packing](#compact-packing) below** (every in-game scenario passes on Horizon; Fabric
+still has to confirm): the same profit in a quarter of the room, one operating place, a 5-hour refill in 2 rounds. The recommendation below compared
 `stack` and `bank` only.
 
 **`bank` packing, 2 barrels per smoker (6.2 hours), N as the user wants: 20, 40 or 80.** It is on the Pareto front
@@ -253,9 +253,12 @@ ends in an open fence gate at x = 3; the kelp falls through it into the pocket c
 the trapdoor to the chest, onto the seam. The spec planned a one-cell pocket inside the 4-wide footprint. **A pocket
 cell alone has no current** (`FlowingFluid.getFlow`): a source with no lower neighbour pushes nothing, and water
 falling into the cell (from the stream above it) pushes down only, so the kelp would stay in the pocket. The current
-comes from a source beside it: x = 4, the column between the modules, one source feeding both modules' pockets (the
-items cannot reach it from above: a wall over it). The stream must not run over the pocket either, or its water
-would fall in; the open gate at x = 3 ends it one cell before.
+comes from a source beside it: x = 4, the column between the modules, one source feeding both modules' pockets. The
+stream must not run over the pocket either, or its water would fall in; the open gate at x = 3 ends it one cell
+before. **The source is a waterlogged chest** (Horizon, [kelp-station-pocket.md](../experiments/kelp-station-pocket.md)):
+as plain water, the kelp shot across the pocket under the wall into the source cell, whose current is zero between
+two equal pockets, and all 100 stacks stayed there. The chest still waters both pockets through its 1/16 inset, and
+no item fits into its cell.
 
 **Head (z < 0), everything the operator touches** (operator floor at y = 1, standing at y = 2):
 
@@ -270,19 +273,25 @@ would fall in; the open gate at x = 3 ends it one cell before.
 The crafters at the head face −z into a collection line (z = −2, y = S3) that meets at x = 4 and runs into the
 loader's south hopper; the second pair (N = 80) is routed into the west hopper.
 
-### Lap model
+### Lap and round (measured on Horizon, 2026-12-13)
 
-`LAP_TICKS_PER_WATER_CELL` = 17.5: the `stack` station's measured lap (about 600 game ticks, 20 stacks per lap) over
-its 33 water cells (pocket 3, lane 10, exit stream 7, return stream 10, lift run 3); lifts at 0.5 blocks per game tick
-(an estimate below the column's 0.7 maximum). Per module: water = tiers × (cells + 2) + (tiers − 1) × 3 + 7, lift =
-2 × tiers + 3. Basis: calibrated on one Fabric probe, to be checked by the intake scenarios (the samples every 50
-game ticks show one step per lap).
+The first model (17.5 game ticks per water cell from the `stack` station's Fabric lap, one stack per tap and lap)
+predicted laps of 434 and 609 game ticks and 27.6 and 19.7 stacks per smoker per round. Horizon measured otherwise
+([kelp-station-intake.md](../experiments/kelp-station-intake.md)):
 
-| | cells per module | lap (game ticks) | stacks per smoker per round | rounds for 5 h (56 stacks) |
-|---|---:|---:|---:|---:|
-| compact-20 | 5 | 434 | 27.6 | 3 (2 rounds take 55) |
-| compact-40, -80 | 10 | 609 | 19.7 | 3 |
-| stack, bank (Fabric) | – | ~600 | ~10 | 6 |
+- **Lap:** about 590 game ticks at 5 cells per module, 680–690 at 10. The model is now fitted to these:
+  362 + 9.5 game ticks per water cell (water = tiers × (cells + 2) + (tiers − 1) × 3 + 7).
+- **All at once,** the stacks move as one clump, and a tap takes one stack per 8 game ticks while the clump is over
+  it: one or two stacks per tap and lap. compact-20 took all of 30 stacks per smoker, compact-40 and -80 took 18.7
+  of 20 (93.5 %).
+- **In loads** (10 stacks per hole every 2 seconds), the taps pass items on at full speed: 30 stacks per smoker went
+  in at N = 20, 40 and 80. That is the round the station's note gives: **5 hours (56 stacks) in 2 rounds**.
+
+| | cells per module | lap (game ticks, measured) | per smoker per round, in loads | all at once | rounds for 5 h |
+|---|---:|---:|---:|---:|---:|
+| compact-20 | 5 | ~590 | 30 | 30 | 2 |
+| compact-40, -80 | 10 | ~685 | 30 | 18 | 2 (in loads) |
+| stack, bank (Fabric) | – | ~600 | – | ~10 | 6 |
 
 The spec's chain of modules (one carousel through several modules) would give a lap of about 1,000 game ticks at
 N = 80; here **every module has its own carousel**, so the lap does not grow with N. The price: one kelp hole per
@@ -328,30 +337,51 @@ Stand-ins as above. All pass:
 | `kelp-station-fuel-compact-20` | ten rounds of 16 stacks per coal hopper, 6,000 game ticks apart: every smoker stand-in holds 64 coal blocks |
 | `kelp-station-box-lift-compact-20`, `kelp-station-box-shaft-compact-20` | 6 boxes up into the pit chest; 10 boxes down the shaft into the loader's chest |
 | `kelp-station-return-compact-20`, `-40`, `-80` | 20 stacks dropped under the last tier's gates ride the return stream and the lift into the head pocket (3, 0, −1) |
-| `kelp-station-intake-compact-20`, `kelp-station-pocket-compact-20` | **not testable on mc-tick:** the kelp stops in the pockets, before the trapdoor joint, as with every lane. In the pocket probe the stacks crossed the shared source into the other module's pocket: on Fabric the wall over the source should stop their eastward drift (they leave the stream gate at the water's surface and hit the wall at x = 4 before they fall below it); if not, they still end in a lane (the other module's). |
+| `kelp-station-intake-compact-20`, `kelp-station-pocket-compact-20` | **not testable on mc-tick:** the kelp stops in the pockets, before the trapdoor joint, as with every lane. In the pocket probe the stacks crossed the shared source into the other module's pocket. On Horizon they stopped in the source (fixed, see the tier transitions above). |
 
 ### Operating the compact station
 
 1. Coal: drop the coal blocks onto the two (N = 80: four) hoppers at the outer columns; one hopper takes about 16
    stacks per 5 minutes. The first fill takes several rounds (about 150 stacks per module of 10 smokers).
-2. Kelp: per round, drop at most 20 stacks per smoker, split evenly over the kelp holes (N = 20: 200 per hole,
-   N = 40: 400 per hole); the next round 5 minutes later. 5 hours = 56 stacks per smoker in 3 rounds.
+2. Kelp: per round, drop at most 30 stacks per smoker, split evenly over the kelp holes (N = 20: 300 per hole,
+   N = 40 and 80: 600 per hole), in loads one after the other (an inventory every few seconds), not all at once;
+   the next round 5 minutes later. 5 hours = 56 stacks per smoker in 2 rounds. All at once, at most 18 per smoker.
 3. Empty boxes into the box hole, full boxes out of the chest in the pit beside it.
 4. Lever off to run, on to stop (saved on).
 
-### What Fabric must measure (compact)
+### Horizon results (compact, 2026-12-13)
 
-1. `kelp-station-pocket-compact-20`: 100 stacks into the end slice's transition stream; all in the columns after 6,100
-   game ticks (the one-cell pocket with the shared source).
-2. `kelp-station-intake-compact-20`: one round, 20 stacks per smoker (400); all in the columns after 6,100 game ticks,
-   none on the ground; the samples every 50 game ticks give the lap time. Then `kelp-station-intake-compact-20-last`
-   (every column full but the last taps; the drop must reach them).
-3. `kelp-station-production-compact-20`: 2 hours with prefilled barrels and fuel, 1,600 blocks/h; then
-   `kelp-station-stop-compact-20` (1 h on, lever on, then at most 10 blocks/h, nothing spilt).
-4. `kelp-station-coal-compact-80`: 60 stacks onto the four coal hoppers at once, all taken in 5 minutes.
-5. `kelp-station-box-lift-compact-20`, `kelp-station-box-shaft-compact-20` in their new places.
-6. `kelp-station-intake-compact-40`, `kelp-station-intake-compact-80` (one round each) and
-   `kelp-station-production-compact-40`, `kelp-station-production-compact-80` (1 hour each).
+Horizon pool (h0, h1), stand-ins for smokers and crafters except in production and stop. Write-ups:
+[kelp-station-pocket.md](../experiments/kelp-station-pocket.md), [kelp-station-intake.md](../experiments/kelp-station-intake.md).
+
+| Scenario | Result |
+|---|---|
+| `kelp-station-pocket-compact-20`: 100 stacks into the transition stream | First **0 of 100**: the stacks shot across the pocket into the shared source cell (no current there) and despawned. With a waterlogged chest as the source: **all 100 in the columns** by game tick 1,500 |
+| `kelp-station-intake-compact-20-burst` (then 20 per smoker, all at once) | **PASS: 400 of 400 stacks** by game tick 3,000; none on the ground; lap ~590 game ticks. 30 per smoker: 600 of 600 by 5,750 |
+| `kelp-station-intake-compact-20-last` | **PASS:** the last taps' columns got 5,336 kelp (at least 1,536 expected); lap ~600 game ticks |
+| `kelp-station-production-compact-20`, 2 h | First 0/h: the scenario put no coal into the pair's fuel branches (fixed). Then **1,600.0 dried kelp blocks/h** (model 1,600), 0.50 ms per tick |
+| `kelp-station-stop-compact-20` | **PASS:** 1,596 blocks after the running hour, **0 more** in the hour after the lever; nothing on the ground |
+| `kelp-station-coal-compact-80`: 60 stacks onto the 4 coal hoppers | **PASS:** all 3,840 coal blocks taken by game tick 3,000 (2.5 min); none on the ground |
+| `kelp-station-box-lift-compact-20`, `kelp-station-box-shaft-compact-20` | **PASS:** 6 of 6 boxes in the pit chest, 10 of 10 in the loader's chest, both within 500 game ticks |
+| `kelp-station-intake-compact-40`, `-80` (then 20 per smoker, all at once) | **FAIL: 748 of 800 and 1,496 of 1,600 stacks (93.5 %)**; lap ~680 and ~690 game ticks. Cause: one clump, one stack per tap and lap |
+| `kelp-station-intake-compact-20`, `-40`, `-80` (30 per smoker in loads of 10 per hole every 40 game ticks) | **PASS: 600, 1,200 and 2,400 stacks**, all in 3,700–4,200 game ticks after the last load |
+| `kelp-station-intake-compact-40-burst`, `-80-burst` (18 per smoker, all at once) | **PASS: 720 of 720 and 1,440 of 1,440 stacks**, the last ones by game tick 5,600 (close to the 6,000 limit) |
+| `kelp-station-production-compact-40`, `-80`, 1 h | **3,200.0 and 6,400.0 blocks/h** (model 3,200 and 6,400), 1.0 and 1.1 ms per tick |
+
+**Compared with the `stack` station on Fabric:** the lap is about the same (stack-20: ~600 game ticks; compact:
+590–690), and so is the production rate (1,600.1/h there, 1,600.0/h here). The intake share is higher: 71 % of 16.7
+stacks per smoker there (one tap per smoker), 100 % of 20 at N = 20 here and 93.5 % at N = 40 and 80 (two taps per
+smoker). Nothing in these results looks specific to Horizon. The pocket trap follows from vanilla fluid rules
+(`FlowingFluid.getFlow`), and the clump was also seen on Fabric. Two things are specific to the test server: Horizon
+needs a local port per RCON command (the intake scenarios now sample less often), and it took 0.3–1.1 ms per tick
+for the runs without many items but 4–21 ms per tick with thousands of item entities.
+
+### What Fabric must confirm (compact)
+
+1. `kelp-station-pocket-compact-20` with the chest source.
+2. `kelp-station-intake-compact-40` (loads) and `-40-burst`; `kelp-station-intake-compact-20-last`.
+3. `kelp-station-production-compact-20` and `kelp-station-stop-compact-20`.
+4. A real player's drop into a kelp hole (Q, Ctrl+Q): do the stacks land in the run, and do they spread out?
 
 ## Fabric results (2026-12-12, `stack` packing, 20 smokers, 2 barrels per smoker)
 
