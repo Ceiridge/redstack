@@ -13,6 +13,7 @@
 
 import { type Block, type BlockSpec, block as makeBlock, mirrorBlock, rotateBlock } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
+import type { MachineContract } from "./contracts.js";
 import type { LabelDecl } from "./labels.js";
 import { type Environment, VANILLA_26_3, hopperItemsPerHour } from "./environment.js";
 import {
@@ -245,6 +246,7 @@ export interface ComponentTemplate {
   readonly materials: readonly MaterialUse[];
   readonly notes: readonly string[];
   readonly groups?: ReadonlyMap<string, readonly Vec3[]>;
+  readonly contract?: MachineContract;
   readonly locatedNotes?: readonly BlockNote[];
   /** Game events the component makes, with their vibration frequency, e.g. shearing where a player carves */
   readonly sounds?: readonly SoundDecl[];
@@ -806,6 +808,7 @@ export class ComponentBuilder {
   readonly #rates: RateDecl[] = [];
   readonly #notes: string[] = [];
   readonly #groups = new Map<string, Vec3[]>();
+  #contract?: MachineContract;
   readonly #locatedNotes: BlockNote[] = [];
   readonly #sounds: SoundDecl[] = [];
   readonly #listeners: ListenerDecl[] = [];
@@ -1257,6 +1260,12 @@ export class ComponentBuilder {
     this.#labels.push({ cells: list, ...(item ? { item: item.includes(":") ? item : `minecraft:${item}` } : {}), ...(frame ? { frame } : {}) });
   }
 
+  /** Operating instructions refer to local groups so the same part works in any orientation. */
+  contract(spec: MachineContract): void {
+    if (this.#contract || !spec.startup.trim()) throw new Error(`${this.name}: specify one contract with startup instructions.`);
+    this.#contract = spec;
+  }
+
   /** Publish local cells for operation, testing and service, including on internal parts. */
   group(name: string, cells: CellsArg): void {
     const list = toCells(cells);
@@ -1427,6 +1436,7 @@ export class ComponentBuilder {
       materials: [...this.#materials],
       notes: [...this.#notes],
       ...(this.#groups.size && { groups: new Map(this.#groups) }),
+      ...(this.#contract && { contract: this.#contract }),
       locatedNotes: [...this.#locatedNotes],
       ...(this.#sounds.length ? { sounds: [...this.#sounds] } : {}),
       ...(this.#listeners.length ? { listeners: [...this.#listeners] } : {}),

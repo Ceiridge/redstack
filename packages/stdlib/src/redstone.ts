@@ -100,6 +100,11 @@ export const TorchClock = component(
 
     c.block(M.accent).at([0, 0, 0]);
     c.block(B.of("minecraft:lever", { face: "floor", facing: "east", powered: !on })).at([0, 1, 0]);
+    if (!on) {
+      c.group("clockLever", [0, 1, 0]);
+      c.contract({ startup: "Release the lever to start the clock.", full: "unknown",
+        endpoints: { clockLever: { role: "control", startPowered: false } } });
+    }
     c.block(B.of("minecraft:redstone_wall_torch", { facing: "east", lit: on })).at([1, 0, 0]);
     // Output repeater, then the loop north and back into the block
     c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);

@@ -16,6 +16,7 @@ export const HopperLine = component(
     if (length < 1) throw new Error("HopperLine: length must be >= 1.");
     const hoppers = c.line((i) => B.hopper().outputTo(i === length - 1 ? exit : "forward"), [0, 0, 0], "forward", length);
     c.input("in", hoppers, { description: "items from above into any hopper" });
+    c.contract({ startup: "Feed the first hopper.", full: "hold", endpoints: { in: { role: "buffer" } } });
     c.output("out", hoppers[length - 1]!.neighbor(exit));
     c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "a chain is as fast as one hopper");
   },
@@ -29,6 +30,7 @@ export const Chest = component(
     c.viewpoint([0, 0, 0], "operator");
     if (item) c.label([0, 0, 0], item);
     c.stores("in", 27 * stackSize, "game-mechanic", `27 slots × ${stackSize}`);
+    if (item) storageContract(c, item, stackSize);
   },
 );
 
@@ -43,6 +45,7 @@ export const DoubleChest = component(
     c.viewpoint(a, "operator");
     if (item) c.label([a, b], item);
     c.stores("in", 54 * stackSize, "game-mechanic", `54 slots × ${stackSize}`);
+    if (item) storageContract(c, item, stackSize);
   },
 );
 
@@ -56,12 +59,16 @@ export const SupplyChest = component(
     name: "SupplyChest",
     description: "Chest refilled from outside, feeding the block below it (hoppers pull from containers above).",
     status: "game-tested",
-    params: { item: "minecraft:cobblestone", perHour: 1_000_000, double: false },
+    params: { item: "minecraft:cobblestone", perHour: 1_000_000, double: false, role: "supply" as "supply" | "fuel" | "boxes", stack: 64 },
   },
-  (c, { item, perHour, double }) => {
+  (c, { item, perHour, double, role, stack }) => {
     // `double`: a second half east of it; the hopper below one half draws from both
     const chest = c.block(double ? B.chest().with({ facing: "south", type: "right" }) : B.chest());
     const other = double ? c.block(B.chest().with({ facing: "south", type: "left" })).nextTo(chest, "east") : undefined;
+    c.group("supplyBins", other ? [chest, other] : chest);
+    c.contract({ startup: `Fill with ${item}.`, full: "hold", endpoints: {
+      supplyBins: item.endsWith("shulker_box") ? { role: "boxes", item, slots: 27, stack: 1 } : { role, item, slots: 27, stack },
+    } });
     c.note(`Fill this chest with ${item}.`, chest);
     c.label(other ? [chest, other] : chest, item);
     c.viewpoint(chest, "operator");
@@ -72,3 +79,10 @@ export const SupplyChest = component(
     });
   },
 );
+
+function storageContract(c: import("@redstack/core").ComponentBuilder, item: string, stack: number) {
+  const packed = stack > 64;
+  c.contract({ startup: "Leave the output empty.", full: "hold", endpoints: {
+    in: { role: "delivery", item, slots: 27, stack: packed ? stack / 27 : stack, packed },
+  } });
+}

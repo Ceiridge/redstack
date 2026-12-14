@@ -10,6 +10,7 @@ import { type BlockRegistry, accepts } from "./registry.js";
 import { type CrosstalkWorld, describeCrosstalk, findCrosstalk } from "./crosstalk.js";
 import { dustConnections, isContainer } from "./routing.js";
 import { checkExtent } from "./extent.js";
+import { interfaces } from "./contracts.js";
 import { checkLabels } from "./labels.js";
 import { checkInventories, chestJoin } from "./inventory-checks.js";
 import { checkFilterPistons } from "./hopper-locks.js";
@@ -28,6 +29,12 @@ export interface CheckOptions {
 }
 
 export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diagnostic[] {
+  const invalid: Diagnostic[] = [];
+  try {
+    if ([...a.instances.values()].some(i => i.template.contract)) interfaces(a);
+  } catch (e) {
+    invalid.push({ severity: "error", code: "invalid-contract", message: e instanceof Error ? e.message : String(e) });
+  }
   // Findings a component accepted at a cell (with its reason) become info
   const accepted = new Map<string, string>();
   for (const i of a.instances.values()) {
@@ -39,6 +46,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
   };
   return [
     ...a.diagnostics,
+    ...invalid,
     ...checkConnections(a),
     ...checkUnconnected(a),
     ...checkCrosstalk(a),

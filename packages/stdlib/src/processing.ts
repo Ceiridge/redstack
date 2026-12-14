@@ -98,6 +98,8 @@ export const ItemFilter = component(
       if (!(p[0] === 2 && p[2] === 0)) c.block(solid()).at([p[0], -1, p[2]]);
     }
     c.input("in", filter, { item, description: `${item} from the hopper above` });
+    c.contract({ startup: "Set the filter stock before admitting mixed input.", full: "overflow", mechanisms: ["filter"],
+      endpoints: { in: { role: "buffer", item } } });
     c.output("out", lower.down, { item });
     // One extra item per unlock cycle (~12 game ticks)
     c.passes("in", "out", 72_000 / 12, "estimate", "one item per lock cycle, about 12 game ticks");
@@ -156,8 +158,11 @@ export const SmelterArray = component(
     c.input("in", inLine, { item: input });
     c.input("fuel", fuelLine, { item: fuel });
     c.output("out", [count, -1, 0], { item: output });
-    c.converts("in", "out", { input, output, maxPerHour: Math.min(count * perFurnace, hopperItemsPerHour(c.env)) }, "game-mechanic", `${count} × ${perFurnace}/h`);
-    c.converts("fuel", "out", { input: fuel, output, outputPerInput: 0, maxPerHour: (count * perFurnace) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
+    c.contract({ startup: "Fill the fuel and input lines. Let their branches fill before measuring.", full: "hold",
+      mechanisms: ["smelter"], endpoints: { in: { role: "buffer", item: input }, fuel: { role: "buffer", item: fuel } } });
+    c.crafts([{ from: "in", item: input, perCraft: 1 }, { from: "fuel", item: fuel, perCraft: 1 / itemsPerFuel }],
+      "out", { output, maxCraftsPerHour: Math.min(count * perFurnace, hopperItemsPerHour(c.env)) },
+      "game-mechanic", `${count} × ${perFurnace}/h. One ${fuel} processes ${itemsPerFuel} items.`);
   },
 );
 
@@ -246,6 +251,8 @@ export const Crafter = component(
     const ingredient = [...ingredients][0]!;
     c.input("in", feed, { ...(ingredients.size === 1 ? { item: ingredient } : {}), description: "ingredients from above" });
     c.output("out", out.down, { item: recipe.result });
+    c.contract({ startup: "Set the disabled slots and the reference before filling the hopper.",
+      full: "spill", mechanisms: ["crafter"], endpoints: { in: { role: "buffer" } } });
     // One craft per grid; a grid takes perCraft items from one hopper (8 game ticks each)
     const crafts = hopperItemsPerHour(c.env) / perCraft;
     c.converts("in", "out", { input: ingredient, output: recipe.result, outputPerInput: (recipe.count ?? 1) / perCraft, maxPerHour: crafts * perCraft }, "estimate", `${perCraft} ingredients per craft`);

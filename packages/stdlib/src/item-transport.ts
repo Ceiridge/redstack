@@ -51,6 +51,8 @@ export const FlatStream = component(
     if (back) c.block(solid()).at([0, 0, -1]);
     // The first cell has no roof: items fall into it from the cell above, too
     c.input("in", [[0, 0, 0], [0, 1, 0]], { item, description: "Loose items dropped onto the first cell." });
+    c.contract({ startup: "Let the water settle before dropping items.", full: "spill", mechanisms: ["water"],
+      endpoints: { in: { role: "pickup", item } } });
     if (open.length) c.input("drop", open.map((z): [number, number, number] => [0, 1, z]), { item, optional: true, description: "Loose items dropped through the open roof." });
     if (gate) {
       c.block(B.of("oak_fence_gate", { facing: "south", open: true, in_wall: false, powered: false })).at([0, 0, length]);
@@ -154,6 +156,8 @@ export const BubbleLift = component(
     }
     for (const p of inSides) c.block(glass()).at(p);
     c.input("in", inCell, { item, description: `Loose items carried into the bottom cell from ${front ? "+x" : "-z"}.` });
+    c.contract({ startup: "Fill the column with water sources.", full: "spill", mechanisms: ["water"],
+      endpoints: { in: { role: "pickup", item } } });
     if (hole) c.input("drop", [2, height + 1, 0], { item, optional: true, description: "Loose items dropped through the hole in the roof into the run." });
     if (exit === "gate") {
       c.output("out", [3, height - 1, 0], { item, description: "Loose items falling below the top gate." });
@@ -224,6 +228,8 @@ export const MeteredInput = component(
     // Hold: power into the clock's block holds the clock (TorchClock's hold), its output low
     c.input("hold", [-5, 1, 0], { kind: "signal", optional: true, description: "Power into the clock's block stops the droppers, e.g. while the lane behind overflows." });
     c.input("in", chests, { item, description: "Chests to empty an inventory into." });
+    if (operator) c.contract({ startup: "Stock the chests and release the clock.", full: "unknown",
+      endpoints: { in: { role: "supply", item, slots: 27, stack: item.endsWith("shulker_box") ? 1 : 64 } } });
     c.output("out", [0, 0, droppers + 1], { item, description: "Loose items leaving the stream." });
     const perHour = droppers * Math.min(hopperItemsPerHour(c.env), 72_000 / torchClockPeriod(12));
     c.passes("in", "out", perHour * contents, "game-mechanic", `${droppers} dropper(s), one item per clock pulse each, fed by one hopper each${contents > 1 ? ` (full boxes of ${contents})` : ""}`);
@@ -375,6 +381,8 @@ export const WhitelistFilter = component(
     const filter = c.block(selfFill ? empty : empty.containing([item, 63], [filler, 64], [filler, 64], [filler, 64], [filler, 64])).at([0, 1, 0]);
     const below = c.block(B.hopper().outputTo(out)).at([0, 0, 0]);
     c.group(`filter:${item}`, filter);
+    c.contract({ startup: selfFill ? "Prime with the filter item before admitting mixed input." : "Check the filter stock first.",
+      full: "overflow", mechanisms: ["filter"], endpoints: { [`filter:${item}`]: { role: "buffer", item } } });
     c.block(B.comparator("compare").signalTowards("south")).at([0, 1, 1]);
     const lock = c.block(solid()).at([0, 0, 1]);
     c.block(B.of("minecraft:redstone_wire", { north: "side", east: "side", south: "none", west: "none", power: 0 })).at([0, 1, 2]);

@@ -8,6 +8,7 @@ export * from "./style-checks.js";
 export * from "./environment.js";
 export * from "./registry.js";
 export * from "./component.js";
+export * from "./contracts.js";
 export * from "./assembly.js";
 export * from "./extension.js";
 export * from "./operator.js";

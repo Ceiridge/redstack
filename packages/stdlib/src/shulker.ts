@@ -4,6 +4,11 @@ import { referenceSetup } from "./hand-setup.js";
 
 const SHULKER_SLOTS = 27;
 
+function loaderContract(c: ComponentBuilder) {
+  c.contract({ startup: "Place a box under the filling hopper and stock spare boxes.", full: "unknown",
+    mechanisms: ["loader"], endpoints: { boxDispenser: { role: "buffer" }, filling: { role: "probe" } } });
+}
+
 /** A whole cake gives 14 (CakeBlock.getOutputSignal). Unlike a dropper it needs a floor. */
 export function reference14(c: ComponentBuilder, at: Vec3, reference: string, why: string, sharedFloor = false) {
   if (reference === "minecraft:cake") {
@@ -65,6 +70,7 @@ export const ShulkerLoader = component(
     const S = c.block(B.of(box, { facing: "up" })).at([0, 0, 0]);
     c.group("boxDispenser", c.block(B.of("minecraft:dispenser", { facing: "down", triggered: false })).at([0, 1, 0]));
     c.group("filling", [0, 0, 0]);
+    loaderContract(c);
     const boxHopper = c.block(B.hopper().outputTo("down")).at([0, 2, 0]);
     // Filling hopper (from the west) and the breaking piston (from the north)
     const fill = c.block(B.hopper().outputTo("east")).at([-1, 0, 0]);
@@ -234,6 +240,7 @@ export const FastShulkerLoader = component(
     c.block(B.piston().pushing("down")).at([0, 1, 0]);
     c.group("boxDispenser", c.block(B.of("minecraft:dispenser", { facing: "south", triggered: false })).at([0, 0, -1]));
     c.group("filling", [0, 0, 0]);
+    loaderContract(c);
     const boxHopper = c.block(B.hopper().outputTo("down")).at([0, 1, -1]);
     const west = c.block(B.hopper().outputTo("east")).at([-1, 0, 0]);
     const south = c.block(B.hopper().outputTo("north")).at([0, 0, 1]);
