@@ -45,6 +45,8 @@ export const CarvingCore = component(
       const west = c.add(WhitelistFilter, filter).attach("in", player.port("dropsWest"));
       const down = c.add(WhitelistFilter, { ...filter, sharedCakeFloor: true }).rotated(2).attach("in", player.port("dropsDown"));
       const product = c.add(north, { ...filter, item: "minecraft:carved_pumpkin" }).rotated(2).attach("in", player.port("product"));
+      west.group("westFilter", "filter:minecraft:pumpkin_seeds");
+      down.group("downFilter", "filter:minecraft:pumpkin_seeds");
       // Stop the lower wire from climbing onto the product filter.
       c.block(M.support).at([2, -1, -2]);
       c.accept("dust-cut", [2, -2, -2], "Keep the seed and product filters electrically separate (hub2-first and hub2-strays).");
@@ -56,6 +58,7 @@ export const CarvingCore = component(
       c.route(product.port("out"), carved.port("in"));
       c.expose("rest", player.port("dropsWestRest"));
       for (const [name, part] of [["seeds", seeds], ["carved", carved]] as const) {
+        part.group(`${name}Box`, "filling").group(`${name}Dispenser`, "boxDispenser");
         c.expose(`${name}Supply`, part.port("boxes"));
         c.expose(name, part.port("out"));
       }

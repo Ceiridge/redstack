@@ -4,7 +4,7 @@
  * block columns leave at its bottom.
  */
 
-import { B, type ComponentBuilder, M, type Vec3, assembly, component, mirrored, withDefault } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, component, groupCells, mirrored, withDefault } from "@redstack/core";
 import { FastShulkerLoader, FlatStream, KelpStemRow, SmokerStack, TapLane, inputLift } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
@@ -168,8 +168,8 @@ function placeFactoryCore(f: ComponentBuilder, modules: number, pitch: number) {
     for (const [x] of local.bone) {
       presses.push(x + x0);
       // Chain from the bone lane's tap at (x, 7, -6) to the press hopper at (x, 3, -1)
-      for (let z = -5; z <= -2; z++) f.block(B.hopper().outputTo("south")).at([x + x0, 7, z]);
-      for (let y = 7; y >= 4; y--) f.block(B.hopper().outputTo("down")).at([x + x0, y, -1]);
+      f.group("pressFeed", f.line(B.hopper().outputTo("south"), [x + x0, 7, -5], "south", 4));
+      f.group("pressFeed", f.line(B.hopper().outputTo("down"), [x + x0, 7, -1], "down", 4));
       f.accept("possible-crosstalk", [x + x0, 7, -3], "the cut clock's lever below is saved off and stays off while the farm runs; switched on, it only holds the bone chain, which stops with the cut anyway");
     }
     for (const [x] of local.fuel) fuels.push(x + x0);
@@ -288,26 +288,12 @@ export function factoryV2Scenario(modules: number, bonePerHourPerModule = 13_000
   const c = cells!;
   const blocks = [...r.blocks.values()];
   const levers = blocks.filter((b) => b.block.id === "minecraft:lever" && b.block.props["powered"] === true).map((b) => b.pos);
-  const inLayer = (b: (typeof blocks)[number]) => b.instanceId.includes("SmokerStackLayer");
-  const smokers = new Set(blocks.filter((b) => b.block.id === "minecraft:smoker").map((b) => b.pos.join(",")));
-  const crafters = new Set(blocks.filter((b) => b.block.id === "minecraft:crafter").map((b) => b.pos.join(",")));
-  const key = (x: number, y: number, z: number) => [x, y, z].join(",");
-  // Every fuel hopper of the layers (lines, branches, top and transfer hoppers): neither a smoker above or below
-  // (output lines, input hoppers) nor a crafter beside it (block hoppers). A running stack keeps them all full:
-  // each hopper holds 320 charcoal before it passes any on, so a new stack takes hours to fill.
-  const fuelHoppers = blocks.filter((b) => {
-    if (b.block.id !== "minecraft:hopper" || !inLayer(b)) return false;
-    const [x, y, z] = b.pos;
-    if (smokers.has(key(x, y + 1, z)) || smokers.has(key(x, y - 1, z))) return false;
-    return ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => crafters.has(key(x + dx!, y, z + dz!)));
-  }).map((b) => b.pos);
-  // The bone block chains to the presses, as full as the lane keeps them
-  const boneChains = moduleCells().bone.flatMap(([bx]) => Array.from({ length: modules }, (_, i) => bx + PITCH * i))
-    .flatMap((x) => [...[-5, -4, -3, -2].map((z): Vec3 => [x, 7, z]), ...[7, 6, 5, 4].map((y): Vec3 => [x, y, -1])]);
-  const inputs = blocks.filter((b) => b.block.id === "minecraft:hopper" && inLayer(b) && b.block.props["facing"] === "down" && smokers.has([b.pos[0], b.pos[1] - 1, b.pos[2]].join(","))).map((b) => b.pos);
-  const boxCells = blocks.filter((b) => b.block.id === "minecraft:shulker_box").map((b) => b.pos);
+  const fuelHoppers = groupCells(r, "smokerFuel");
+  const boneChains = groupCells(r, "pressFeed");
+  const inputs = groupCells(r, "smokerInputs");
+  const boxCells = groupCells(r, "filling");
   // A running factory's loaders hold a buffer of empty boxes: dispenser 9, box hopper 5, lane tap 5
-  const dispensers = blocks.filter((b) => b.block.id === "minecraft:dispenser" && b.instanceId.includes("FastShulkerLoader")).map((b) => b.pos);
+  const dispensers = groupCells(r, "boxDispenser");
   if (dispensers.length !== modules) throw new Error(`expected ${modules} loader dispensers, found ${dispensers.length}`);
   const boxBuffer = dispensers.flatMap(([x, y, z]) => [
     { type: "insert" as const, at: [x, y, z] as Vec3, item: "minecraft:shulker_box", count: 9, stack: 1 },

@@ -79,6 +79,35 @@ export interface ResolvedAssembly {
   readonly frames?: readonly ItemFrame[];
 }
 
+/** Union over repeated parts; scope to one subtree when testing a single lane. */
+export function groupCells(a: ResolvedAssembly, name: string, within?: string): Vec3[] {
+  const cells = new Map<string, Vec3>();
+  for (const i of a.instances.values()) {
+    if (within && within !== i.id && !i.id.startsWith(`${within}/`)) continue;
+    for (const p of i.template.groups?.get(name) ?? []) {
+      const at = add(i.origin, rotateVec(p, i.rotation));
+      cells.set(key(at), at);
+    }
+  }
+  if (!cells.size) throw new Error(`${within ?? a.name}: no cells in group "${name}". Declare it with group().`);
+  return [...cells.values()];
+}
+
+/** Trace paths from selected output ports. Stop at a shared receiver after visiting it once. */
+export function downstream(a: ResolvedAssembly, source: string, ports: readonly string[]): Set<string> {
+  const seen = new Set<string>();
+  const queue = [source];
+  for (const id of queue) {
+    for (const { from, to } of a.connections) {
+      if (from.instanceId !== id || (id === source && !ports.includes(from.port))) continue;
+      if (to.instanceId === source || seen.has(to.instanceId)) continue;
+      seen.add(to.instanceId);
+      queue.push(to.instanceId);
+    }
+  }
+  return seen;
+}
+
 export interface AssemblyOptions {
   readonly env?: Environment;
   /** Material overrides by role, e.g. { cactusBreaker: "minecraft:spruce_fence" } */

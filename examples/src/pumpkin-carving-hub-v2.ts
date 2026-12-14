@@ -1,4 +1,4 @@
-import { B, M, type Vec3, assembly, component, hopperItemsPerHour, mirrored } from "@redstack/core";
+import { B, M, type Vec3, assembly, component, groupCells, hopperItemsPerHour, mirrored } from "@redstack/core";
 import { scenario } from "@redstack/testing";
 import { CarvingCore, Chest, DropperElevator, PUMPKINS_PER_HOUR, filledShulker } from "@redstack/stdlib";
 import { DropSpot } from "./pumpkin-carving-hub.js";
@@ -142,6 +142,8 @@ export const Helix = component(
       wall([0, base, 6]);
       for (const [x, z] of [[-1, 5], [0, 4], [0, 6]] as const) wall([x, base + 1, z]);
       c.input("in", [0, base + 2, 5], { item: pumpkin });
+      c.group("taps", c.cells((b, p) => b.id === "minecraft:hopper" && p[1] === -1));
+      c.group("bulkStock", c.cells(b => /hopper|chest|barrel/.test(b.id)));
       c.output("out", [1, -3, 5], { item: pumpkin });
       c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "one common hopper line");
     } else {
@@ -226,6 +228,7 @@ const CollectFull = component({ name: "CollectFull", status: "game-tested", para
   c.block(B.hopper().outputTo("north")).at([4, -7, -2]);
   c.block(B.hopper().outputTo("north")).at([-1, -7, -3]);
   c.input("seeds", [0, -7, -3], { item: box });
+  c.group("returnLine", c.cells(b => b.id === "minecraft:hopper"));
   c.input("carved", [4, -7, -2], { item: box });
   c.output("out", [-1, -7, -4], { item: box });
   for (const name of ["seeds", "carved"]) c.passes(name, "out", hopperItemsPerHour(c.env) * capacity, "game-mechanic", "one hopper of full boxes");
@@ -234,6 +237,7 @@ const CollectFull = component({ name: "CollectFull", status: "game-tested", para
 const FullBoxes = component({ name: "FullBoxes", status: "game-tested", params: {} }, (c) => {
   const chest = [-1, -2].map((x) => c.block(B.chest().with({ facing: "south", type: x === -1 ? "left" : "right" })).at([x, 1, -4]));
   c.input("in", chest, { item: box });
+  c.group("delivered", chest);
   c.stores("in", 54 * capacity, "game-mechanic", "54 full boxes");
   c.label(chest, box);
   // Read through the wall. At 51 boxes the lamp holds the feeder pulse line high.
@@ -249,7 +253,7 @@ export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
   const core = f.add(CarvingCore, { storage: "filtered", stockChest: false, tuning: "dust", selfFill: true, console: true }).at([0, 0, 0]).internal();
   const stock = f.add(Helix, { stock: true }).at([-3, 5, -5]);
   f.route(stock.port("out"), core.port("pumpkins"), { internal: true });
-  f.add(Chest).attach("in", core.port("rest")).internal();
+  f.add(Chest).attach("in", core.port("rest")).internal().group("rejects", "in");
   const supply = f.add(BoxIntake).at([0, 0, 0]);
   const hopper = f.add(CollectFull).at([0, 0, 0]);
   for (const path of ["seeds", "carved"]) {
@@ -321,18 +325,22 @@ const firstStart = () => [
 export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "idle" | "storm" | "stuck" | "operator" | "stop" | "strays" | "first" | "shift" | "day" | "drain" | "chunk-reload" | "server-restart") {
   const r = hubV2.resolve();
   const containers = [...r.blocks.values()].filter((b) => /hopper|barrel|chest|dispenser|dropper|shulker_box/.test(b.block.id));
-  const cells = (part: RegExp) => containers.filter((b) => part.test(b.instanceId)).map((b) => b.pos);
-  const output = cells(/^FullBoxes/);
-  const stock = cells(/SettleChute/);
+  const group = (name: string) => groupCells(r, name);
+  const output = group("delivered");
+  const stock = group("toolStock");
+  const west = group("westFilter"), down = group("downFilter");
+  const product = group(`filter:${carved}`);
+  const rejects = group("rejects");
+  const bulk = new Set(group("bulkStock").map(p => p.join()));
   const packed = filledShulker(seeds);
   if (mode === "drain") {
     // Counting the full store does not show whether all the taps can drain.
-    const taps = containers.filter((b) => b.instanceId.startsWith("Helix") && b.pos[1] === 4 && b.block.id === "minecraft:hopper");
+    const taps = group("taps");
     const count = taps.length * 4;
     return scenario(r, {
       name: "hub2-drain", durationTicks: 1500, warmupTicks: 0, sampleEveryTicks: 500,
-      actions: [{ type: "wait", ticks: 200 }, ...taps.map(({ pos: at }) => ({ type: "insert" as const, at, item: pumpkin, count: 4 }))],
-      measure: { containers: cells(/PulseFeeder/), items: [pumpkin] },
+      actions: [{ type: "wait", ticks: 200 }, ...taps.map(at => ({ type: "insert" as const, at, item: pumpkin, count: 4 }))],
+      measure: { containers: group("feeder"), items: [pumpkin] },
       expectations: [{ type: "stock-range", item: pumpkin, min: count, max: count, at: "end" }, { type: "no-ground-items" }],
     });
   }
@@ -346,7 +354,7 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
         { type: "wait", ticks: 2700 },
         { type: "drop", at: [2, 0, 0], item: carved, count: 30 },
       ],
-      measure: { containers: containers.map((b) => b.pos), items: [seeds, carved], groups: { west: [[1, -2, 0]], down: [[2, -2, 0]], rejects: [[1, -1, -1]] } },
+      measure: { containers: containers.map((b) => b.pos), items: [seeds, carved], groups: { west, down, rejects } },
       expectations: [
         ...["west", "down"].map((id) => ({ type: "stock-range" as const, item: `${seeds}@${id}`, min: 319, max: 319 })),
         { type: "stock-range", item: seeds, min: 640, max: 640 },
@@ -407,7 +415,7 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
       ...output.map((at) => ({ type: "insert" as const, at, item: packed, count: 27, stack: 1 })),
       { type: "wait", ticks: 200 }, { type: "insert", at: [0, -7, -3], item: packed, count: 1, stack: 1 },
     ],
-    measure: { containers: cells(/^FullBoxes|^DropperElevator|^CollectFull/), items: [box], groups: { output } },
+    measure: { containers: [...group("returnLine"), ...group("lift"), ...output], items: [box], groups: { output } },
     expectations: [{ type: "stock-range", item: box, min: 55, max: 55 }, { type: "stock-range", item: `${box}@output`, min: 54, max: 54 }, { type: "no-ground-items" }],
   });
   if (mode === "boxes") return scenario(r, {
@@ -418,14 +426,14 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
       { type: "drop", at: [3, 0, 0], item: carved, count: 1 },
       { type: "wait", ticks: 100 }, ...boxes(),
     ],
-    measure: { containers: containers.map((b) => b.pos), items: [box, carved], groups: { seed: [[0, -5, 0]], product: [[4, -4, 0]], filter: [[3, -1, 0]] } },
+    measure: { containers: containers.map((b) => b.pos), items: [box, carved], groups: { seed: group("seedsDispenser"), product: group("carvedDispenser"), filter: product } },
     expectations: [{ type: "stock-range", item: box, min: 110, max: 110, at: "end" },
       { type: "stock-range", item: `${carved}@filter`, min: 319, max: 319 },
       ...["seed", "product"].map((id) => ({ type: "stock-range" as const, item: `${box}@${id}`, min: 9, max: 9, at: "end" as const })),
       { type: "no-ground-items" }],
   });
   const tool = mode === "storm" ? `${shears}[damage=236]` : shears;
-  const load = stock.filter((p) => p[1] === 3).map((at) => ({ type: "insert" as const, at, item: tool, count: 27, stack: 1 }));
+  const load = group("toolChests").map((at) => ({ type: "insert" as const, at, item: tool, count: 27, stack: 1 }));
   if (mode === "paused") return scenario(r, {
     name: "hub2-paused", durationTicks: 12000, warmupTicks: 0, sampleEveryTicks: 1000,
     actions: load, measure: { containers: stock, items: [shears] },
@@ -464,8 +472,8 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
       ...(mode === "strays" || mode === "hour" ? [{ type: "wait" as const, ticks: 5600 }] : []),
       ...(mode === "strays" ? [{ type: "drop" as const, at: [2, 0, 0] as Vec3, item: carved, count: 30 }] : []),
     ],
-    measure: { containers: containers.filter((b) => shift || !b.instanceId.startsWith("Helix")).map((b) => b.pos), items: [carved, seeds, box, shears, ...(shift ? [pumpkin] : [])],
-      groups: { output, rejects: [[1, -1, -1]], seed: [[0, -5, -1], [1, -2, 0], [2, -2, 0]], product: [[4, -5, 0], [3, -1, 0]] } },
+    measure: { containers: containers.filter((b) => shift || !bulk.has(b.pos.join())).map((b) => b.pos), items: [carved, seeds, box, shears, ...(shift ? [pumpkin] : [])],
+      groups: { output, rejects, seed: [...group("seedsBox"), ...west, ...down], product: [...group("carvedBox"), ...product] } },
     expectations: [
       { type: "rate-at-least", item: carved, perHour: mode === "storm" ? 1200 : PUMPKINS_PER_HOUR * 0.95 },
       ...(mode === "storm" ? [] : [{ type: "matches-flow-model" as const, tolerance: mode === "hour" || shift ? 0.001 : 0.05 }]),

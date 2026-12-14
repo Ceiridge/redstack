@@ -63,7 +63,8 @@ export const ShulkerLoader = component(
     const slab = () => B.of("minecraft:smooth_stone_slab", { type: "top", waterlogged: false });
     // The box being filled, the dispenser that places it, the hopper that feeds the dispenser
     const S = c.block(B.of(box, { facing: "up" })).at([0, 0, 0]);
-    c.block(B.of("minecraft:dispenser", { facing: "down", triggered: false })).at([0, 1, 0]);
+    c.group("boxDispenser", c.block(B.of("minecraft:dispenser", { facing: "down", triggered: false })).at([0, 1, 0]));
+    c.group("filling", [0, 0, 0]);
     const boxHopper = c.block(B.hopper().outputTo("down")).at([0, 2, 0]);
     // Filling hopper (from the west) and the breaking piston (from the north)
     const fill = c.block(B.hopper().outputTo("east")).at([-1, 0, 0]);
@@ -231,7 +232,8 @@ export const FastShulkerLoader = component(
     c.keepClear([0, -1, 0]);
     // Piston above, dispenser north (fed from above), two filling hoppers west and south
     c.block(B.piston().pushing("down")).at([0, 1, 0]);
-    c.block(B.of("minecraft:dispenser", { facing: "south", triggered: false })).at([0, 0, -1]);
+    c.group("boxDispenser", c.block(B.of("minecraft:dispenser", { facing: "south", triggered: false })).at([0, 0, -1]));
+    c.group("filling", [0, 0, 0]);
     const boxHopper = c.block(B.hopper().outputTo("down")).at([0, 1, -1]);
     const west = c.block(B.hopper().outputTo("east")).at([-1, 0, 0]);
     const south = c.block(B.hopper().outputTo("north")).at([0, 0, 1]);

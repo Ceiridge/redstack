@@ -242,6 +242,7 @@ export interface ComponentTemplate {
   readonly rates: readonly RateDecl[];
   readonly materials: readonly MaterialUse[];
   readonly notes: readonly string[];
+  readonly groups?: ReadonlyMap<string, readonly Vec3[]>;
   readonly locatedNotes?: readonly BlockNote[];
   /** Game events the component makes, with their vibration frequency, e.g. shearing where a player carves */
   readonly sounds?: readonly SoundDecl[];
@@ -350,6 +351,7 @@ export function mirrorTemplate(t: ComponentTemplate): ComponentTemplate {
   return {
     ...t,
     blocks: t.blocks.map((b) => ({ pos: mx(b.pos), block: mirrorBlock(b.block) })),
+    ...(t.groups && { groups: new Map([...t.groups].map(([name, cells]) => [name, cells.map(mx)])) }),
     clear: t.clear.map(mx),
     ports: new Map([...t.ports].map(([n, d]) => [n, portDef(d)])),
     portView: new Map([...t.portView].map(([n, d]) => [n, portDef(d)])),
@@ -540,6 +542,23 @@ export class Instance {
   /** @internal */ _placement: PlacementSpec = { kind: "none" };
   /** @internal */ _rotation: Rotation | undefined;
   /** @internal */ _internal = false;
+  readonly #aliases = new Map<string, readonly Vec3[]>();
+
+  /** Give a local group or port a role in the parent, independent of placement order. */
+  group(name: string, local: string): this {
+    const cells = this.template.groups?.get(local) ?? this.template.portView.get(local)?.cells;
+    if (!cells?.length || this.#aliases.has(name) || this.template.groups?.has(name)) {
+      throw new Error(`${this.id}: check group name "${name}" and source "${local}".`);
+    }
+    this.#aliases.set(name, cells);
+    return this;
+  }
+
+  /** @internal */
+  _placedTemplate(): ComponentTemplate {
+    const t = this._internal ? internalTemplate(this.template) : this.template;
+    return this.#aliases.size ? { ...t, groups: new Map([...(t.groups ?? []), ...this.#aliases]) } : t;
+  }
 
   constructor(parent: ComponentBuilder, id: string, template: ComponentTemplate) {
     this.#parent = parent;
@@ -766,6 +785,7 @@ export class ComponentBuilder {
   readonly #connections: Array<{ from: PortRef; to: PortRef }> = [];
   readonly #rates: RateDecl[] = [];
   readonly #notes: string[] = [];
+  readonly #groups = new Map<string, Vec3[]>();
   readonly #locatedNotes: BlockNote[] = [];
   readonly #sounds: SoundDecl[] = [];
   readonly #listeners: ListenerDecl[] = [];
@@ -1169,6 +1189,20 @@ export class ComponentBuilder {
     this.#labels.push({ cells: list, ...(item ? { item: item.includes(":") ? item : `minecraft:${item}` } : {}), ...(frame ? { frame } : {}) });
   }
 
+  /** Publish local cells for operation, testing and service, including on internal parts. */
+  group(name: string, cells: CellsArg): void {
+    const list = toCells(cells);
+    if (!name.trim() || !list.length) throw new Error(`${this.name}: give the group a name and at least one cell.`);
+    const group = this.#groups.get(name) ?? [];
+    group.push(...list);
+    this.#groups.set(name, group);
+  }
+
+  /** Select the component's own blocks, excluding children. */
+  cells(where: (block: BlockSpec, at: Vec3) => boolean): Vec3[] {
+    return this.#placed.filter(p => where(p.block, p.pos)).map(p => p.pos);
+  }
+
   note(text: string, at?: CellArg): void {
     if (at) this.#locatedNotes.push({ text, at: toCells(at)[0]! });
     else this.#notes.push(text);
@@ -1262,7 +1296,7 @@ export class ComponentBuilder {
     const children: ChildTemplate[] = [];
     for (const inst of this.#children) {
       const p = placed.get(inst.id);
-      if (p) children.push({ id: inst.id, template: inst._internal ? internalTemplate(inst.template) : inst.template, origin: p.origin, rotation: p.rotation, placedBy: placedBy(inst._placement) });
+      if (p) children.push({ id: inst.id, template: inst._placedTemplate(), origin: p.origin, rotation: p.rotation, placedBy: placedBy(inst._placement) });
     }
 
     const wired = this.#solveWires(children, diagnostics);
@@ -1320,6 +1354,7 @@ export class ComponentBuilder {
       rates: [...this.#rates],
       materials: [...this.#materials],
       notes: [...this.#notes],
+      ...(this.#groups.size && { groups: new Map(this.#groups) }),
       locatedNotes: [...this.#locatedNotes],
       ...(this.#sounds.length ? { sounds: [...this.#sounds] } : {}),
       ...(this.#listeners.length ? { listeners: [...this.#listeners] } : {}),

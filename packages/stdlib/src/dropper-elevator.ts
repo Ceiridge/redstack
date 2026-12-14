@@ -13,7 +13,7 @@ export const DropperElevator = component(
   (c, { height, item, contents }) => {
     if (!Number.isSafeInteger(height) || height < 2) throw new Error("DropperElevator: use at least two droppers.");
     for (let y = 0; y < height; y++) {
-      c.block(B.dropper().outputTo("up")).at([0, y, 0]);
+      c.group("lift", c.block(B.dropper().outputTo("up")).at([0, y, 0]));
       c.block(B.observer().watching("west")).at([-1, y, 0]);
       c.block(B.observer().watching(y ? "down" : "north")).at([-2, y, 0]);
     }

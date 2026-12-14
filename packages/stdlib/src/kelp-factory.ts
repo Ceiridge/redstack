@@ -296,6 +296,7 @@ export const SmokerBank = component(
         else if ((z + 1) % 8 === 0) c.block(B.water()).at([x, ly, z]);
         else c.keepClear([x, ly, z]);
         // Tap hopper under the lane, then barrel and hopper pairs down to the input hopper (y=1)
+        c.group("smokerInputs", [x, 1, z]);
         for (let y = 1; y <= 1 + t; y++) c.block(y % 2 === 1 ? B.hopper().outputTo("down") : BARREL()).at([x, y, z]);
         c.block(B.of("smoker", { facing: x === 0 ? "west" : "east", lit: false })).at([x, 0, z]);
         const end = lineEnds.has(z);
@@ -467,14 +468,16 @@ const StackLayer = component(
         else c.keepClear([x, ly, z]);
         // Tap hopper under the lane, then barrel and hopper pairs down to the input hopper (y=1)
         for (let y = 1; y <= 1 + t; y++) c.block(y % 2 === 1 ? B.hopper().outputTo("down") : BARREL()).at([x, y, z]);
+        c.group("smokerInputs", [x, 1, z]);
         c.block(B.of("smoker", { facing: x === 0 ? "west" : "east", lit: false })).at([x, 0, z]);
         c.block(B.hopper().outputTo("south")).at([x, -1, z]);
       }
       for (const ox of [-1, 2]) {
-        if (z === 0) for (let y = 2; y <= ly; y++) c.block(B.hopper().outputTo("down")).at([ox, y, z]);
+        if (z === 0) for (let y = 2; y <= ly; y++) c.group("smokerFuel", c.block(B.hopper().outputTo("down")).at([ox, y, z]));
         else c.block(solid()).at([ox, ly, z]);
-        c.block(B.hopper().outputTo("south")).at([ox, 1, z]);
-        c.block(B.hopper().outputTo(ox < 0 ? "east" : "west")).at([ox, 0, z]);
+        c.group("smokerFuel", c.block(B.hopper().outputTo("south")).at([ox, 1, z]));
+        c.group("smokerFuel", c.block(B.hopper().outputTo(ox < 0 ? "east" : "west")).at([ox, 0, z]));
+        if (transfer && z === L - 1) c.group("smokerFuel", [ox, -1, z]);
         c.block(transfer && z === L - 1 ? B.hopper().outputTo("down") : solid()).at([ox, -1, z]);
       }
     }

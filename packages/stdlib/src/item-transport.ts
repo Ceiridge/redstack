@@ -363,6 +363,7 @@ export const WhitelistFilter = component(
     const empty = B.hopper().outputTo("south");
     const filter = c.block(selfFill ? empty : empty.containing([item, 63], [filler, 64], [filler, 64], [filler, 64], [filler, 64])).at([0, 1, 0]);
     const below = c.block(B.hopper().outputTo(out)).at([0, 0, 0]);
+    c.group(`filter:${item}`, filter);
     c.block(B.comparator("compare").signalTowards("south")).at([0, 1, 1]);
     const lock = c.block(solid()).at([0, 0, 1]);
     c.block(B.of("minecraft:redstone_wire", { north: "side", east: "side", south: "none", west: "none", power: 0 })).at([0, 1, 2]);

@@ -88,6 +88,9 @@ export const SettleChute = component(
     const chest = c.block(B.chest().with({ facing: "east", type: double ? "right" : "single" })).above(hopper);
     const other = double ? c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(chest, "north") : undefined;
     c.label(other ? [chest, other] : chest, item);
+    c.group("toolChests", other ? [chest, other] : [chest]);
+    c.group("toolStock", other ? [dropper, hopper, chest, other] : [dropper, hopper, chest]);
+    c.group("toolDropper", dropper);
     c.note(`Fill this chest with ${item}. The first one drops onto the plate by itself, and the plate always holds exactly one: while it is empty, another drops every ${SETTLE_CHUTE_REFIRE_TICKS} game ticks.`, chest);
     c.viewpoint(chest, "operator");
     c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
@@ -117,12 +120,15 @@ export const PulseFeeder = component(
       const left = c.block(B.chest().with({ facing: "east", type: "right" })).above(hopper);
       const right = c.block(B.chest().with({ facing: "east", type: "left" })).nextTo(left, "north");
       c.note(`Fill this double chest with ${item}.`, left);
+      c.group("feedChests", [left, right]);
       c.label([left, right], item);
       c.viewpoint(left, "operator");
     }
     const fire = sharedInput ? c.block(M.support).nextTo(dropper, "north") : dropper;
     c.input("fire", fire, { kind: "signal", description: "one item per rising edge" });
     c.input("stock", hopper, { item, optional: true, description: "more stock: a hopper pointing into the feeding hopper" });
+    c.group("feeder", [dropper, hopper]);
+    c.group("feedDropper", dropper);
     const perHour = Math.min(hopperItemsPerHour(c.env), pulsesPerHour);
     // A connected store already supplies the input. Only the local chest is an external source.
     c.passes("stock", "out", perHour, "game-mechanic", "through the feeding hopper, one item per pulse");

@@ -50,7 +50,7 @@
  * - Two shulker loaders pack the outputs. The chest variant uses three towers instead.
  */
 
-import { B, type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly } from "@redstack/core";
+import { B, type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly, downstream, groupCells } from "@redstack/core";
 import { itemFacts } from "@redstack/mechanics";
 import { CarvingCore, Chest, ChestTower, DoubleChest, PUMPKINS_PER_HOUR, SupplyChest } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
@@ -93,7 +93,7 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered
     // Stock for about four hours, at the feeder chest's height on the west side, so the box does not grow. Chests
     // face east; a left half joins the half south of it. Each chest half sits on a hopper.
     const stock = (x: number, z: number, type: "left" | "right" | "single", hopper: "south" | "east") => {
-      f.block(B.chest().with({ facing: "east", type })).at([x, 3, z]);
+      f.group(z >= 1 ? "extraTools" : "extraFeed", f.block(B.chest().with({ facing: "east", type })).at([x, 3, z]));
       f.block(B.hopper().outputTo(hopper)).at([x, 2, z]);
     };
     // Pumpkins: two double chests in each of the rows x = -2 and x = -3 (north of z = 1). The x = -3 hoppers pass east,
@@ -199,16 +199,7 @@ export function standLimits(r: ResolvedAssembly): { x: readonly [number, number]
  */
 export function carvingPaths(r: ResolvedAssembly): { carved: Vec3[]; seeds: Vec3[]; catchers: Vec3[]; seedBoxes: Vec3[] } {
   const clicker = [...r.instances.values()].find((i) => i.template.typeName === "AfkClicker")!;
-  const after = (ports: readonly string[]) => {
-    const seen = new Set<string>();
-    let edge = ports.map((port) => ({ instanceId: clicker.id, port }));
-    while (edge.length) {
-      const next = r.connections.filter((c) => edge.some((e) => e.instanceId === c.from.instanceId && (e.port === "*" || e.port === c.from.port)));
-      edge = next.filter((c) => !seen.has(c.to.instanceId)).map((c) => ({ instanceId: c.to.instanceId, port: "*" }));
-      for (const c of next) seen.add(c.to.instanceId);
-    }
-    return seen;
-  };
+  const after = (ports: readonly string[]) => downstream(r, clicker.id, ports);
   const container = (b: { block: { id: string } }) => /^minecraft:(hopper|chest|barrel|dropper|dispenser)$|shulker_box$/.test(b.block.id);
   const blocks = [...r.blocks.values()].filter(container);
   const cells = (ids: Set<string>) => blocks.filter((b) => ids.has(b.instanceId)).map((b) => b.pos);
@@ -249,14 +240,12 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
   // hopper), so the rate does not jump by whole boxes
   const inFlight = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper" || /shulker_box$/.test(b.block.id)).map((b) => b.pos);
   const output = [...chestsOf("ChestTower"), ...chestsOf("DoubleChest"), ...inFlight];
-  // Shears: the chute's chest and the station's own stock chests from z = 1 on (pumpkins north of it)
-  const shearsChests = [...chestsOf("SettleChute"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] >= 1)];
-  // The stock counted: those chests and the chute's dropper (its hopper is counted as in flight)
-  const shearsStock = [...shearsChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && belongs(b.instanceId, "SettleChute")).map((b) => b.pos)];
+  const extra = (name: string) => r.instances.get(r.name)?.template.groups?.has(name) ? groupCells(r, name) : [];
+  const shearsChests = [...groupCells(r, "toolChests"), ...extra("extraTools")];
+  const shearsStock = [...shearsChests, ...groupCells(r, "toolDropper")];
   const countShears = shearsPerHour !== undefined;
-  // Pumpkins: the feeder's and the station's stock chests (north of z = 1) and the feeder's dropper
-  const pumpkinChests = [...chestsOf("PulseFeeder"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] < 1)];
-  const pumpkinStock = [...pumpkinChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && belongs(b.instanceId, "PulseFeeder")).map((b) => b.pos)];
+  const pumpkinChests = [...groupCells(r, "feedChests"), ...extra("extraFeed")];
+  const pumpkinStock = [...pumpkinChests, ...groupCells(r, "feedDropper")];
   const paths = carvingPaths(r);
   const guard: Vec3 = [2, 0, 0];
   const carved = "minecraft:carved_pumpkin", seeds = "minecraft:pumpkin_seeds";
