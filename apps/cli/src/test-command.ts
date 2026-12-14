@@ -9,21 +9,25 @@
  *   --backend horizon: REDSTACK_HORIZON_RCON_HOST, REDSTACK_HORIZON_RCON_PORT, REDSTACK_HORIZON_RCON_PASSWORD
  *   --parallel n (horizon): n servers of the pool (scripts/horizon-pool.mjs), RCON ports PORT … PORT+n-1
  *   --converge: stop each run once its rates are steady (testing's DEFAULT_CONVERGE)
+ *   --reuse [--cache-env id]: reuse verified passes during development (docs/TEST-CACHE.md)
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FabricCarpetBackend } from "@redstack/backend-fabric";
-import { McTickBackend } from "@redstack/backend-mctick";
+import { McTickBackend, defaultBinary } from "@redstack/backend-mctick";
 import { type BenchSpec, formatBenchReport, runTestbench } from "@redstack/logic";
 import { DEFAULT_CONVERGE, type Scenario, type SignalTracer, type TestBackend, type TestReport, missingCapabilities } from "@redstack/testing";
+import { type BackendConfig, backendFingerprint } from "./test-cache-key.js";
+import { testCache } from "./test-cache.js";
 
 export async function testCommand(
   modulePath: string,
   names: readonly string[],
-  opts: { json: boolean; outDir: string; backend?: string; parallel?: number; converge?: boolean },
+  opts: { json: boolean; outDir: string; backend?: string; parallel?: number; converge?: boolean; reuse?: boolean; cacheEnv?: string },
 ): Promise<boolean> {
+  if (opts.cacheEnv !== undefined && (!opts.reuse || !opts.cacheEnv.trim())) throw new Error("Use --cache-env <id> with --reuse.");
   const { scenarios: all, benches } = await loadTests(modulePath);
   const selectedBenches = names.length ? names.filter((n) => benches[n]) : Object.keys(benches);
   const selected = names.length ? names.filter((n) => !benches[n]) : Object.keys(all);
@@ -34,27 +38,38 @@ export async function testCommand(
   const parallel = opts.parallel ?? 1;
   if (!Number.isInteger(parallel) || parallel < 1) throw new Error("--parallel: a positive integer.");
   if (parallel > 1 && id !== "horizon") throw new Error("--parallel needs --backend horizon (one Fabric server only).");
-  const backends = Array.from({ length: Math.min(parallel, selected.length) }, (_, i) => makeBackend(id, i, parallel > 1 ? `[h${i}] ` : ""));
+  const backends = Array.from({ length: Math.min(parallel, selected.length) }, (_, i) => configureBackend(id, i, parallel > 1 ? `[h${i}] ` : ""));
 
   mkdirSync(opts.outDir, { recursive: true });
   let allPassed = true;
   const queue = [...selected];
-  const worker = async (backend: TestBackend) => {
+  const worker = async ({ backend, config }: ConfiguredBackend) => {
+    let fingerprint: string | undefined;
+    const runtime = () => fingerprint ??= backendFingerprint(backend, config, opts.cacheEnv, parallel);
     for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
       const base = all[n]!();
-      const outcome = await runScenario(backend, opts.converge && !base.converge ? { ...base, converge: DEFAULT_CONVERGE } : base);
-      if (!outcome.report) {
-        console.log(`SKIP ${n} (${backend.id}): ${outcome.why.join("; ")}`);
+      const scenario = opts.converge && !base.converge ? { ...base, converge: DEFAULT_CONVERGE } : base;
+      const why = unsupported(backend, scenario);
+      if (why.length) {
+        console.log(`SKIP ${n} (${backend.id}): ${why.join("; ")}`);
         continue;
       }
-      writeFileSync(resolve(opts.outDir, reportFileName(n, backend.id)), JSON.stringify(outcome.report, null, 2));
-      console.log(opts.json ? JSON.stringify(outcome.report, null, 2) : formatReport(outcome.report));
-      allPassed &&= !outcome.report.expectations.length || outcome.report.passed;
+      const file = resolve(opts.outDir, reportFileName(n, backend.id));
+      const cache = opts.reuse ? testCache(file, scenario, backend.id, runtime) : undefined;
+      const reused = cache?.read();
+      const report = reused ?? await backend.run(scenario);
+      if (!reused) {
+        writeFileSync(file, JSON.stringify(report, null, 2));
+        cache?.record(report);
+      }
+      if (opts.json) console.log(JSON.stringify(reused ? { ...report, reused: true } : report, null, 2));
+      else console.log(`${reused ? `REUSED (${report.startedAt}) ` : ""}${formatReport(report)}`);
+      allPassed &&= !report.expectations.length || report.passed;
     }
   };
   await Promise.all(backends.map(worker));
   for (const n of selectedBenches) {
-    const backend = backends[0] ?? makeBackend(id);
+    const backend = backends[0]?.backend ?? makeBackend(id);
     if (!isTracer(backend)) {
       console.log(`SKIP ${n} (${backend.id}): logic testbenches need a backend that reads levels tick by tick (--backend mc-tick)`);
       continue;
@@ -84,9 +99,14 @@ export type ScenarioOutcome =
   | { readonly scenario: string; readonly backend: string; readonly report: TestReport }
   | { readonly scenario: string; readonly backend: string; readonly report?: undefined; readonly why: readonly string[] };
 
-export async function runScenario(backend: TestBackend, scenario: Scenario): Promise<ScenarioOutcome> {
+function unsupported(backend: TestBackend, scenario: Scenario): string[] {
   const lacking = missingCapabilities(backend, scenario);
-  const why = [...(lacking.length ? [`needs ${lacking.join(", ")}`] : []), ...backend.unsupported(scenario)];
+  return [...(lacking.length ? [`needs ${lacking.join(", ")}`] : []), ...backend.unsupported(scenario)];
+}
+
+/** Release and search always run fresh. */
+export async function runScenario(backend: TestBackend, scenario: Scenario): Promise<ScenarioOutcome> {
+  const why = unsupported(backend, scenario);
   if (why.length) return { scenario: scenario.name, backend: backend.id, why };
   return { scenario: scenario.name, backend: backend.id, report: await backend.run(scenario) };
 }
@@ -103,33 +123,42 @@ export async function loadScenarios(modulePath: string): Promise<Record<string, 
   return mod.scenarios;
 }
 
-export function makeBackend(id: string, index = 0, prefix = "", quiet = false): TestBackend {
-  const log = (m: string) => { if (!quiet) console.error(prefix + m); };
-  if (id === "mc-tick") return new McTickBackend({ log });
+function serverConfig(id: string, index: number) {
   if (id === "horizon") {
     // Horizon (a Rust rewrite of the 26.3 server) over RCON: vanilla commands, no Carpet. Server i of the pool
     // listens on REDSTACK_HORIZON_RCON_PORT + i.
-    const password = process.env["REDSTACK_HORIZON_RCON_PASSWORD"];
-    if (!password) throw new Error("REDSTACK_HORIZON_RCON_PASSWORD is not set.");
-    return new FabricCarpetBackend({
+    return {
       host: process.env["REDSTACK_HORIZON_RCON_HOST"] ?? "127.0.0.1",
       port: Number(process.env["REDSTACK_HORIZON_RCON_PORT"] ?? 25700) + index,
-      password,
-      log,
       noFakePlayer: true,
       id: "horizon",
-    });
+    };
   }
   if (id !== "fabric") throw new Error(`Unknown backend "${id}" (fabric, horizon, mc-tick).`);
-  const password = process.env["REDSTACK_RCON_PASSWORD"];
-  if (!password) throw new Error("REDSTACK_RCON_PASSWORD is not set.");
-  return new FabricCarpetBackend({
+  return {
     host: process.env["REDSTACK_RCON_HOST"] ?? "127.0.0.1",
     port: Number(process.env["REDSTACK_RCON_PORT"] ?? 25575),
     ...(process.env["REDSTACK_SERVER_DIR"] ? { serverDir: resolve(process.env["REDSTACK_SERVER_DIR"]) } : {}),
-    password,
-    log,
-  });
+  };
+}
+
+type ConfiguredBackend = { backend: TestBackend; config: BackendConfig };
+
+function configureBackend(id: string, index: number, prefix: string, quiet = false): ConfiguredBackend {
+  const log = (m: string) => { if (!quiet) console.error(prefix + m); };
+  if (id === "mc-tick") {
+    const config = { binary: defaultBinary() };
+    return { backend: new McTickBackend({ ...config, log }), config };
+  }
+  const config = serverConfig(id, index);
+  const variable = id === "horizon" ? "REDSTACK_HORIZON_RCON_PASSWORD" : "REDSTACK_RCON_PASSWORD";
+  const password = process.env[variable];
+  if (!password) throw new Error(`${variable} is not set.`);
+  return { backend: new FabricCarpetBackend({ ...config, password, log }), config };
+}
+
+export function makeBackend(id: string, index = 0, prefix = "", quiet = false): TestBackend {
+  return configureBackend(id, index, prefix, quiet).backend;
 }
 
 export function formatReport(r: TestReport): string {
