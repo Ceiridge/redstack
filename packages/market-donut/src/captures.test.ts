@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { amountsIn, capturedItemId, mergeCaptured, orderBook, orderFlows, pageKind, parseCaptures, readCaptures } from "./captures.js";
+import { amountsIn, capturedItemId, compareOrderScans, mergeCaptured, orderBook, orderFlows, pageKind, parseCaptures, readCaptures } from "./captures.js";
 
 // Tooltips as captured on DonutSMP, 2026-12-07 (shortened)
 const nav = { slot: 53, id: "minecraft:arrow", count: 1, tooltip: ["Next page", "Click to view next page"] };
@@ -112,6 +112,38 @@ test("prices read from a stand-in's name are marked", () => {
 const order = (slot: number, price: string, done: string) => ({ slot, id: "minecraft:sugar_cane", count: 1, tooltip: ["Sugar Cane", "", `$ ${price} each`, `${done} Delivered`] });
 const caneSearch = (time: string, items: ReturnType<typeof order>[]) => ({ time, title: "Orders (Page 1)", slots: 54, items });
 const cane = (pages: object[]) => readCaptures(parseCaptures(pages.map((p) => JSON.stringify(p)).join("\n"))).prices;
+
+test("order names separate 26.3 blocks from their older client stand-ins without repricing renamed auctions", () => {
+  const items = [["granite", "Cinnabar"], ["granite", "Granite"], ["granite_wall", "Polished Cinnabar Walls"],
+    ["birch_shelf", "Poplar Shelves"], ["sandstone", "Sulfur"], ["granite", "26.3 Cinnabar"]]
+    .map(([id, name], slot) => ({ slot, id: `minecraft:${id}`, count: 1, tooltip: [name!, "", "$ 31K each", "0/500 Delivered"] }));
+  const p = caneSearch("2026-12-14T23:05:00Z", items);
+  const got = cane([p, { ...p, title: "Auction (Page 1)", items: [{ ...items[0], tooltip: ["Cinnabar", "$ 8"] }] }]);
+  assert.deepEqual(got.map(i => i.item.slice(10)), ["cinnabar", "granite", "polished_cinnabar_wall", "poplar_shelf", "sulfur", "cinnabar", "granite"]);
+});
+
+test("two full scans count new orders on mixed pages, drop stale orders and retain worth", () => {
+  const scan = (time: string, last: boolean) => {
+    const mixed = (page: number, items: ReturnType<typeof order>[]) => ({
+      ...caneSearch(time, items), title: `Orders (Page ${page})`,
+      items: [...items, ...[1, 2, 3].map(n => ({ ...order(n, "2", "0/2k"), id: `minecraft:other_${n}` }))],
+    });
+    const moved = order(0, "390", "1k/5k");
+    const second = mixed(2, last ? [moved] : [order(0, "390", "0/5k")]);
+    return [caneSearch(time, [order(0, "900", "0/500k")]), mixed(1, last ? [moved, order(4, "400", "2k/4k")] : [order(0, "500", "0/4k")]), second, second];
+  };
+  const a = scan("2026-12-14T18:00:00Z", false), b = scan("2026-12-14T22:00:00Z", true);
+  const old = { item: "minecraft:paper", worth: 10, orderOpen: 9999, orderPrice: 430, orderPerDay: 7000 };
+  const result = compareOrderScans([old], a, b);
+  const sugar = result.rows.find(r => r.item === "minecraft:sugar_cane")!;
+  assert.equal(sugar.orderPerDay, 3000 / 4 * 24);
+  assert.equal(sugar.orderPrice, 400);
+  assert.equal(sugar.orderOpen, 6000);
+  assert.equal(result.rows[0]!.orderPrice, undefined);
+  assert.equal(result.rows[0]!.worth, 10);
+  assert.throws(() => compareOrderScans([], a, [...b, { ...b[1]!, title: "Orders (Page 4)" }]), /Expected order page 3/);
+  assert.throws(() => compareOrderScans([], b, a), /chronological/);
+});
 
 test("order flow: growth of orders seen twice, new orders in full, vanished orders only in the upper bound", () => {
   const prices = cane([

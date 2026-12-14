@@ -52,6 +52,9 @@ Left out:
 ## Captured screens (DonutSMP, 2026-12-07)
 
 The server runs 26.3. A 26.1.2 client gets stand-in items for newer blocks, named for example `26.3 Poplar Log`. The importer takes the item from that name.
+Order screens can omit the version and use plurals. The reader recognizes replacement
+families such as Cinnabar and Poplar on these screens. Otherwise a Cinnabar order
+would pay for ordinary granite in the model.
 
 | Screen title | Tooltip line | Read as |
 |---|---|---|
@@ -63,6 +66,19 @@ The server runs 26.3. A 26.1.2 client gets stand-in items for newer blocks, name
 - **Left out:** Other enchanted gear and shulker boxes with mixed contents. They are not a plain item's price.
 - **`order_open`:** The amount the orders above the worth still take. It is a lower bound when not every order page was opened.
 
+### Two full order scans
+
+Use `market snapshots` only when both files cover the market in the same sort
+order. The last scan in each file must start on page 1. The reader rejects gaps
+and keeps the last copy of a repeated page. It cannot verify the last page.
+It preserves shop and auction prices from `--market` and rebuilds order columns
+from the two scans. Use a separate output file. Use `market import` for searches.
+
+The hourly estimate includes deliveries on matched orders and qualifying new
+orders. It excludes vanished orders, which buyers could have cancelled. The
+counts cover **all** prices above worth. They do not prove that the reported
+depth price will last, or that a single buyer can acquire that volume.
+
 ## Commands
 
 ```
@@ -72,6 +88,7 @@ redstack market crafts [--top]        # buy every input, convert once, sell: bes
 redstack market chains [--top]        # buy, convert in two or more steps, sell: margin per item, profit per hour
 redstack market item <id>             # one item: cost, value, chain to the sale, best uses
 redstack market import <capture.jsonl…>  # prices from the capture mod into the sheet
+redstack market snapshots older.jsonl newer.jsonl --market out/donut-market.csv -o out/latest.csv
 redstack economy <module.js>          # direct sales with measured supply
 redstack market coverage --all        # conversion counts, skipped files and static craft line checks
   --trading                           # include villager trades (see above)

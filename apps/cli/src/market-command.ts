@@ -32,7 +32,7 @@ import {
   valueChain,
   valueItems,
 } from "@redstack/economy";
-import { type MarketRow, formatMarketSheet, loadCaptures, loadMarketSheet, marketFromRows, mergeCaptured, readCaptures } from "@redstack/market-donut";
+import { type MarketRow, compareOrderScans, formatMarketSheet, loadCaptures, loadMarketSheet, marketFromRows, mergeCaptured, readCaptures } from "@redstack/market-donut";
 import { COMMON_FARM_PRODUCTS, FUELS, type GameData, farmSources, findGameJar, itemName, loadGameData } from "@redstack/recipes";
 
 export interface MarketOptions {
@@ -115,6 +115,16 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
     console.log("Skipped files:");
     for (const [k, n] of game.skipped) console.log(`  ${k}: ${n}`);
     console.log(report.limits.join("\n"));
+    return;
+  }
+
+  if (sub === "snapshots") {
+    if (rest.length !== 2 || !o.out) throw new Error("Use market snapshots <older.jsonl> <newer.jsonl> --market <worth.csv> -o <new.csv>.");
+    const scan = compareOrderScans(loadMarketSheet(o.market ?? DEFAULT_SHEET), loadCaptures(rest[0]!), loadCaptures(rest[1]!));
+    mkdirSync(dirname(o.out), { recursive: true });
+    writeFileSync(o.out, formatMarketSheet(sheetRows(game, scan.rows)));
+    const flows = [...marketFromRows(scan.rows).values()].filter(m => m.buyPerHour).length;
+    console.log(`${scan.pages.join(" → ")} pages over ${scan.hours.toFixed(2)} h. ${scan.active} items with open orders, ${flows} with estimated supply. Written: ${o.out}`);
     return;
   }
 

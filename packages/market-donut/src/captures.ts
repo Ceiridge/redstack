@@ -87,6 +87,17 @@ const STAND_IN = /^\d+\.\d+(?:\.\d+)? (.+)$/;
 const ROMAN: Readonly<Record<string, number>> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
 const snake = (name: string) => name.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
+/** Orders omit the version prefix and pluralize names. Restrict these aliases
+ * to known replacement families: ordinary item names do not identify an ID. */
+function orderAlias(name: string): string | undefined {
+  if (STAND_IN.test(name)) return;
+  if (/^Buckets? of Sulfur Cube$/.test(name)) return "minecraft:sulfur_cube_bucket";
+  if (!/\b(Cinnabar|Sulfur|Poplar|Straw Beds?|Shelf Mushrooms?|Red Shrubs?|Cushions?|(?:Concrete|Wool) (?:Slabs?|Stairs))\b/.test(name)) return;
+  const id = snake(name).replace(/_shelves$/, "_shelf")
+    .replace(/_(slab|wall|log|sign|sapling|bed|mushroom|shrub|cushion|spike)s$/, "_$1");
+  return `minecraft:${id}`;
+}
+
 /**
  * The item a captured stack stands for, as the sheet writes it:
  * - a stand-in for a newer item ("26.3 Poplar Log") → that item,
@@ -205,12 +216,13 @@ export function readCaptures(pages: readonly CapturedPage[]): CaptureReading {
         if (lines.length) unread.set(p.title, [...(unread.get(p.title) ?? []), ...lines].slice(0, 12));
         continue;
       }
-      const item = capturedItemId(i);
+      const alias = kind === "orders" && !i.enchanted ? orderAlias(i.tooltip[0] ?? "") : undefined;
+      const item = alias ?? capturedItemId(i);
       if (!item) {
         skipped.set(kind, (skipped.get(kind) ?? 0) + 1);
         continue;
       }
-      const fromName = STAND_IN.test(i.tooltip[0] ?? "");
+      const fromName = !!alias || STAND_IN.test(i.tooltip[0] ?? "");
       prices.push({ item, kind, price: found.price, ...(found.open !== undefined ? { open: found.open } : {}), ...(found.delivered !== undefined ? { delivered: found.delivered, size: found.size! } : {}), time: p.time, at: `${p.title}#${i.slot}`, ...(fromName ? { fromName } : {}) });
     }
   }
@@ -249,7 +261,8 @@ export const MIN_FLOW_HOURS = 2;
  * Orders at or below the worth are left out: /sell pays the worth, so they
  * fill only by accident.
  */
-export function orderFlows(prices: readonly CapturedPrice[], worth: (item: string) => number | undefined = () => undefined): Map<string, OrderFlow> {
+export function orderFlows(prices: readonly CapturedPrice[], worth: (item: string) => number | undefined = () => undefined,
+  fullScans = false): Map<string, OrderFlow> {
   type Snapshot = { time: number; orders: Map<string, Map<string, number>>; lowest: number; pages: Set<string> };
   const page = (p: CapturedPrice) => `${p.time} ${p.at.split("#")[0]}`;
   // Order entries per page and item: was a page a search for the item?
@@ -294,7 +307,7 @@ export function orderFlows(prices: readonly CapturedPrice[], worth: (item: strin
     for (let n = 1; n < snaps.length; n++) {
       const a = snaps[n - 1]!;
       const b = snaps[n]!;
-      const complete = searched(a, item) && searched(b, item);
+      const complete = fullScans || (searched(a, item) && searched(b, item));
       anyComplete ||= complete;
       for (const key of new Set([...a.orders.keys(), ...b.orders.keys()])) {
         const price = Number(key.split("|")[0]);
@@ -326,16 +339,16 @@ export function orderFlows(prices: readonly CapturedPrice[], worth: (item: strin
  *   bound) when the captures show the order list at least MIN_FLOW_HOURS apart.
  * Other columns are kept.
  */
-export function mergeCaptured(rows: readonly MarketRow[], prices: readonly CapturedPrice[]): { rows: MarketRow[]; changed: string[] } {
+export function mergeCaptured(rows: readonly MarketRow[], prices: readonly CapturedPrice[], fullScans = false): { rows: MarketRow[]; changed: string[] } {
   type Row = { -readonly [K in keyof MarketRow]: MarketRow[K] };
   const by = new Map<string, Row>(rows.map((r) => [r.item, { ...r }]));
   const changed: string[] = [];
   const day = new Map<string, string>();
   for (const p of prices) {
-    const d = p.time.slice(0, 10);
+    const d = fullScans ? p.time : p.time.slice(0, 10);
     if ((day.get(`${p.kind} ${p.item}`) ?? "") < d) day.set(`${p.kind} ${p.item}`, d);
   }
-  const current = prices.filter((p) => p.time.slice(0, 10) === day.get(`${p.kind} ${p.item}`));
+  const current = prices.filter((p) => (fullScans ? p.time : p.time.slice(0, 10)) === day.get(`${p.kind} ${p.item}`));
   const set = (item: string, field: "worth" | "orderPrice" | "orderOpen" | "ahPrice", value: number, d: string) => {
     const r = by.get(item) ?? { item };
     if (r[field] !== value) changed.push(`${item.replace(/^minecraft:/, "")}: ${field} ${r[field] ?? "–"} → ${value}`);
@@ -358,7 +371,7 @@ export function mergeCaptured(rows: readonly MarketRow[], prices: readonly Captu
   }
   // Measured flows (worths are set): where they are known, the depth is a quarter hour of flow, because orders
   // ahead of an own order that fill within minutes do not set what it pays
-  const flows = new Map([...orderFlows(prices, (i) => by.get(i)?.worth)].filter(([, f]) => f.hours >= MIN_FLOW_HOURS && f.complete));
+  const flows = new Map([...orderFlows(prices, (i) => by.get(i)?.worth, fullScans)].filter(([, f]) => f.hours >= MIN_FLOW_HOURS && f.complete));
   for (const [item, list] of orders) {
     const depth = Math.max(ORDER_DEPTH, (flows.get(item)?.low ?? 0) / 4);
     // A page opened twice shows the same orders again, and in the general list an order can move to the next page
@@ -394,4 +407,37 @@ export function mergeCaptured(rows: readonly MarketRow[], prices: readonly Captu
     r.note = `${(r.note ?? "").replace(/; flow .*$/, "")}; flow ${k(f.low)}–${k(f.high)}/h over ${Math.round(f.hours)} h`.replace(/^; /, "");
   }
   return { rows: [...by.values()], changed };
+}
+
+/** Explicit full-market mode. Take the last page-1 run from each file so
+ * earlier searches do not count as additional orders. Contiguous pages are
+ * necessary but only the caller knows whether they reached the end. */
+export function compareOrderScans(rows: readonly MarketRow[], before: readonly CapturedPage[], after: readonly CapturedPage[]) {
+  function scan(pages: readonly CapturedPage[]) {
+    const orders = pages.filter(p => pageKind(p.title) === "orders");
+    const start = orders.map(p => p.title).lastIndexOf("Orders (Page 1)");
+    if (start < 0) throw new Error("Supply a full order scan starting on page 1.");
+    const run = new Map<number, CapturedPage>();
+    for (const p of orders.slice(start)) {
+      const n = Number(p.title.match(/\d+/)?.[0]);
+      if (n !== run.size && n !== run.size + 1) throw new Error(`Expected order page ${run.size + 1}, got ${p.title}.`);
+      run.set(n, p);
+    }
+    if (run.size < 2) throw new Error("Supply the entire order list, not a single page.");
+    const time = new Date(run.get(1)!.time).toISOString();
+    const reading = readCaptures([...run.values()]);
+    if (reading.unread.size || !reading.prices.length || reading.prices.some(p => p.delivered === undefined)) {
+      throw new Error("Check the order tooltips: each scan needs readable prices and delivery counts.");
+    }
+    const unique = new Map(reading.prices.map(p => [`${p.item}|${p.price}|${p.size}|${p.delivered}`, { ...p, time }]));
+    return { time, pages: run.size, prices: [...unique.values()] };
+  }
+  const a = scan(before), b = scan(after);
+  const hours = (Date.parse(b.time) - Date.parse(a.time)) / 3_600_000;
+  if (hours < MIN_FLOW_HOURS) throw new Error(`Supply scans in chronological order at least ${MIN_FLOW_HOURS} hours apart.`);
+  const active = new Set(b.prices.filter(p => p.open! > 0).map(p => p.item));
+  const base = rows.map(({ item, worth, ahPrice }) => ({ item, worth, ahPrice }));
+  const prices = [...a.prices, ...b.prices].filter(p => active.has(p.item));
+  const result = mergeCaptured(base, prices, true);
+  return { rows: result.rows, pages: [a.pages, b.pages], hours, active: active.size };
 }
