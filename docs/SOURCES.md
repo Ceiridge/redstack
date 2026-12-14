@@ -44,7 +44,7 @@ The entries below use the methods in `net.minecraft.world.level.block` in the 26
 | One beetroot crop | `BeetrootBlock`: 3 advances at 2/9 | +1 with probability 3/4. Reserve one seed. |
 | One torchflower or pitcher crop | `TorchflowerCropBlock`: 2 advances at 2/9. `PitcherCropBlock`: 4 at 1/3. | One meal per age. Supply a seed or pod each cycle. Count only the lower pitcher half. |
 | One cocoa pod or nether wart | `CocoaBlock`: 2 advances at 1/5. `NetherWartBlock`: 3 at 1/10. | Two meals for cocoa. No meal for wart. Reserve one bean or wart. |
-| One mature pumpkin or melon stem | `StemBlock`: 1/3 with all four adjacent fruit sites open | Break only the fruit. The stem returns to age 7. |
+| One mature pumpkin or melon stem | `StemBlock`: 1/4 with four open mud sites and wet corners | Break only the fruit. The stem returns to age 7. |
 | One cane or cactus base | `SugarCaneBlock` and `CactusBlock`: 16 ticks | A fence beside the growth cell prevents flowers. An open cactus needs prompt flower removal for the 10% bonus per cycle. |
 | One bamboo stalk or kelp base | `BambooStalkBlock`: 1/3. `KelpBlock`: 14%. | One meal gives 1–2 bamboo or one kelp. Cut each new tip. |
 | One twisting or weeping vine | `GrowingPlantHeadBlock`: 10% | Two free cells cap growth at one tip plus 0.826 bodies on average. Each drops a vine with probability 0.33. |
@@ -61,6 +61,10 @@ Each growth check succeeds with probability `1 / (floor(25/10) + 1)`.
 The field rows assume light level 9 or higher. Beetroots and torchflowers skip one check in three.
 For seven ages, the mean meal count is `2 + 6/16 + 1/64`.
 Six of sixteen pairs need a third feed. Only three consecutive +2 rolls need a fourth.
+
+The [Fabric soil probe](experiments/pumpkin-harvest.md) ruled out the full farmland bonus for repeated observer harvests.
+The stem and four wet corners give `1 + 3 + 4 × 3/4 = 7`. The four mud sites give no bonus.
+That gives `1 / (floor(25/7) + 1) = 1/4`, or 13.184 fruit per stem per hour.
 
 ## Loot and limits
 

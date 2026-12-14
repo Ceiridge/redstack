@@ -11,6 +11,9 @@ export interface FarmSource {
   evidence: string;
   unit: string;
   requirements: readonly string[];
+  /** Manual picks, breaks or placements required by this harvest method.
+   * Absence does not prove that an automatic design exists. */
+  playerActionsPerHour?: number;
 }
 
 type State = Readonly<Record<string, string>>;
@@ -190,8 +193,10 @@ interface Rule extends Harvest {
 }
 
 const field = "Light ≥9. Center of hydrated 3×3 farmland. Keep the same crop out of the eight adjacent cells.";
-// CropBlock#getGrowthSpeed: 1 + 3 + 8 × 3/4 = 10. No crowding penalty.
-const ticksPerAge = Math.floor(25 / 10) + 1;
+// CropBlock#getGrowthSpeed: wet center, no crowding penalty. A fruit turns
+// farmland into dirt before the observer fires (experiments/pumpkin-harvest.md).
+const growthChecks = (wetNeighbors: number) => Math.floor(25 / (1 + 3 + wetNeighbors * 3 / 4)) + 1;
+const ticksPerAge = growthChecks(8);
 // At age 7, P(needs >2 meals) = 6/16 and P(needs >3) = 1/64.
 const cropMeals = 2 + 6 / 16 + 1 / 64;
 
@@ -235,8 +240,8 @@ const rules: Rule[] = [
   ...(["pumpkin", "melon"] as const).map(block => ({
     block, name: block === "pumpkin" ? "Pumpkin" : "Melon slices", ticking: `${block}_stem[age=7]`,
     unit: "one mature stem with four fruit sites",
-    needs: `${field} Leave all four cardinal cells open for fruit. Break only the fruit. The stem returns to age 7.`,
-    natural: { ticks: ticksPerAge, why: "StemBlock.randomTick: 1/3, all four directions valid. AttachedStemBlock.updateShape resets the stem" },
+    needs: "Light ≥9. Hydrate the center and corners. Leave all four mud sites open for fruit. Keep adjacent cells free of stems. Break only the fruit.",
+    natural: { ticks: growthChecks(4), why: "StemBlock.randomTick: 1/4 with four wet corners and four mud sites. AttachedStemBlock.updateShape restores age 7" },
   })),
   {
     block: "sugar_cane", name: "Sugar cane", unit: "one rooted column",
@@ -377,6 +382,7 @@ export function farmSources(game: GameData): FarmSource[] {
       sources.push({
         id: `source:${rule.id ?? rule.block}${natural ? "" : "/bonemeal"}`,
         name: `${rule.name}${natural ? "" : " (bone meal)"}`, unit: rule.unit,
+        playerActionsPerHour: cycles * (Number(!!rule.pick) + Number(!!rule.replant) + Number(rule.block === "clay")),
         inputsPerHour, outputsPerHour, basis: natural ? "game-mechanic" : "estimate",
         evidence: `Java ${game.version}: ${cycle.why}. ${pace}. Loot: ${[...new Set(tables)].join(", ")}.`,
         requirements,

@@ -125,8 +125,12 @@ test("Java 26.3 jar: net harvest, feed demand, multiple drops and per-unit growt
   close(output("beetroots/bonemeal", "beetroot"), 900);
   close(output("nether_wart"), randomTicks / 30 * 2);
   close(output("cocoa", "cocoa_beans"), randomTicks / 10 * 2);
-  close(output("pumpkin"), randomTicks / 3);
-  close(output("melon", "melon_slice"), randomTicks / 3 * 5);
+  // Only the center and corners stay tilled after repeated harvests.
+  close(output("pumpkin"), randomTicks / 4);
+  close(output("melon", "melon_slice"), randomTicks / 4 * 5);
+  assert.equal(rows.filter(r => r.playerActionsPerHour === 0).length, 19);
+  close(find(rows, "clay").playerActionsPerHour!, 2 * randomTicks * 0.17578125);
+  close(find(rows, "wheat").playerActionsPerHour!, randomTicks / 21);
   close(output("bamboo"), randomTicks / 3);
   close(output("bamboo/bonemeal", "bamboo"), 5400);
   close(output("kelp"), randomTicks * 0.14);
