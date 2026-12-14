@@ -26,11 +26,15 @@ import { zipTexts } from "./zip.js";
 import { mechanics } from "./mechanics.js";
 import { parseTrade } from "./trades.js";
 import { piglinBarter } from "./barter.js";
+import { type EntityLoot, entityLoot } from "./entity-loot.js";
+import { type CraftGrid, ingredientGrid } from "./grids.js";
 
 export * from "./zip.js";
 export * from "./mechanics.js";
 export * from "./trades.js";
 export * from "./sources.js";
+export * from "./entity-loot.js";
+export * from "./grids.js";
 
 export type RecipeKind = "crafting" | "smelting" | "blasting" | "smoking" | "campfire" | "stonecutting" | "smithing" | "brewing";
 
@@ -45,6 +49,8 @@ export interface GameData {
   readonly skipped: ReadonlyMap<string, number>;
   /** Occupied slots for single-ingredient recipes. Slot zero is top left. */
   readonly grids: ReadonlyMap<string, readonly [string, string, string]>;
+  readonly ingredientGrids: ReadonlyMap<string, CraftGrid>;
+  readonly entityLoot: EntityLoot;
   /** Raw block and interaction loot by table id, e.g. minecraft:blocks/wheat. */
   readonly lootTables: ReadonlyMap<string, string>;
 }
@@ -261,6 +267,7 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
   const tags = resolveTags(raw);
   const conversions: Conversion[] = [];
   const grids = new Map<string, [string, string, string]>();
+  const ingredientGrids = new Map<string, CraftGrid>();
   const skipped = new Map<string, number>();
   for (const [path, text] of files) {
     if (!path.startsWith(recipePrefix) || !path.endsWith(".json")) continue;
@@ -270,12 +277,10 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
     if ("skipped" in c) skipped.set(c.skipped, (skipped.get(c.skipped) ?? 0) + 1);
     else {
       conversions.push(c);
-      if (c.inputs.length === 1 && (raw.type === "minecraft:crafting_shaped" || raw.type === "minecraft:crafting_shapeless")) {
-        const n = c.inputs[0]!.count;
-        const pattern = raw.pattern as string[] | undefined;
-        const row = (y: number) => pattern ? (pattern[y] ?? "").replace(/[^ ]/g, "X").replaceAll(" ", ".").padEnd(3, ".")
-          : "X".repeat(n).padEnd(9, ".").slice(y * 3, y * 3 + 3);
-        grids.set(id, [row(0), row(1), row(2)]);
+      if (raw.type === "minecraft:crafting_shaped" || raw.type === "minecraft:crafting_shapeless") {
+        const grid = ingredientGrid(c, raw, i => options(i, tags, id));
+        ingredientGrids.set(id, grid);
+        if (c.inputs.length === 1) grids.set(id, [grid[0].replaceAll("A", "X"), grid[1].replaceAll("A", "X"), grid[2].replaceAll("A", "X")]);
       }
     }
   }
@@ -320,7 +325,9 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
   for (const c of conversions) for (const slot of c.inputs) for (const item of slot.options) items.add(item);
   for (const fuel of FUELS) items.add(fuel.item);
   conversions.sort((a, b) => a.id.localeCompare(b.id));
-  return { version, conversions, tags, skipped, items, grids, lootTables };
+  const loot = entityLoot(files);
+  for (const drop of loot.drops) for (const item of Object.keys(drop.outputs)) items.add(item);
+  return { version, conversions, tags, skipped, items, grids, ingredientGrids, lootTables, entityLoot: loot };
 }
 
 /** Reads recipes, item tags and loot from a vanilla server jar (versions/<v>/server-<v>.jar) */
@@ -328,7 +335,7 @@ export function loadGameData(jarPath: string): GameData {
   const zip = readFileSync(jarPath);
   const files = zipTexts(zip, [
     "data/minecraft/recipe/", "data/minecraft/tags/item/", "data/minecraft/villager_trade/",
-    `${lootPrefix}gameplay/piglin_bartering.json`, `${lootPrefix}blocks/`, `${lootPrefix}harvest/`, "version.json",
+    `${lootPrefix}gameplay/piglin_bartering.json`, `${lootPrefix}blocks/`, `${lootPrefix}harvest/`, `${lootPrefix}entities/`, "version.json",
   ]);
   if (![...files.keys()].some((k) => k.startsWith("data/minecraft/recipe/"))) {
     throw new Error(`${jarPath} has no recipes. Use the game jar in versions/<v>/server-<v>.jar, not the launcher jar.`);
