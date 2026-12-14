@@ -177,16 +177,13 @@ export async function searchCommand(modulePath: string, names: readonly string[]
     mkdirSync(dir, { recursive: true });
     writeFileSync(resolve(dir, file), JSON.stringify(data, null, 2));
   };
-  const search = searchVariants(Object.fromEntries(selected.map((key) => [key, all[key]!])), {
+  const result = await searchVariants(Object.fromEntries(selected.map((key) => [key, all[key]!])), {
     item: opts.item?.includes(":") ? opts.item : opts.item ? `minecraft:${opts.item}` : "",
     minRate: opts["min-rate"] === undefined ? undefined : Number(opts["min-rate"]),
     maxFootprint: opts["max-footprint"] === undefined ? undefined : Number(opts["max-footprint"]),
     limit: opts.limit === undefined ? undefined : Number(opts.limit),
     rank: opts.rank,
   }, opts.backend ? makeBackend(opts.backend) : undefined, save);
-  // mc-tick unrefs its worker and pipes. Keep Node alive while a native answer is outstanding.
-  const keepAlive = opts.backend === "mc-tick" ? setInterval(() => {}, 60_000) : undefined;
-  const result = await search.finally(() => clearInterval(keepAlive));
   save("search.json", result);
   console.log(opts.json ? JSON.stringify(result, null, 2) : formatSearch(result));
   return result.ranked.length > 0;

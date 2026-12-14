@@ -64,7 +64,7 @@ export function poweredState(descriptor: string): boolean {
 
 /**
  * Native processes kept for many runs: each runs the tool with `--serve` (one JSON request per line, one answer per
- * line). Up to one per core minus one, started on demand. They do not keep Node alive; when Node exits, their stdin
+ * line). Up to one per core minus one, started on demand. Idle workers do not keep Node alive; on exit their stdin
  * closes and they end.
  */
 class NativePool {
@@ -142,12 +142,18 @@ class NativeWorker {
     this.#child.on("exit", (code) => fail(new Error(`mc-tick: the tool exited (code ${code})`)));
   }
 
-  send(request: unknown): Promise<NativeResponse> {
-    return new Promise((resolve, reject) => {
-      if (!this.alive) return reject(new Error("mc-tick: the tool is not running"));
-      this.#pending = { resolve, reject };
-      this.#child.stdin.write(`${JSON.stringify(request)}\n`);
-    });
+  async send(request: unknown): Promise<NativeResponse> {
+    if (!this.alive) throw new Error("mc-tick: the tool is not running");
+    // A pending Promise alone cannot keep a command-line process alive.
+    this.#child.ref();
+    try {
+      return await new Promise<NativeResponse>((resolve, reject) => {
+        this.#pending = { resolve, reject };
+        this.#child.stdin.write(`${JSON.stringify(request)}\n`);
+      });
+    } finally {
+      this.#child.unref();
+    }
   }
 }
 
@@ -250,7 +256,8 @@ export class McTickBackend implements TestBackend, SignalTracer {
     if (s.actions.some((x) => x.type === "hopper-minecart")) out.push("hopper minecarts are not supported");
     if (s.measure.player) out.push("mc-tick has no players: items picked up by the AFK player cannot be counted");
     if (s.measure.groups && Object.keys(s.measure.groups).length) out.push("per-group counts (measure.groups) are not supported");
-    if (s.actions.some((x) => x.type === "hold-use" || x.type === "stop-use" || x.type === "throw" || x.type === "open-chest")) out.push("mc-tick has no players: use Fabric for player actions");
+    if (s.actions.some((x) => x.type === "hold-use" || x.type === "resume-use" || x.type === "stop-use" || x.type === "throw" || x.type === "open-chest")) out.push("mc-tick has no players: use Fabric for player actions");
+    if (s.actions.some((x) => x.type === "chunk-reload" || x.type === "server-restart")) out.push("world recovery needs the Fabric backend");
     if (s.actions.some((x) => x.type === "set")) out.push('"set" actions are not supported yet');
     // Drops spawn stack entities at a cell's centre (native `drop`); feeds (drops on a timer) are not supported yet
     if (s.feeds.length) out.push("feeds (items dropped on a timer) are not supported");
