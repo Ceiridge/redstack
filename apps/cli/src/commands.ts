@@ -28,6 +28,7 @@ import { compareReportsCommand, readReport } from "./compare-reports-command.js"
 import { searchCommand } from "./search-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { profitCommand } from "./profit-command.js";
+import { findCommand } from "./find-command.js";
 import { discoverCommand } from "./discover-command.js";
 import { exitCode, releaseCommand } from "./release-command.js";
 import { testCommand } from "./test-command.js";
@@ -39,6 +40,7 @@ export async function run(cmd: Command, target: string, rest: string[], values: 
   if (values["server-dir"]) process.env["REDSTACK_SERVER_DIR"] = resolve(values["server-dir"]);
   if (cmd === "diff") return diffCommand(target, rest[0]!, values);
   if (cmd === "profit") return profitCommand([target, ...rest], values);
+  if (cmd === "find") return findCommand([target, ...rest], values);
   if (cmd === "discover") return discoverCommand(target, values);
   if (cmd === "trim") {
     process.exitCode = await trimCommand(target, rest, values) ? 0 : 1;

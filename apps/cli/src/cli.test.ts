@@ -43,6 +43,34 @@ it("accepts named examples and explicit paths, and keeps previews away from publ
   assert.deepEqual(short, await targets("test", "scenarios", ["hopper-line-throughput"], {}));
 });
 
+it("compares the full catalog, a shared smoker workshop and finite orders against the same market", {
+  skip: !process.env.REDSTACK_GAME_JAR && "Set REDSTACK_GAME_JAR to the 26.3 game JAR.",
+}, () => {
+  const dir = mkdtempSync(join(tmpdir(), "redstack-find-"));
+  try {
+    writeFileSync(join(dir, "market.csv"), [
+      "item,worth,order_price,order_open,order_per_day",
+      "paper,,430,500000,2334392", "sugar_cane,60,381,500000,1552534", "pumpkin,72,81,500000,16788971",
+      "pumpkin_seeds,24,,,", "kelp,24,47,84749416,", "coal_block,330,925,773094,", "dried_kelp_block,750,,,",
+      "iron_ingot,15,1500,10000,16422", "shears,12,200,1000,", "name_tag,600,,,",
+    ].join("\n"));
+    writeFileSync(join(dir, "orders.jsonl"), JSON.stringify({ title: "Orders (Page 1)", time: "2026-12-11T16:24:13Z",
+      items: [{ slot: 1, id: "minecraft:shears", count: 1, tooltip: ["Shears", "$ 10.2K each", "6/832 Delivered"] }] }));
+    const report = JSON.parse(cli(["find", "--market", "market.csv", "--assume", "kelp=47@57600,coal_block=925@720",
+      "--capture", "orders.jsonl", "--json"], dir));
+    assert.ok(report.layouts.some((l: { id: string }) => l.id === "kelp-smoker-station-compact-80-5h"));
+    assert.equal(report.baseline.combined.profitPerHour, 1137780);
+    assert.equal(report.scenario.combined.optimal, true);
+    assert.ok(Math.abs(report.scenario.combined.profitPerHour - 2497116) < 1e-6);
+    assert.ok(Math.abs(report.scenario.workshopOnly.profitPerHour - 1359336) < 1e-6);
+    assert.equal(report.snapshot.batches[0].sold, 342);
+    assert.equal(report.snapshot.batches[0].profit, 2441880);
+    assert.equal(report.snapshot.batches[0].jobs[0].craft, "craft:shears");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it("generates both loader probes and simulates a two-input production stop", () => {
   const probes = JSON.parse(cli(["stress", "hub", "--list", "-j"])) as { name: string }[];
   assert.equal(probes.filter(p => p.name.includes("swaps")).length, 2);

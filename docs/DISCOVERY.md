@@ -2,6 +2,7 @@
 
 `discover` ranks harvest methods before you write a farm. The result gives you a target for a TypeScript design.
 `profit` compares existing builds. `optimize` assigns them to sites.
+Use [`find`](SITE-SEARCH.md) for mixed sites and short trades.
 
 ## Run a study
 

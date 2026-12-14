@@ -16,7 +16,7 @@ async function main(args: string[]) {
   }
   if (cmd === "list" && !input) return listExamples(values.json);
   if (cmd === "profit" && values.all && input) throw new Error("Choose explicit designs or use --all for the production examples.");
-  const name = input ?? (cmd === "discover" || cmd === "profit" && values.all ? "all" : cmd === "catalog" ? "list" : cmd === "test" && values.list ? "scenarios" : undefined);
+  const name = input ?? (cmd === "discover" || cmd === "find" || cmd === "profit" && values.all ? "all" : cmd === "catalog" ? "list" : cmd === "test" && values.list ? "scenarios" : undefined);
   if (!name) throw new Error(help(cmd));
   if (["discover", "check", "flow", "build", "render", "all", "interfaces", "preflight", "simulate", "economy", "optimize", "inspect", "list"].includes(cmd) && argsAfterTarget.length) {
     throw new Error(`Unexpected argument "${argsAfterTarget[0]}". Use "redstack ${cmd} --help".`);

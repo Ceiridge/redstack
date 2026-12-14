@@ -7,12 +7,13 @@ const examples = fileURLToPath(new URL("../../../examples/dist/", import.meta.ur
 const aliases = new Map([["hub", "pumpkin-carving-hub-v2"], ["station", "pumpkin-carving-station"]]);
 const suiteCommands = new Set(["test", "repair", "trim", "shrink", "squeeze", "probe", "search"]);
 
-// Complete production examples, one module per design. Omit test rigs,
-// partial extensions and duplicate exports such as name-tag-hub-2.
+// Complete production examples, including distinct layouts in one module.
 const production = [
   "pumpkin-carving-hub-v2", "pumpkin-carving-station", "pumpkin-carving-hub",
   "compact-moss", "cactus-farm", "sugar-cane-shuttle", "cane-harvest", "pumpkin-harvest", "raid-farm",
   "kelp-farm", "kelp-twin", "kelp-smoker-station", "kelp-factory-v2-1", "kelp-factory-v2-2", "kelp-factory-v2-6",
+  ...["Stack40", "Stack80", "Bank20", "Bank40", "Bank80", "Compact20", "Compact40", "Compact80"]
+    .map(variant => `kelp-smoker-station#station${variant}`),
   "name-tag-hub-1", "name-tag-hub-2", "name-tag-hub-4", "compost-bank", "water-composter", "auto-console", "stone-bricks",
 ];
 
@@ -66,10 +67,10 @@ async function suite(input: string, names: string[]) {
 
 export async function targets(cmd: Command, input: string, args: string[], values: Options) {
   let target = input, rest = args;
-  if (cmd === "profit" && values.all) {
-    const paths = production.map(name => join(examples, `${name}.js`));
+  if (cmd === "profit" && values.all || cmd === "find" && input === "all") {
+    const paths = production.map(moduleTarget);
     return { target: paths[0]!, rest: paths.slice(1) };
-  } else if (cmd === "compare" || cmd === "diff" || cmd === "profit") {
+  } else if (cmd === "compare" || cmd === "diff" || cmd === "profit" || cmd === "find") {
     if (cmd === "diff" && args.length !== 1) throw new Error("Specify two designs or schematic files.");
     target = moduleTarget(input);
     rest = args.map(moduleTarget);

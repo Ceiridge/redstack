@@ -29,6 +29,22 @@ import { ORDER_DEPTH } from "./captures.js";
 /** Tax the maker of an order or AH listing pays on its value; whoever fills it pays nothing (user, 2026-12-11) */
 export const MAKER_TAX = 0.02;
 
+/** An explicit what-if replaces both the inferred seller floor and the flow. */
+export function assumedOrders(spec: string) {
+  const orders = new Map<string, { buyPrice: number; maxBuyPerHour: number }>();
+  for (const pair of spec.split(",")) {
+    const m = /^(?:minecraft:)?([a-z0-9_]+)=([\d.]+)@([\d.]+)$/.exec(pair);
+    const item = `minecraft:${m?.[1]}`;
+    const buyPrice = Number(m?.[2]) * (1 + MAKER_TAX);
+    const maxBuyPerHour = Number(m?.[3]);
+    if (!m || orders.has(item) || ![buyPrice, maxBuyPerHour].every(n => Number.isFinite(n) && n > 0)) {
+      throw new Error("Specify each purchase once as item=orderPrice@itemsPerHour, e.g. kelp=47@57600.");
+    }
+    orders.set(item, { buyPrice, maxBuyPerHour });
+  }
+  return orders;
+}
+
 export const donutProfile: MarketProfile = {
   id: "donutsmp",
   name: "DonutSMP",

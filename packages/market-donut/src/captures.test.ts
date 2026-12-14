@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { amountsIn, capturedItemId, mergeCaptured, orderFlows, pageKind, parseCaptures, readCaptures } from "./captures.js";
+import { amountsIn, capturedItemId, mergeCaptured, orderBook, orderFlows, pageKind, parseCaptures, readCaptures } from "./captures.js";
 
 // Tooltips as captured on DonutSMP, 2026-12-07 (shortened)
 const nav = { slot: 53, id: "minecraft:arrow", count: 1, tooltip: ["Next page", "Click to view next page"] };
@@ -35,6 +35,15 @@ const pages = parseCaptures(
     ] },
   ].map((p) => JSON.stringify(p)).join("\n"),
 );
+
+test("the order book counts moving orders once and ignores completed orders and older days", () => {
+  const prices = readCaptures(pages).prices;
+  const meal = prices.find(p => p.item === "minecraft:bone_meal")!;
+  const book = orderBook([...prices, { ...meal, open: 100, at: "Orders (Page 2)#2" },
+    { ...meal, price: 99, time: "2026-12-06T15:00:00Z" }]);
+  assert.deepEqual([...book.tiers], [["minecraft:bone_meal", [{ price: 64, count: 100 }, { price: 62.61, count: 1505000 }]]]);
+  assert.throws(() => orderBook([]), /Capture order/);
+});
 
 test("pages are told apart by their title", () => {
   assert.equal(pageKind("Item Prices (Page 12)"), "worth");

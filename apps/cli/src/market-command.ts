@@ -17,6 +17,7 @@
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { pricedInputs } from "./economy-command.js";
 import {
   type Chain,
   type Conversion,
@@ -157,11 +158,13 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
   const path = o.market ?? DEFAULT_SHEET;
   if (!existsSync(path)) throw new Error(`No market sheet at ${path}. Create one with "redstack market sheet" and fill in prices.`);
   const rows = loadMarketSheet(path);
-  const market: Map<string, ItemMarket> = marketFromRows(rows);
+  const trades = sub === "crafts" || sub === "chains";
+  const rawMarket = marketFromRows(rows);
+  const market: Map<string, ItemMarket> = trades ? pricedInputs(rawMarket, game) : rawMarket;
   const mode: SellMode = o.top ? "top" : "bulk";
   // Trades need a player, run out after max_uses and get dearer: as unlimited conversions at base price they loop
   const used = game.conversions.filter((c) => (!o.automatic || c.automatic) && (o.trading || c.kind !== "trading"));
-  const v: Valuation = valueItems(used, FUELS, market, { mode, sellerFloor: true });
+  const v: Valuation = valueItems(used, FUELS, market, { mode, sellerFloor: !trades });
   const header = `Game data ${game.version} (${used.length} conversions), prices ${path} (${rows.length} items), selling: ${mode === "bulk" ? "server shop only (any amount)" : "top buy orders too (limited amounts)"}${o.automatic ? ", automatic conversions only" : o.trading ? ", villager trades at base price" : ", no villager trades"}`;
   if (!v.converged) console.warn(`Values still changed after ${v.rounds} rounds: a loop gains every round (check the prices of ${[...market.keys()].slice(0, 3).join(", ")}…).`);
 
@@ -208,7 +211,7 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
       return;
     }
     console.log(header);
-    console.log("Buy every input with an own order at the top order price (plus the maker's 2 % tax), convert once, sell the result.");
+    console.log("Buy at the taxed bid or sustained seller floor unless observed filling. Convert once and sell. See find for machine limits.");
     console.log("runs/h: what the measured order flow carries (the scarcest input or limited output), shared with every other trader; – = not measured: capture the item's orders twice, hours apart.\n");
     const out: string[][] = [["conversion", "inputs", "cost", "sells for", "margin", "return", "runs/h", "profit/h", "station"]];
     for (const m of ms) {
@@ -236,7 +239,7 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
       return;
     }
     console.log(header);
-    console.log("Buy the inputs with an own order at the top order price (plus the maker's 2 % tax, at least what sellers get elsewhere), make every intermediate that is cheaper to make than to buy, sell the end product.");
+    console.log("Buy at the taxed bid or sustained seller floor unless observed filling. Make cheaper intermediates and sell the product.");
     console.log("runs: conversion runs per item sold, over all steps (the work; hand crafting time is not modelled). items/h: what the measured order flows carry (scarcest bought input or limited sale), shared with every other trader; – = not measured.\n");
     const row = (c: Chain) => [
       short(c.product),

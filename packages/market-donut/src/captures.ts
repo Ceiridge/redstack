@@ -131,6 +131,33 @@ export interface CapturedPrice {
   readonly fromName?: boolean;
 }
 
+/** Finite sell opportunities. A moving or reopened order is not new demand.
+ * The UI has no order ID. Collapse indistinguishable orders conservatively. */
+export function orderBook(prices: readonly CapturedPrice[]) {
+  const orders = prices.filter(p => p.kind === "orders" && p.size !== undefined && p.open !== undefined);
+  if (!orders.length) throw new Error("Capture order pages with prices and remaining quantities.");
+  const latest = new Map<string, CapturedPrice>();
+  const times = orders.map(p => p.time).sort();
+  const day = times.at(-1)!.slice(0, 10);
+  for (const p of orders) {
+    if (!p.time.startsWith(day)) continue;
+    const key = `${p.item}|${p.price}|${p.size}`;
+    const prev = latest.get(key);
+    if (!prev || p.open! < prev.open!) latest.set(key, p);
+  }
+  const byItem = new Map<string, Map<number, number>>();
+  for (const p of latest.values()) {
+    const open = Math.floor(p.open!);
+    if (open <= 0 || p.price <= 0) continue;
+    const tiers = byItem.get(p.item) ?? new Map<number, number>();
+    tiers.set(p.price, (tiers.get(p.price) ?? 0) + open);
+    byItem.set(p.item, tiers);
+  }
+  const tiers = new Map([...byItem].map(([item, levels]) =>
+    [item, [...levels].sort(([a], [b]) => b - a).map(([price, count]) => ({ price, count }))]));
+  return { from: times.find(t => t.startsWith(day))!, to: times.at(-1)!, tiers };
+}
+
 export interface CaptureReading {
   readonly prices: readonly CapturedPrice[];
   /** Tooltip lines with an amount that no rule read, per page title */

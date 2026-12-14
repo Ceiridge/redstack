@@ -41,6 +41,7 @@ See [planning from output targets](FARM-PLANNING.md).
 - [x] Generate one-ingredient craft lines from the game grid. Test the exported line on Fabric.
 - [x] Generate [seeded rows](designs/multi-craft.md) for several ingredients and high output counts.
 - [x] Compare [harvest methods](DISCOVERY.md) with a built farm or a matching Fabric rate test.
+- [x] [Search one AFK site](SITE-SEARCH.md) with shared purchases and extra machines. Price small orders by remaining quantity.
 - [x] Check [pumpkin harvest](experiments/pumpkin-harvest.md) at two sizes and correct the growth model for repeated harvests.
 - [x] Check [drop paths](PHYSICAL-CHECKS.md) with evidence from earlier experiments.
 - [x] Generate stress tests for both loaders, their supply and the intake.

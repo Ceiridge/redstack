@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { type Process, type Quote, conversionMargins } from "@redstack/economy";
+import { gameDataFromFiles } from "@redstack/recipes";
+import { pricedInputs } from "./economy-command.js";
+import { bidTest, searchSite, siteMarket } from "./find-command.js";
+import { fillBook, scanBatches } from "./order-batches.js";
+
+const mc = (id: string) => `minecraft:${id}`;
+const game = gameDataFromFiles("26.3", new Map([
+  ["data/minecraft/recipe/pumpkin_seeds.json", JSON.stringify({
+    type: "minecraft:crafting_shapeless", ingredients: [mc("pumpkin")], result: { id: mc("pumpkin_seeds"), count: 4 },
+  })],
+  ["data/minecraft/recipe/iron_ingot_from_iron_block.json", JSON.stringify({
+    type: "minecraft:crafting_shapeless", ingredients: [mc("iron_block")], result: { id: mc("iron_ingot"), count: 9 },
+  })],
+  ["data/minecraft/recipe/shears.json", JSON.stringify({
+    type: "minecraft:crafting_shaped", key: { X: mc("iron_ingot") }, pattern: [" X", "X "], result: { id: mc("shears") },
+  })],
+]));
+const q = (id: string, values: Partial<Quote> = {}): Quote => ({
+  item: mc(id), source: "test", asOf: new Date(0), channel: "shop", ...values,
+});
+const market = (...quotes: Quote[]) => new Map(quotes.map(v => [v.item, v]));
+const limits = { hours: 1, uptime: 1, share: 1, modules: 1, units: 0, recovery: 1, limit: 5, stacks: undefined, capital: undefined };
+const keep = (p: Process) => p;
+const workshop = { stations: { crafting: 2 } };
+
+it("uses the sustained seller floor for craft margins but honors observed fills", () => {
+  for (const observed of [false, true]) {
+    const m = pricedInputs(new Map([
+      [mc("pumpkin"), { buy: 82.62, buyPerHour: 10, buyObserved: observed }],
+      [mc("pumpkin_seeds"), { sell: [{ price: 24, channel: "shop" }, { price: 200, channel: "orders", perHour: 0 }] }],
+    ]), game);
+    const [craft] = conversionMargins(game.conversions, [], m, "bulk");
+    assert.equal(craft!.inputCost, observed ? 82.62 : 96);
+  }
+});
+
+it("tests low bids only where measured supply exists and keeps the original caps", () => {
+  const base = market(q("pumpkin", { buyPrice: 96, maxBuyPerHour: 31 }), q("pumpkin_seeds", { sellPrice: 24 }), q("iron_ingot"));
+  const variant = bidTest(base, new Map([[mc("pumpkin"), { buy: 82.62 }], [mc("iron_ingot"), { buy: 50 }]]));
+  assert.equal(variant.discounts.length, 1);
+  assert.equal(variant.market.get(mc("iron_ingot"))!.buyPrice, undefined);
+  assert.equal(base.get(mc("pumpkin"))!.buyPrice, 96);
+  const plan = searchSite(game, [], variant.market, workshop, limits, keep).combined;
+  assert.equal(plan.purchases[mc("pumpkin")], 31);
+  assert.ok(Math.abs(plan.profitPerHour - 31 * 13.38) < 1e-6);
+});
+
+it("keeps taxed what-if purchases apart from measured supply and shares the market across modules", () => {
+  const quotes = market(q("kelp"), q("coal_block"), q("dried_kelp_block", { sellPrice: 750 }),
+    q("paper", { sellPrice: 430, maxSellPerHour: 5292 }));
+  const base = siteMarket(quotes, 0.5);
+  const scenario = siteMarket(quotes, 0.5, "kelp=47@57600,coal_block=925@720");
+  assert.equal(base.get(mc("kelp"))!.buyPrice, undefined);
+  assert.equal(scenario.get(mc("coal_block"))!.buyPrice, 943.5);
+  assert.throws(() => siteMarket(quotes, 1, "kelp=47@1,kelp=47@2"), /once/);
+  assert.throws(() => siteMarket(quotes, 1, "coal=47@2"), /market sheet/);
+  const smoker = { id: "smoker", name: "smoker", site: { needsPlayerNearby: true },
+    inputsPerHour: { [mc("kelp")]: 57600, [mc("coal_block")]: 720 }, outputsPerHour: { [mc("dried_kelp_block")]: 6400 } };
+  const paper = { ...smoker, id: "paper", inputsPerHour: {}, outputsPerHour: { [mc("paper")]: 2646 } };
+  const search = (quotes: Map<string, Quote>, options = {}) => searchSite(game, [smoker, paper], quotes, workshop,
+    { ...limits, modules: 3, hours: 5, ...options }, keep).combined;
+  assert.equal(search(base).profitPerHour, 1137780);
+  const joint = search(scenario);
+  assert.equal(joint.profitPerHour, 2497116);
+  assert.equal(joint.capital, 17203320);
+  assert.equal(joint.stacksPerHour, (57600 + 720 + 6400 + 2646) / 64);
+  assert.equal(search(scenario, { capital: 17203319 }).profitPerHour, 1137780);
+  assert.equal(search(scenario, { stacks: 100 }).profitPerHour, 1137780);
+  assert.equal(search(scenario, { modules: 1, uptime: 0.5 }).profitPerHour, 679668);
+});
+
+it("limits the whole workshop by input cash and handling including nonstackable output", () => {
+  const prices = market(q("iron_ingot", { buyPrice: 1530, maxBuyPerHour: 684 }), q("shears", { sellPrice: 10200 }));
+  const find = (options = {}) => searchSite(game, [], prices, workshop, { ...limits, ...options }, keep).workshopOnly;
+  assert.equal(find().profitPerHour, 2441880);
+  assert.equal(find({ hours: 2, capital: 6120 }).profitPerHour, 7140);
+  assert.equal(find({ stacks: 33 }).profitPerHour, 32 * 7140);
+});
+
+it("counts a tiny high bid once and values surplus only at the shop", () => {
+  const tiers = [{ count: 1, price: 100 }, { count: 4, price: 9 }, { count: 100, price: 1 }];
+  assert.equal(fillBook(tiers, 10, 4).revenue, 156);
+  assert.equal(fillBook(tiers.slice(0, 2), 10, 0).sold, 5);
+  const result = scanBatches(game, workshop, limits, new Map([[mc("pumpkin_seeds"), tiers]]),
+    market(q("pumpkin", { buyPrice: 30, maxBuyPerHour: 50 }), q("pumpkin_seeds", { sellPrice: 4 })), new Map(), keep);
+  assert.equal(result.batches[0]!.profit, 97);
+  assert.equal(result.batches[0]!.made, 4);
+});
+
+it("rounds intermediate crafts up, respects fixed setups and separates bids without a supply rate", () => {
+  const scan = (lanes: number, measured: boolean) => scanBatches(game, { stations: { crafting: lanes } }, limits,
+    new Map([[mc("shears"), [{ count: 5, price: 100 }]]]),
+    market(q("iron_block", measured ? { buyPrice: 150, maxBuyPerHour: 2 } : {})),
+    new Map([[mc("iron_block"), { buy: 150 }]]), keep);
+  assert.deepEqual(scan(1, true).batches, []);
+  const report = scan(2, false);
+  assert.deepEqual(report.batches, []);
+  // Four shears use one block. The fifth needs a second block and loses 50.
+  assert.equal(report.leads[0]!.profit, 250);
+  assert.deepEqual(scan(2, true).batches[0]!.jobs.map(j => j.runs), [1, 4]);
+});

@@ -122,7 +122,7 @@ export function workshopSeconds(w: Workshop, limits?: ItemRates): ItemRates {
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
 /** Standalone estimates for the feed arrangements in stdlib. Use the actual ingredient choice, before fuel. */
-function cycle(c: Conversion, w: Workshop, inputs: ItemRates, outputs: ItemRates, fuel: number): Pick<Recipe, "seconds" | "basis"> {
+export function processingCycle(c: Conversion, w: Workshop, inputs: ItemRates, outputs: ItemRates, fuel: number): Pick<Recipe, "seconds" | "basis"> {
   const override = w.recipeSeconds?.[c.id] ?? w.handSeconds?.[c.kind] ?? w.seconds?.[c.kind];
   if (typeof override === "number") return { seconds: override, basis: "estimate" };
   if (override) return { seconds: override.seconds, basis: "measured" };
@@ -257,7 +257,7 @@ export function processingSteps(farms: readonly Process[], conversions: readonly
         if (result.length >= 300) throw new Error(`More than 300 processing options at ${c.id}. Narrow the price sheet or processor kinds.`);
         result.push({
           id: `run:${result.length}:${c.id}`, name: c.id,
-          recipe: { id: c.id, station, ...cycle(c, workshop, inputs, outs, n), yieldBasis: c.basis,
+          recipe: { id: c.id, station, ...processingCycle(c, workshop, inputs, outs, n), yieldBasis: c.basis,
             ...(c.maxRunsPerHour !== undefined && { maxRunsPerHour: c.maxRunsPerHour }),
             ingredients: Object.keys(inputs), products: c.mixed ? Object.keys(c.outputs) : Object.keys(c.outputs).slice(0, 1) },
           ...(typeof measurement === "object" && { source: { kind: "measured", ref: measurement.ref } }),

@@ -41,7 +41,7 @@ export function killSource(game: GameData, spec: string): FarmSource {
     requirements: [...row.requirements, "Verify site kill rate, collection, mob cap and AFK coverage. See docs/ENTITY-LOOT.md."] };
 }
 
-function hypothesis(s: FarmSource, recovery: number): Process {
+export function hypothesis(s: FarmSource, recovery: number): Process {
   return { id: s.id, name: s.name, site: { needsPlayerNearby: true }, inputsPerHour: s.inputsPerHour,
     outputsPerHour: scale(s.outputsPerHour, recovery), source: { kind: "manual", ref: s.evidence } };
 }
@@ -108,7 +108,7 @@ export function availableScrap(conversions: readonly Conversion[], processes: Pr
   });
 }
 
-function logistics(net: ItemRates, hours: number) {
+export function logistics(net: ItemRates, hours: number) {
   const products = Object.entries(net).filter(([, n]) => n > 1e-6).map(([item, perHour]) => ({
     item, perHour, name: item, stackSize: itemFacts(item.split("{")[0]!).maxStackSize,
   }));
@@ -118,7 +118,7 @@ function logistics(net: ItemRates, hours: number) {
 }
 
 /** Split the balance only after all internal uses, including returns. */
-function marketBalance(net: ItemRates, unsold: ItemRates, quotes: ReadonlyMap<string, Quote>) {
+export function marketBalance(net: ItemRates, unsold: ItemRates, quotes: ReadonlyMap<string, Quote>) {
   return Object.entries(net).flatMap(([item, rate]) => {
     if (Math.abs(rate) <= 1e-6) return [];
     const q = quotes.get(item);

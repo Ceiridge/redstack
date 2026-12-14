@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import type { ResolvedAssembly } from "@redstack/core";
 import { type GameData, findGameJar, loadGameData } from "@redstack/recipes";
-import { type Quote, evaluatePlan, sellerFloor, sellTier } from "@redstack/economy";
+import { type ItemMarket, type Quote, evaluatePlan, sellerFloor, sellTier } from "@redstack/economy";
 import type { FlowAnalysis } from "@redstack/flow";
 import { loadMarketSheet, marketFromRows } from "@redstack/market-donut";
 import { StaticPriceSource } from "@redstack/market-static";
@@ -30,20 +30,30 @@ export interface EconomyOptions {
 
 export const DEFAULT_SHEET = "out/donut-market.csv";
 
+/** Thin orders do not set a sustained seller floor. Keep unmeasured bids
+ * available for lead generation only, never as an hourly supply. */
+export function pricedInputs(market: ReadonlyMap<string, ItemMarket>, game: GameData) {
+  const liquid = new Map([...market].map(([i, m]) => [i, { ...m, sell: m.sell?.filter(t => t.perHour !== 0) }]));
+  const floor = sellerFloor(game.conversions, liquid);
+  return new Map([...market].map(([i, m]) => [i, m.buy === undefined || m.buyObserved ? m :
+    { ...m, buy: Math.max(m.buy, floor.get(i) ?? 0) }]));
+}
+
 /** Never extrapolate an auction listing or an order with unknown flow to an hourly rate. */
 export function volumeQuotes(path: string, top: boolean, game: GameData = loadGameData(findGameJar(process.env, process.cwd()))) {
-  const market = marketFromRows(loadMarketSheet(path));
-  for (const [i, row] of market) market.set(i, { ...row, sell: row.sell?.filter(t => t.perHour !== 0) });
-  const floor = sellerFloor(game.conversions, market);
+  return hourlyQuotes(pricedInputs(marketFromRows(loadMarketSheet(path)), game), path, top);
+}
+
+export function hourlyQuotes(market: ReadonlyMap<string, ItemMarket>, path: string, top: boolean) {
   const quotes = new Map<string, Quote>();
   const asOf = new Date();
   for (const [item, row] of market) {
     const bulk = sellTier(row, "bulk");
-    const best = top ? sellTier(row, "top") : bulk;
+    const best = top ? sellTier({ sell: row.sell?.filter(t => t.perHour !== 0) }, "top") : bulk;
     quotes.set(item, {
       item, channel: best?.channel ?? "orders", source: path, asOf,
       sellPrice: best?.price, maxSellPerHour: best?.perHour, bulkPrice: best?.perHour ? bulk?.price : undefined,
-      buyPrice: row.buy === undefined || !row.buyPerHour ? undefined : row.buyObserved ? row.buy : Math.max(row.buy, floor.get(item) ?? 0),
+      buyPrice: row.buyPerHour ? row.buy : undefined,
       maxBuyPerHour: row.buyPerHour,
     });
   }
