@@ -230,6 +230,8 @@ export const MeteredInput = component(
     c.input("in", chests, { item, description: "Chests to empty an inventory into." });
     if (operator) c.contract({ startup: "Stock the chests and release the clock.", full: "unknown",
       endpoints: { in: { role: "supply", item, slots: 27, stack: item.endsWith("shulker_box") ? 1 : 64 } } });
+    else c.contract({ startup: "Connect the supply before releasing the clock.", full: "unknown",
+      endpoints: { in: { role: "buffer", item } } });
     c.output("out", [0, 0, droppers + 1], { item, description: "Loose items leaving the stream." });
     const perHour = droppers * Math.min(hopperItemsPerHour(c.env), 72_000 / torchClockPeriod(12));
     c.passes("in", "out", perHour * contents, "game-mechanic", `${droppers} dropper(s), one item per clock pulse each, fed by one hopper each${contents > 1 ? ` (full boxes of ${contents})` : ""}`);
@@ -329,6 +331,9 @@ export const StrayCatcher = component(
     c.label(hopper, item);
     c.essential([hopper], "takes stray items out of the path before they stop a shulker loader (docs/experiments/pumpkin-carving.md, 2026-12-13)");
     c.input("in", hopper.up, { item, optional: true, description: `the hopper above, whose stray ${name(item)}s it takes` });
+    c.group("caught", hopper);
+    c.contract({ startup: "Leave one target item in the catcher.", full: "overflow", mechanisms: ["filter"],
+      endpoints: { caught: { role: "probe", item } } });
   },
 );
 

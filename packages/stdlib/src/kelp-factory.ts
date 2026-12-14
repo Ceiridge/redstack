@@ -170,6 +170,8 @@ export const KelpStemRow = component(
     c.note("Main switch: the lever on the lower clock at (-6,2,-4). Off (saved) holds the presses and dispensers; the cut clock above keeps running and harvests what has grown.", [-6, 2, -4]);
     c.input("blocksWest", [-7, 3, -1], { item: "minecraft:bone_block", description: "Bone blocks into the west press (hopper)." });
     c.input("blocksEast", [7, 3, -1], { item: "minecraft:bone_block", description: "Bone blocks into the east press (hopper)." });
+    c.contract({ startup: "Supply both bone block presses before starting.", full: "spill", mechanisms: ["water", "crafter"],
+      endpoints: { blocksEast: { role: "intake" }, blocksWest: { role: "intake" }, kelp: { role: "pickup", item: kelp } } });
     // Fabric 26.3, stem-row-7: 7 stems made 101,270 kelp/h from 13,223 bone blocks/h (102,660 with a cut every
     // 78 instead of 70 ticks). Each dispenser's tap hopper caps it at 9,000 bone meal/h.
     // Include meal retained in the buffers during that run. Nine meal per block is not nine harvested kelp.
@@ -407,6 +409,9 @@ export const SmokerBank = component(
     c.input("in", [[2, ly, -1], [3, ly, -1], [4, ly, -1], [4, ly + 1, -1]], { item: kelp, description: "Loose kelp into the inlet pocket east of the lane." });
     c.input("fuelWest", [-1, ly, -1], { item: fuel, description: "Fuel into the hopper on top of the west fuel line." });
     c.input("fuelEast", [2, ly, 0], { item: fuel, description: "Fuel into the hopper on top of the east fuel line." });
+    c.contract({ startup: "Fill both fuel lines. Align kelp on the pane seam.", full: "spill", mechanisms: ["water", "smelter", "crafter"],
+      endpoints: { in: { role: "intake", item: kelp }, fuelWest: { role: "buffer", item: fuel },
+        fuelEast: { role: "buffer", item: fuel }, smokers: { role: "probe" }, out: { role: "pickup" } } });
     const smokers = 2 * cells;
     c.crafts([{ from: "in", item: kelp, perCraft: 9 },
       ...["fuelWest", "fuelEast"].map(from => ({ from, item: fuel, perCraft: 4.5 / itemsPerFuel }))],
@@ -649,6 +654,8 @@ export const SmokerStack = component(
     // The cell above the far pocket cell too: kelp falls into the pocket from there
     c.input("in", [[2, ly, -1], [3, ly, -1], [4, ly, -1], [4, ly + 1, -1]], { item: kelp, description: "Loose kelp into the inlet pocket of the top layer." });
     c.input("fuel", [[-1, ly + 1, 0], [2, ly + 1, 0], [-1, ly, 0], [2, ly, 0]], { item: fuel, description: "Fuel onto or directly into the top layer's fuel hoppers." });
+    c.contract({ startup: "Fill both fuel headers before feeding the upper layer.", full: "overflow", mechanisms: ["water", "smelter", "crafter"],
+      endpoints: { in: { role: "intake", item: kelp }, fuel: { role: "intake", item: fuel }, overflow: { role: "pickup", item: kelp } } });
     const lastY = -P * (layers - 1) - 1;
     c.output("overflow", [overflowTo, lastY, layers % 2 === 1 ? L : -1], { item: kelp, description: "Kelp the bottom layer cannot take, falling down." });
     const smokers = 2 * cells * layers;
@@ -733,6 +740,8 @@ export const TapLane = component(
     for (const p of [[5, -2, L], [4, -2, L - 1], [4, -2, L + 1]] as const) c.block(solid()).at(p);
     c.keepClear([4, -2, L]);
     c.output("overflow", [4, -2, L], { item, description: "Items no tap took, falling down." });
+    c.contract({ startup: "Connect all taps and collect excess items.", full: "overflow", mechanisms: ["water"],
+      endpoints: { in: { role: "intake", item }, overflow: { role: "pickup", item } } });
     if (taps.length) c.splitFlow("in", taps.map((_, i) => `tap${i}`), Math.min(perTap, hopperItemsPerHour(c.env)), "overflow");
     else c.passes("in", "overflow", Infinity, "estimate");
   },

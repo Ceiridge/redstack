@@ -91,7 +91,7 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered
   } else {
     if (storage === "filtered") {
       core.internal();
-      f.add(Chest).internal().attach("in", core.port("rest")).group("catchers", "in");
+      f.add(Chest, { rejects: true }).internal().attach("in", core.port("rest")).group("catchers", "in");
     }
     pack(f, core, carvingProducts, { hours: 4, layout: "separate", internal: storage === "filtered" });
     stockBank(f, { stacks: 216, width: 2, depth: 4, group: "extraFeed", outlet: [-2, 2, 0] });
@@ -99,6 +99,15 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered
     f.group("stockHoppers", f.cells(b => b.id === "minecraft:hopper"));
   }
 
+  f.contract({
+    startup: storage === "filtered" ? "Prime both barrels and all three filters. Stock both loaders before carving."
+      : "Stock the station and prepare both hands before carving.",
+    full: "unknown", mechanisms: ["player"],
+    endpoints: storage === "chests" ? {} : {
+      extraFeed: { role: "supply", item: "minecraft:pumpkin", slots: 27 },
+      extraTools: { role: "supply", item: "minecraft:shears", slots: 27, stack: 1 },
+    },
+  });
   const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
   if (storage === "filtered") {
     const r = operatorArea(f).core;

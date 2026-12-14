@@ -16,7 +16,9 @@ export const ComparatorClock = component(
     const solid = M.support;
     // The switch's block is the accent: the operator finds the lever by its colour
     const input = c.block(M.accent).at([-1, 0, 0]);
-    c.block(B.of("minecraft:lever", { face: "floor", powered: false })).above(input);
+    c.group("clockLever", c.block(B.of("minecraft:lever", { face: "floor", powered: false })).above(input));
+    c.contract({ startup: "Switch the lever on to start.", full: "unknown",
+      endpoints: { clockLever: { role: "control", startPowered: true } } });
     const comparator = c.block(B.comparator("subtract").signalTowards("east")).at([0, 0, 0]);
     c.block(solid).below(comparator);
     c.block(solid).at([1, 0, 0]);
@@ -36,7 +38,9 @@ export const HopperClock = component({ name: "HopperClock", status: "game-tested
   c.block(B.hopper().outputTo("east")).at([0, 0, 0]);
   c.block(B.hopper().outputTo("west").containing(["minecraft:cobblestone", 1])).at([1, 0, 0]);
   const hold = c.block(M.accent).at([2, 0, 0]);
-  c.block(B.of("minecraft:lever", { face: "floor", powered: true })).above(hold);
+  c.group("clockLever", c.block(B.of("minecraft:lever", { face: "floor", powered: true })).above(hold));
+  c.contract({ startup: "Seed one item. Release the lever.", full: "unknown",
+    endpoints: { clockLever: { role: "control", startPowered: false } } });
   const read = c.block(B.comparator("compare").signalTowards("north")).at([0, 0, -1]);
   c.block(solid).below(read);
   const out = c.block(B.repeater(1).signalTowards("north")).at([0, 0, -2]);
@@ -52,6 +56,7 @@ export const PulseExtender = component(
     const diode = c.block(B.repeater(delay).signalTowards("east")).at([0, 0, 0]);
     c.block(M.support).below(diode);
     c.input("in", diode, { kind: "signal", description: "Power the repeater from the west." });
+    c.contract({ startup: "Power the input repeater.", full: "unknown", endpoints: { out: { role: "probe" } } });
     c.output("out", diode.neighbor("east"), { kind: "signal", description: `Delay ${2 * delay} game ticks; minimum high time ${2 * delay} game ticks.` });
   },
 );
@@ -100,7 +105,8 @@ export const TorchClock = component(
 
     c.block(M.accent).at([0, 0, 0]);
     c.block(B.of("minecraft:lever", { face: "floor", facing: "east", powered: !on })).at([0, 1, 0]);
-    if (!on) {
+    if (on) c.contract({ startup: "The clock starts on placement.", full: "unknown", endpoints: { out: { role: "probe" } } });
+    else {
       c.group("clockLever", [0, 1, 0]);
       c.contract({ startup: "Release the lever to start the clock.", full: "unknown",
         endpoints: { clockLever: { role: "control", startPowered: false } } });
@@ -148,6 +154,7 @@ export const EdgeDetector = component(
     // Watching the note block (west), output east
     c.block(B.observer().watching("west")).at([1, 0, 0]);
     c.input("in", [0, 0, 0], { kind: "signal", description: "level into the note block" });
+    c.contract({ startup: "Start with a low input. Both edges give pulses.", full: "unknown", endpoints: { out: { role: "probe" } } });
     c.output("out", [2, 0, 0], { kind: "signal", description: "2-game-tick pulse on every edge of the input" });
   },
 );
@@ -168,6 +175,7 @@ export const PulseCounter = component(
     const dropper = c.block(B.of("minecraft:dropper", { facing: "east", triggered: false }).containing([item, 9 * 64])).at([0, 0, 0]);
     c.block(B.chest()).at([1, 0, 0]);
     c.input("in", dropper, { kind: "signal", description: "power into the dropper" });
+    c.contract({ startup: "Stock the dropper before counting rising edges.", full: "unknown", endpoints: { in: { role: "probe" } } });
   },
 );
 

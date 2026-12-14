@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { B, type DesignVariant, assembly, component } from "@redstack/core";
-import { DEFAULT_CONVERGE, type TestBackend, evaluateExpectations, ratesFromSamples, reportDiagnostics, scenario, shrink, squeeze, steadyFrom, summarize, worseThan } from "./index.js";
+import { DEFAULT_CONVERGE, type TestBackend, commission, evaluateExpectations, ratesFromSamples, reportDiagnostics, scenario, shrink, squeeze, steadyFrom, summarize, worseThan } from "./index.js";
+
+it("presses a first-box button only at startup and toggles only the lever on resume", () => {
+  const a = assembly("starter", f => {
+    f.group("input", f.block(B.chest()).at([0, 0, 0]));
+    f.group("output", f.block(B.chest()).at([3, 0, 0]));
+    f.group("pause", f.block(B.of("lever", { powered: true })).at([1, 0, 0]));
+    f.group("start", f.block(B.of("stone_button", { powered: false })).at([2, 0, 0]));
+    f.contract({ startup: "Release and press once.", full: "unknown", endpoints: {
+      input: { role: "supply", item: "minecraft:stone", slots: 27 },
+      output: { role: "delivery", item: "minecraft:stone", slots: 27 },
+      pause: { role: "control", startPowered: false }, start: { role: "start" },
+    } });
+  }).resolve();
+  const { suite } = commission(a, { durationTicks: 200, minimum: { "minecraft:stone": 1 } });
+  assert.deepEqual(suite.resume!().actions.flatMap(a => a.type === "use" ? [a.at[0]] : []), [1, 2, 1, 1]);
+  assert.ok(suite.idle!().actions.every(a => a.type !== "use"));
+});
 
 describe("measurement maths", () => {
   it("computes hourly rates after the warm-up", () => {

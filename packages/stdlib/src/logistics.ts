@@ -24,13 +24,14 @@ export const HopperLine = component(
 
 /** Single chest as storage. `item`: what the operator takes out, shown in an item frame (`c.label`). */
 export const Chest = component(
-  { name: "Chest", description: "Single chest as storage (27 slots).", status: "game-tested", params: { stackSize: 64, item: "" } },
-  (c, { stackSize, item }) => {
+  { name: "Chest", description: "Single chest as storage (27 slots).", status: "game-tested", params: { stackSize: 64, item: "", rejects: false } },
+  (c, { stackSize, item, rejects }) => {
     c.input("in", c.block(B.chest()));
     c.viewpoint([0, 0, 0], "operator");
     if (item) c.label([0, 0, 0], item);
     c.stores("in", 27 * stackSize, "game-mechanic", `27 slots × ${stackSize}`);
-    if (item) storageContract(c, item, stackSize);
+    if (rejects) c.contract({ startup: "Empty the reject chest.", full: "hold", endpoints: { in: { role: "rejects" } } });
+    else storageContract(c, item, stackSize);
   },
 );
 
@@ -45,7 +46,7 @@ export const DoubleChest = component(
     c.viewpoint(a, "operator");
     if (item) c.label([a, b], item);
     c.stores("in", 54 * stackSize, "game-mechanic", `54 slots × ${stackSize}`);
-    if (item) storageContract(c, item, stackSize);
+    storageContract(c, item, stackSize);
   },
 );
 
@@ -83,6 +84,6 @@ export const SupplyChest = component(
 function storageContract(c: import("@redstack/core").ComponentBuilder, item: string, stack: number) {
   const packed = [1, 16, 64].some(size => stack === 27 * size);
   c.contract({ startup: "Leave the output empty.", full: "hold", endpoints: {
-    in: { role: "delivery", item, slots: 27, stack: packed ? stack / 27 : stack, packed },
+    in: item ? { role: "delivery", item, slots: 27, stack: packed ? stack / 27 : stack, packed } : { role: "buffer" },
   } });
 }

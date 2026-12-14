@@ -79,6 +79,8 @@ export const DeepWaterDistributor = component(
     c.block(M.wall).at([0, 0, segments * 9 - 1]);
     c.input("in", [0, 0, 0], { description: "Loose items in the source." });
     c.output("out", outputs, { description: "One receiver directly below each tap." });
+    c.contract({ startup: "Connect each tap before loading the source.", full: "spill", mechanisms: ["water"],
+      endpoints: { in: { role: "intake" }, out: { role: "pickup" } } });
     const hopperLimit = outputs.length * hopperItemsPerHour(c.env);
     c.passes("in", "out", Math.min(hopperLimit, 76_016), segments === 4 && c.env.hopperTransferTicks === 8 && c.env.hopperAmount === 1 ? "measured" : "estimate",
       "Sum across the taps, capped at the tested four-segment load. See docs/experiments/water-streams.md.");
@@ -108,6 +110,8 @@ export const ItemStream = component(
     if (joint === "trapdoor") c.input("in", [4, 0, 0], { description: "Drop loose items into the side inlet. The waterlogged chest aligns them." });
     else c.input("in", [0, 0, 0], { description: "Loose items aligned on the east edge of the source cell." });
     c.output("out", [[0, y, end], [1, y, end]], { description: "Loose items leaving the open end on the seam." });
+    c.contract({ startup: "Align items on the seam. Collect both exit cells.", full: "spill", mechanisms: ["water"],
+      endpoints: { in: { role: "intake" }, out: { role: "pickup" } } });
     c.passes("in", "out", 71_640, "measured", "Tested load on Fabric 26.3; see docs/experiments/water-streams.md.");
   },
 );

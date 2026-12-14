@@ -71,6 +71,7 @@ export const CactusSlice = component(
 
     const survival = p.survival ?? CACTUS_SURVIVAL.row[breakerKind];
     c.input("in", belt, { description: "belt from the slice behind" });
+    c.contract({ startup: "Connect the belt and leave cactus growth space clear.", full: "spill", endpoints: { in: { role: "buffer" } } });
     c.output("out", beltFront.neighbor("forward"), {
       item: "minecraft:cactus",
       rate: {
@@ -89,6 +90,7 @@ export const CactusRowCap = component({ name: "CactusRowCap", status: "game-test
   c.block(B.hopper().outputTo("forward")).leftOf(middle);
   const right = c.block(B.hopper().outputTo("forward")).rightOf(middle);
   c.output("out", right.neighbor("forward"));
+  c.contract({ startup: "Dock behind the first slice.", full: "spill", endpoints: { out: { role: "probe" } } });
 });
 
 /**
@@ -107,6 +109,7 @@ export const CactusRow = component(
     let last = c.add(CactusRowCap);
     for (let i = 0; i < cells; i++) last = last.to(CactusSlice({ breaker }));
     c.expose("out", last.port("out"));
+    c.contract({ startup: "Connect storage to the common belt.", full: "spill", endpoints: { out: { role: "probe", item: "minecraft:cactus" } } });
   },
 );
 
@@ -138,6 +141,7 @@ export const CactusCell = component(
     ring(-1, 1, "right");
     ring(-1, 0, "forward");
 
+    c.contract({ startup: "Keep adjacent cells clear for cactus growth.", full: "spill", endpoints: { drops: { role: "probe", item: "minecraft:cactus" } } });
     c.output("drops", exit.down, {
       item: "minecraft:cactus",
       rate: { perHour: cactusGrowthPerHour(c.env) * survival, basis: "measured", note: `growth × survival ${survival}` },

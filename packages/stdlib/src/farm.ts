@@ -141,7 +141,8 @@ export function farm(name: string, request: FarmRequest & { machine: FarmMachine
     if (request.operator === "single-spot") {
       if (!layout.access) throw new Error("Declare the operator entrance.");
       const targets = "targets" in layout.access ? layout.access.targets :
-        endpoints.flatMap(e => e.spec.role === "control" || "slots" in e.spec ? e.cells : []);
+        endpoints.flatMap(e => e.spec.role === "control" || e.spec.role === "start" ||
+          ("slots" in e.spec && e.spec.role !== "reserve" && e.spec.role !== "bulk") ? e.cells : []);
       if (!targets.length) throw new Error("Declare click targets.");
       operator = operatorSpot(built, { ...layout.access, targets });
     }

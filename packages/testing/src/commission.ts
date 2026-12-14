@@ -1,5 +1,5 @@
 import { add, interfaces, key, type ResolvedAssembly, type Vec3 } from "@redstack/core";
-import { scenario, type Action, type Expectation, type Feed, type Scenario, type ScenarioOptions } from "./index.js";
+import { scenario, type Action, type Capability, type Expectation, type Feed, type Scenario, type ScenarioOptions } from "./index.js";
 
 type Trial = Pick<ScenarioOptions, "name" | "durationTicks" | "sampleEveryTicks" | "warmupTicks" | "world" | "placement" | "requires"> & {
   /** Acceptance floor, independent of the model and of the amount supplied. */
@@ -24,10 +24,13 @@ export function commission(a: ResolvedAssembly, trial: Trial) {
   const installed = new Set(parts.flatMap(p => p.mechanisms));
   const bins: Extract<Action, { type: "insert" }>[] = [];
   const controls: Action[] = [];
+  const buttons: Action[] = [];
   const deliveries = new Map<string, { cells: Vec3[]; slots: number; stack: number; packed: boolean }>();
   const occupied = new Set<string>();
   for (const { cells, spec } of endpoints) {
-    if (spec.role === "control") for (const at of cells) controls.push({ type: "use", at, ...(trial.operator && { from: trial.operator.at }) });
+    if (spec.role === "control" || spec.role === "start") for (const at of cells) {
+      (spec.role === "control" ? controls : buttons).push({ type: "use", at, ...(trial.operator && { from: trial.operator.at }) });
+    }
     if (!("slots" in spec) || spec.role === "reserve") continue;
     if (spec.role === "bulk" || (spec.role === "delivery" && spec.shared)) {
       throw new Error("Use operatingTests for bulk loading or shared packed outputs.");
@@ -86,18 +89,23 @@ export function commission(a: ResolvedAssembly, trial: Trial) {
   const noSpill = { type: "no-ground-items" } as const;
   if (tolerance !== undefined) checks.push({ type: "matches-flow-model", tolerance });
   if (clean) checks.push(noSpill);
-  const startup: Action[] = [...(startupTicks ? [{ type: "wait" as const, ticks: startupTicks }] : []), ...controls];
+  const startup: Action[] = [...(startupTicks ? [{ type: "wait" as const, ticks: startupTicks }] : []), ...controls, ...buttons];
   const name = trial.name ?? a.name;
   const make = (suffix: string, actions: readonly Action[], expectations: readonly Expectation[], override: Partial<ScenarioOptions> = {}) =>
-    () => scenario(a, { requires: ["items", "redstone", "block-updates"], ...options, name: suffix ? `${name}-${suffix}` : name,
-      actions, feeds, measure: { containers: collect ? [] : [...out, ...working], ...(collect && { collect: out }), items,
-        ...(Object.keys(groups).length && { groups }) }, expectations, ...override });
+    () => {
+      const requires = new Set<Capability>(options.requires ?? ["items", "redstone", "block-updates"]);
+      // A direct block toggle on a simulator cannot establish that the operator can reach it.
+      if (actions.some(action => action.type === "use" && action.from)) requires.add("fake-player");
+      return scenario(a, { ...options, requires: [...requires], name: suffix ? `${name}-${suffix}` : name,
+        actions, feeds, measure: { containers: collect ? [] : [...out, ...working], ...(collect && { collect: out }), items,
+          ...(Object.keys(groups).length && { groups }) }, expectations, ...override });
+    };
   const run = [...bins, ...startup];
   const wait = { type: "wait", ticks: Math.max(100, startupTicks) } as const;
   const quiet: Expectation[] = [...deliveries.keys()].map(item => ({ type: "stock-range", item, min: 0, max: 0 }));
   const suite: Record<string, () => Scenario> = {
     production: make("", run, checks),
-    idle: make("idle", controls.length ? bins : [], [...quiet, noSpill], { feeds: [], warmupTicks: 0 }),
+    idle: make("idle", controls.length || buttons.length ? bins : [], [...quiet, noSpill], { feeds: [], warmupTicks: 0 }),
   };
   if (controls.length) suite.resume = make("resume", [...run, wait, ...controls, wait, ...controls], checks);
   for (const type of ["chunk-reload", "server-restart"] as const) {

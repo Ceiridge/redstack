@@ -1,8 +1,34 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { groupCells, operatorSpot } from "@redstack/core";
+import { groupCells, interfaces, operatorSpot } from "@redstack/core";
 import { evaluateExpectations, verify } from "@redstack/testing";
-import { hubCycles, hubOperation, hubTest, hubV2 } from "./pumpkin-carving-hub-v2.js";
+import { hubCycles, hubOperation, hubPlan, hubTest, hubV2 } from "./pumpkin-carving-hub-v2.js";
+import { carvingStation } from "./pumpkin-carving-station.js";
+
+it("includes the station's extra stock banks and its single reject chest", () => {
+  const parts = interfaces(carvingStation.resolve());
+  assert.ok(parts.every(p => p.startup));
+  const stock = new Map<string, number>();
+  const roles = parts.flatMap(p => p.endpoints);
+  for (const { spec, cells } of roles) {
+    if (spec.role === "supply") stock.set(spec.item, (stock.get(spec.item) ?? 0) + spec.slots * cells.length);
+  }
+  assert.equal(stock.get("minecraft:pumpkin"), 270);
+  assert.equal(stock.get("minecraft:shears"), 81);
+  assert.equal(roles.filter(e => e.spec.role === "rejects").flatMap(e => e.cells).length, 1);
+});
+
+it("publishes the installed controls, rejects and common receiver without component paths", () => {
+  const a = hubV2.resolve(), parts = interfaces(a);
+  assert.ok(parts.every(p => p.startup));
+  const roles = parts.flatMap(p => p.endpoints);
+  const cells = (role: string) => roles.filter(e => e.spec.role === role).flatMap(e => e.cells);
+  assert.deepEqual(cells("control"), [[-3, 0, 1]]);
+  assert.deepEqual(cells("rejects"), groupCells(a, "rejects"));
+  assert.deepEqual(cells("delivery"), groupCells(a, "delivered"));
+  assert.deepEqual(hubPlan.operator, [-2, 0, 0]);
+  assert.equal(hubPlan.plan.packing?.boxes, 47);
+});
 
 it("reaches the control tile from between the lamps and lines up all three chest clicks", () => {
   const s = hubTest("operator");

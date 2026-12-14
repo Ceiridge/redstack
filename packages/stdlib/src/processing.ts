@@ -30,6 +30,7 @@ export const BatchHopper = component({ name: "BatchHopper", status: "game-tested
   c.block(B.of("redstone_wall_torch", { facing: "east", lit: true })).at([-1, -1, 0]);
   c.keepClear([-1, 0, 0]);
   c.input("in", buffer, { description: "Supply items that stack to 64." });
+  c.contract({ startup: "Supply a full stack to cross the batch threshold.", full: "hold", endpoints: { in: { role: "buffer" } } });
   c.output("out", drain.down);
   c.passes("in", "out", hopperItemsPerHour(c.env), "estimate", "One hopper during discharge; the last incomplete batch stays in the buffer.");
 });
@@ -423,6 +424,8 @@ export const PatternCrafter = component(
     },
   },
   (c, { recipe, faces, on }) => {
+    c.contract({ startup: "Seed the grid. Fill every feed before starting.", full: "spill", mechanisms: ["crafter"],
+      endpoints: { out: { role: "probe", item: recipe.result } } });
     const feeds = patternCrafterFeeds(recipe, faces);
     const cell = c.add(PatternCell, { recipe, faces }).at([0, 0, 0]);
     const approach = feeds.flatMap((feed) => {
@@ -489,6 +492,9 @@ export const CrafterRow = component(
   },
   (c, { recipe, crafters, on, outputLock }) => {
     if (!Number.isSafeInteger(crafters) || crafters < 1) throw new Error("CrafterRow: use a positive integer for crafters.");
+    c.contract({ startup: "Seed each grid before releasing the common clock.", full: outputLock ? "hold" : "spill",
+      mechanisms: ["crafter"], endpoints: Object.fromEntries(Array.from({ length: crafters }, (_, i) =>
+        [`out${i}`, { role: "probe" as const, item: recipe.result }])) });
     const ingredients = new Set(recipe.pattern.join("").split("").map((ch) => recipe.key[ch]).filter(Boolean));
     if (ingredients.size > 1) {
       multiIngredientRow(c, recipe, crafters, ingredients.size, on);

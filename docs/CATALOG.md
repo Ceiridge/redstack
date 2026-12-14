@@ -13,6 +13,8 @@ pnpm redstack catalog show HopperLine --json
 Try a port name, item ID, material, rate basis or status.
 `show` takes an exact export name from `@redstack/stdlib`.
 The [catalog](../packages/stdlib/src/catalog.ts) builds each public component with its default parameters.
+Each entry includes its [machine contract](FARM-PLANNING.md#give-a-machine-an-interface).
+Use `interfaces` on a built design to see the installed cells.
 Helper functions such as `routeUp` and `planPacking` are outside the list.
 
 ## Move 18,000 items/h across 12 blocks and up 4

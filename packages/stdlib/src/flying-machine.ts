@@ -74,6 +74,8 @@ export const HoneyShuttle = component(
     }
     c.accept("piston-blocked", [2, 1, 0], "the obsidian dock stops the machine: docked, the pushing piston cannot extend");
     c.input("west", [-2, 0, 0], { kind: "signal", description: "Power beside the west trapdoor: each edge sends a machine docked west to the east." });
+    c.contract({ startup: "Clear the flight path and toggle the occupied dock.", full: "unknown",
+      endpoints: { west: { role: "probe" }, east: { role: "probe" } } });
     c.input("east", [east + 1, 1, 0], { kind: "signal", description: "Power beside the east trapdoor: each edge sends a machine docked east to the west." });
     c.note(
       `Flying machine: ${travel} blocks between the docks, about ${travel * 10} game ticks per trip. Blades on the lower row from z = -${back} to ${front}. Nothing movable in or beside its path (honey sticks to it; glazed terracotta and obsidian do not stick). Build it docked at the west end, with the clocks off. Place the obsidian and trapdoors before the machine and its two observers last: an observer that sees a block placed in front of it sets the machine off.`,

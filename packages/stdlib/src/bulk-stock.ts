@@ -165,6 +165,8 @@ export const Helix = component(
       c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "one common hopper line");
     } else {
       c.input("in", [0, 0, 0], { item });
+      c.contract({ startup: "Wait for the water to settle before loading the spiral.", full: "spill", mechanisms: ["water"],
+        endpoints: { in: { role: "intake", item }, out: { role: "pickup", item } } });
       c.output("out", [0, -4, 0], { item });
       c.passes("in", "out", hopperItemsPerHour(c.env), "estimate", "limited by the single test collector");
     }

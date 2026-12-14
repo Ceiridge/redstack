@@ -198,7 +198,9 @@ export const ShulkerUnloader = component(
     c.block(solid()).at([0, 1, -1]);
     // Start button on that block: powering the dispenser itself would also
     // power the piston (quasi-connectivity through the dispenser) and break the first box
-    c.block(B.of("minecraft:stone_button", { face: "wall", facing: "west", powered: false })).at([-1, 1, -1]);
+    c.group("start", c.block(B.of("minecraft:stone_button", { face: "wall", facing: "west", powered: false })).at([-1, 1, -1]));
+    c.contract({ startup: "Feed full boxes. Press the start button once.", full: "unknown",
+      endpoints: { boxes: { role: "intake" }, start: { role: "start" } } });
 
     c.input("boxes", boxHopper, { description: "full shulker boxes" });
     c.output("out", q.down, { description: "the items, and the empty boxes" });

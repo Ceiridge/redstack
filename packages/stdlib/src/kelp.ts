@@ -69,7 +69,12 @@ export const KelpBonemealCore = component(
     observer("down", [2, 3, 1]);
     observer("north", [2, 3, 2]);
     // On/off: the lever holds the note block powered, which stops the clock
-    c.block(B.of("minecraft:lever", { face: "wall", facing: "south", powered: !running })).nextTo(clockNote, "south");
+    c.group("hold", c.block(B.of("minecraft:lever", { face: "wall", facing: "south", powered: !running })).nextTo(clockNote, "south"));
+    c.contract({ startup: "Stock both dispensers and release the lever.", full: "spill", endpoints: {
+      hold: running ? { role: "probe" } : { role: "control", startPowered: false },
+      bonemealWest: { role: "buffer", item: "minecraft:bone_meal" }, bonemealEast: { role: "buffer", item: "minecraft:bone_meal" },
+      kelp: { role: "pickup", item: "minecraft:kelp" },
+    } });
 
     // One input per dispenser, so each can have its own supply line
     for (const [side, d] of Object.entries(dispensers)) {
@@ -109,6 +114,7 @@ export const PlayerPickup = component(
     const reach: Vec3[] = [];
     for (let y = 0; y <= 2; y++) for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) reach.push([x, y, z]);
     c.input("in", reach, { description: "items within pickup range" });
+    c.contract({ startup: "Leave inventory space for the drops.", full: "spill", mechanisms: ["player"], endpoints: { in: { role: "pickup" } } });
     c.stores("in", 36 * 64, "game-mechanic", "player inventory");
   },
 );

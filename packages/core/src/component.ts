@@ -1745,6 +1745,7 @@ export class ComponentBuilder {
           typeName: label,
           status: "game-tested",
           params: { elements: r.elements.length, delayTicks: r.delayTicks },
+          contract: { startup: "Connect the receiver before sending a pulse.", full: "unknown", endpoints: { out: { role: "probe" } } },
           blocks: wireBlocks,
           clear: r.clear,
           ports,

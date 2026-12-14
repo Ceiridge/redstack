@@ -108,7 +108,7 @@ function placeHub(f: import("@redstack/core").Assembly, plan: FarmPlan) {
   const stock = hubSupplies(plan);
   const core = f.add(CarvingCore, { storage: "filtered", stockChest: false, tuning: "dust", selfFill: true, console: true }).at([0, 0, 0]).internal();
   bulkStock(f, core, { item: pumpkin, stacks: stock.stacks, perHour: PUMPKINS_PER_HOUR, offset: [-3, 5, -5], port: "pumpkins" });
-  f.add(Chest).attach("in", core.port("rest")).internal().group("rejects", "in");
+  f.add(Chest, { rejects: true }).attach("in", core.port("rest")).internal().group("rejects", "in");
   pack(f, core, plan.products, { hours: stock.hours, layout: "carving-console" });
   f.block(M.floor).at([-1, -1, 0]);
   f.block(M.accent).at([-2, -1, 0]);

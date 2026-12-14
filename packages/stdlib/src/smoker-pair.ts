@@ -230,6 +230,9 @@ export const SmokerPair = component(
     c.input("coalEast", [8, 2, -1], { item: fuel, description: "Fuel dropped onto module B's fuel column." });
     c.input("trigger", [0, S2, -2], { kind: "signal", optional: true, description: "A pulse into the dust on the crafters (from z = -2 into x = 0), or the dust of a neighbouring pair through a repeater: every crafter fires on its rising edge." });
     c.output("out", [4, S3, -3], { item: BLOCK, description: "Dried kelp blocks leaving the collection line towards -z." });
+    c.contract({ startup: "Prime both fuel branches. Supply both kelp inlets.", full: "overflow", mechanisms: ["water", "smelter", "crafter"],
+      endpoints: { inWest: { role: "intake", item: kelp }, inEast: { role: "intake", item: kelp },
+        coalWest: { role: "intake", item: fuel }, coalEast: { role: "intake", item: fuel }, out: { role: "probe", item: BLOCK } } });
     const perSide = 2 * cells;
     // Both sides have independent fuel. The closed return loop is not a second source of kelp.
     for (const side of ["West", "East"]) {

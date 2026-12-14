@@ -7,6 +7,7 @@ export type Endpoint =
   | { role: "supply" | "fuel" | "boxes" | "bulk" | "reserve"; item: string; slots: number; stack?: number }
   | { role: "delivery"; item: string; slots: number; stack?: number; packed?: boolean; shared?: readonly string[] }
   | { role: "control"; startPowered: boolean }
+  | { role: "start" }
   | { role: "intake" | "buffer" | "rejects" | "pickup" | "probe" | "operator"; item?: string };
 
 export interface MachineContract {
@@ -35,6 +36,7 @@ export function interfaces(a: ResolvedAssembly) {
       }
       for (const cell of cells) {
         const block = a.blocks.get(key(cell))?.block;
+        if (spec.role === "start" && !block?.id.endsWith("_button")) throw new Error(`${id}: place a start button at ${key(cell)}.`);
         if (spec.role === "control" && (block?.id !== "minecraft:lever" || block.props.powered !== !spec.startPowered)) {
           throw new Error(`${id}: save the lever "${name}" in the stopped position at ${key(cell)}.`);
         }
@@ -50,7 +52,8 @@ export function interfaces(a: ResolvedAssembly) {
     return {
       id, type: t.typeName, status: t.status, ports, groups: Object.fromEntries(groups), endpoints,
       startup: t.contract?.startup, full: t.contract?.full ?? "unknown", mechanisms: t.contract?.mechanisms ?? [],
-      rates: t.rates, requirements: t.datasheet ?? [], blocks: t.blocks.map(b => world(b.pos)), clear: t.clear.map(world),
+      rates: t.rates, delays: t.delays ?? [], requirements: t.datasheet ?? [],
+      blocks: t.blocks.map(b => world(b.pos)), clear: t.clear.map(world),
     };
   });
 }

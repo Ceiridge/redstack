@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assembly, runChecks } from "@redstack/core";
+import { assembly, interfaces, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
 import * as std from "./index.js";
@@ -14,6 +14,9 @@ describe("component catalog", () => {
     const all = componentCatalog();
     assert.deepEqual(all.map(c => c.name).sort(), exports.map(([name]) => name).sort());
     for (const c of all) {
+      const a = assembly("catalog", f => f.add(c.type).rotated(1).at([2, 0, 4])).resolve();
+      const root = interfaces(a).find(p => a.instances.get(p.id)?.parent === a.name);
+      assert.ok(root?.startup && root.endpoints.length, c.name);
       assert.ok(c.constraints && c.evidence, c.name);
       assert.equal(c.materials.reduce((sum, m) => sum + m.count, 0), c.blocks, c.name);
       assert.ok(c.ports.every(p => p.cells.length), c.name);

@@ -19,6 +19,8 @@ export const CompostCell = component(
     const outlet = c.block(B.hopper().outputTo("down")).below(bin);
     c.input("in", inlet, { item: recipe.item, description: inletHopper ? "Supply compostable items to the upper hopper." : "Push items into the composter from above." });
     c.output("out", outlet.down, { item: "minecraft:bone_meal" });
+    c.contract({ startup: "Supply one compostable ingredient from above.", full: "hold",
+      endpoints: { in: { role: "intake", item: recipe.item }, out: { role: "probe", item: "minecraft:bone_meal" } } });
     const itemsPerMeal = 1 + 6 / recipe.chance;
     const ticksPerItem = 72_000 / hopperItemsPerHour(c.env);
     const ticksPerMeal = (itemsPerMeal - 1) * ticksPerItem + Math.max(ticksPerItem, 20);

@@ -7,6 +7,7 @@
  */
 
 import { B, M, component, hopperItemsPerHour } from "@redstack/core";
+import { itemFacts } from "@redstack/mechanics";
 
 /** Game ticks between two drops while the chute's plate stays empty: 4 + 4 × (2 repeaters at delay 4) */
 export const SETTLE_CHUTE_REFIRE_TICKS = 36;
@@ -94,7 +95,7 @@ export const SettleChute = component(
     c.group("toolStock", other ? [dropper, hopper, chest, other] : [dropper, hopper, chest]);
     c.group("toolDropper", dropper);
     c.group("toolHopper", hopper);
-    const stack = item.endsWith(":shears") ? 1 : 64;
+    const stack = itemFacts(item).maxStackSize;
     c.contract({ startup: "Fill the chest and release the pause lever if fitted.", full: "hold", endpoints: {
       toolChests: { role: "supply", item, slots: 27, stack },
       toolDropper: { role: "reserve", item, slots: 9, stack },

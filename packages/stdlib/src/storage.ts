@@ -30,6 +30,9 @@ export const ChestTower = component(
     }
     if (window) c.block(M.window).at([0, 1, -1]);
     c.group("towerStorage", c.cells(b => b.id === "minecraft:chest" || b.id === "minecraft:hopper"));
+    c.group("bins", c.cells(b => b.id === "minecraft:chest"));
+    c.contract({ startup: "Feed the upper chest. Leave the lids clear.", full: "hold",
+      endpoints: { bins: item ? { role: "delivery", item, stack: stackSize, slots: 27 } : { role: "buffer" } } });
     c.input("in", [[0, 0, 0], [0, 0, -1]]);
     c.viewpoint([0, 0, 0], "operator");
     // `item`: what the operator takes out, in an item frame at the top chest
