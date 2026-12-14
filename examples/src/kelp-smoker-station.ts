@@ -23,9 +23,13 @@
  * fuel lines, the chest that receives the full boxes, the hole for empty boxes.
  */
 
-import { B, type Assembly, type ComponentBuilder, type Instance, M, type ResolvedAssembly, type Vec3, assembly, component, groupCells, interfaces, key, mirrored, operatorArea } from "@redstack/core";
+import { B, type Assembly, type ComponentBuilder, M, type ResolvedAssembly, type Vec3, add, assembly, groupCells, key, operatorArea, steps } from "@redstack/core";
 import { type Scenario, scenario } from "@redstack/testing";
-import { BubbleLift, Chest, DoubleChest, FastShulkerLoader, FlatStream, SMOKERS_PER_LINE, SmokerBank, SmokerPair, SmokerStack, SupplyChest, TorchClock, pairPathCells, pairStacksPerSmoker, stackStacksPerSmoker } from "@redstack/stdlib";
+import {
+  BulkIntake, SMOKERS_PER_LINE, SmokerBank, SmokerPair, SmokerStack, TorchClock, atPorts, carouselIntake,
+  packingLine, pairPathCells, pairStacksPerSmoker, stackStacksPerSmoker, stockLevels, supplyHeaders,
+} from "@redstack/stdlib";
+export { BulkIntake as DropSpot, StreamCatch } from "@redstack/stdlib";
 
 const KELP = "minecraft:kelp";
 const COAL = "minecraft:coal_block";
@@ -45,20 +49,22 @@ export interface StationOptions {
   readonly smokers?: number;
   /** Hours of kelp each smoker's column holds (barrels: 27 + 5 stacks each) */
   readonly bufferHours?: number;
+  /** Time between visits to empty the packed output. */
+  readonly serviceHours?: number;
   readonly packing?: "stack" | "bank" | "compact";
 }
 
 /** Barrels per smoker for a stock of `hours` */
 export function barrelsFor(hours: number): number {
-  const stacks = (hours * KELP_PER_SMOKER_HOUR) / 64;
-  return Math.max(0, Math.ceil((stacks - stackStacksPerSmoker(0)) / (27 + 5)));
+  return stockLevels({ hours, perHour: KELP_PER_SMOKER_HOUR, baseSlots: stackStacksPerSmoker(0),
+    slotsPerLevel: stackStacksPerSmoker(1) - stackStacksPerSmoker(0) });
 }
 
 /** Layers and cells of a stack with at least `smokers`: the fewest odd layers of at most 12 cells */
 export function stackShape(smokers: number): { layers: number; cells: number } {
   for (let layers = 1; ; layers += 2) {
     const cells = Math.ceil(smokers / (2 * layers));
-    if (cells <= 12) return { layers, cells };
+    if (cells <= SMOKERS_PER_LINE) return { layers, cells };
   }
 }
 
@@ -77,8 +83,8 @@ export interface StationFigures {
 export function compactShape(smokers: number, hours: number): { pairs: number; cells: number; tiers: number } {
   const pairs = Math.ceil(smokers / (4 * SMOKERS_PER_LINE));
   const cells = Math.ceil(smokers / (4 * pairs));
-  let tiers = 2;
-  while ((pairStacksPerSmoker(tiers) * 64) / KELP_PER_SMOKER_HOUR < hours) tiers += 2;
+  const tiers = stockLevels({ hours, perHour: KELP_PER_SMOKER_HOUR, baseSlots: pairStacksPerSmoker(0),
+    slotsPerLevel: pairStacksPerSmoker(1) - pairStacksPerSmoker(0), minimum: 2, multiple: 2 });
   return { pairs, cells, tiers };
 }
 
@@ -114,6 +120,7 @@ export const BURST_STACKS_PER_SMOKER = 18;
 export function stationFigures(o: StationOptions = {}): StationFigures & { readonly intakeHoppersPerSmoker: number; readonly lapTicks?: number; readonly roundStacksPerSmoker: number; readonly burstStacksPerSmoker?: number; readonly roundsFor5h: number } {
   const packing = o.packing ?? "stack";
   const want = o.smokers ?? 20;
+  if (!Number.isSafeInteger(want) || want < 1) throw new Error("Specify a positive whole number of smokers.");
   const hours = o.bufferHours ?? 5;
   const fiveHours = (5 * KELP_PER_SMOKER_HOUR) / 64;
   if (packing === "compact") {
@@ -134,158 +141,44 @@ export function stationFigures(o: StationOptions = {}): StationFigures & { reado
   return { smokers, barrels, stockHours: (perSmoker * 64) / KELP_PER_SMOKER_HOUR, stockStacks: smokers * perSmoker, dropStacks: Math.floor(smokers * STACKS_PER_TAP_IN_5_MIN), intakeHoppersPerSmoker: 1, roundStacksPerSmoker: round, roundsFor5h: Math.ceil(fiveHours / round) };
 }
 
-/**
- * Where the operator drops bought items: no block, an outside supply of loose items into the cell it stands in
- * (a hole in a roof), at the average rate the station uses.
- */
-export const DropSpot = component(
-  { name: "DropSpot", description: "The operator drops loose items here. Output: out (the cell itself).", status: "game-tested", params: { item: KELP, perHour: 14_400 } },
-  (c, { item, perHour }) => {
-    c.output("out", [0, 0, 0], { item, external: true, rate: { perHour, basis: "estimate", note: "dropped by the operator: what the station uses on average" } });
-    c.viewpoint([0, 0, 0], "operator");
-  },
-);
-
-/** The end of a stream: walls on three sides, a hopper below that catches the items (`out`: below the hopper). */
-export const StreamCatch = component(
-  { name: "StreamCatch", description: "Walls around a stream's end and a hopper under it. Input: in. Output: out.", status: "draft", params: { item: BLOCK } },
-  (c, { item }) => {
-    for (const p of [[-1, 0, 0], [1, 0, 0], [0, 0, 1]] as const) c.block(M.wall).at(p);
-    c.group("blockEntries", c.block(B.hopper().outputTo("down")).at([0, -1, 0]));
-    c.input("in", [0, 0, 0], { item, description: "Loose items leaving the stream." });
-    c.output("out", [0, -2, 0], { item, description: "Below the catching hopper." });
-    c.passes("in", "out", 9_000, "game-mechanic", "One hopper: 2.5 items/s.");
-  },
-);
-
-/**
- * The inputs at the head, in the smoker block's frame: the coal chest over the two fuel entries and the kelp
- * carousel. `ly` is the lane's row; the inlet pocket's far cell is (4, ly, -1); the fuel entries are hoppers at
- * (-1, ly, fuelWestZ) and (2, ly, 0). The return stream starts under the overflow at (7, bottom, back) and runs
- * along x = 7 towards -z into a bubble lift whose gate drops the kelp into the pocket.
- */
-function headInputs(f: ComponentBuilder, smokers: Instance, fuel: ReadonlyArray<readonly [port: string, cell: number]>, ly: number, bottom: number, back: number, kelpPerHour: number): void {
-  const wall = () => f.materialBlock(M.wall);
-  // Coal: a double chest on top of each fuel entry (108 stacks together: 6,912 coal blocks). The stack's fuel port is the cell
-  // above its fuel hopper (items dropped onto it): a hopper there passes the chest's coal down.
-  smokers.group("kelpOverflow", "overflow");
-  for (const [port, cell] of fuel) {
-    const [x, y, z] = smokers.template.portView.get(port)!.cells[cell]!;
-    if (port === "fuel") {
-      const hopper = f.block(B.hopper().outputTo("down")).at([x, y, z]);
-      f.group("fuelPrefill", hopper);
-      f.group("smokerTransport", hopper);
-    }
-    const coal = f.add(SupplyChest, { item: COAL, perHour: kelpPerHour / ITEMS_PER_COAL_BLOCK / fuel.length, double: true }).at([x, y + 1, z]);
-    coal.group("coalChests", "supplyBins");
-    f.connect(coal.port("out"), smokers.port(port));
-  }
-
-  // Carousel: the return stream along x = 7 ends in a bubble lift whose gate drops the kelp into the pocket
-  // (The loop is not joined in the flow model, which takes no cycles: overflow → stream → lift)
-  f.add(FlatStream, { length: back, roofFrom: 2, item: KELP }).at([7, bottom, back]).rotated(2);
-  const lift = f.add(BubbleLift, { height: ly + 3 - bottom, item: KELP, exit: "gate", entry: "joint", hole: true }).at([7, bottom - 1, -1]).rotated(2);
-  f.connect(lift.port("out"), smokers.port("in"));
-  // The lift's exit cage covers one cell of the pocket's lid; the other one
-  f.block(wall()).at([2, ly + 1, -1]);
-  const drop = f.add(DropSpot, { item: KELP, perHour: kelpPerHour }).at([5, ly + 3, -1]);
-  drop.group("kelpDrops", "out");
-  f.connect(drop.port("out"), lift.port("drop"));
-  f.note("Kelp: drop it into this hole. Each smoker's tap takes about 17 stacks before a dropped stack despawns (5 minutes): drop more in rounds.", [5, ly + 3, -1]);
+/** The stack takes fuel above its headers; the flat bank exposes the hoppers themselves. */
+function headInputs(f: ComponentBuilder, unit: ReturnType<typeof atPorts>, perHour: number, transfer: boolean) {
+  const fuel = transfer ? [unit.port("fuel"), unit.port("fuel", 1)] : [unit.port("fuelWest"), unit.port("fuelEast")];
+  supplyHeaders(f, fuel, { item: COAL, perHour: perHour / ITEMS_PER_COAL_BLOCK, double: true, group: "coalChests",
+    transferGroups: transfer ? ["fuelPrefill", "smokerTransport"] : undefined });
+  unit.instance.group("kelpOverflow", "overflow");
+  // Without a barrel the bank's gate drops from the lane itself. Keep the stream below its side walls.
+  const dropHeight = !transfer && unit.port("in").at[1] === 2 ? 2 : 1;
+  const hole = carouselIntake(f, { item: KELP, perHour, group: "kelpDrops", entry: "fall", rotation: 2,
+    inlet: unit.port("in", 3), overflow: unit.port("overflow"), dropHeight });
+  f.block(M.wall).above(unit.port("in").at);
+  f.note("Kelp: drop it into this hole. Each smoker's tap takes about 17 stacks before a dropped stack despawns (5 minutes): drop more in rounds.", hole);
 }
 
-/** The empty-box supply is filled by hand at a bank or through a shaft at the operator floor. */
-function boxSupply(f: ComponentBuilder, loader: Instance, shaft?: { top: Vec3; hopper: Vec3 }) {
-  loader.group("boxExit", "out");
-  f.add(SupplyChest, { item: BOX, perHour: 0, double: !shaft }).attach("out", loader.port("boxes")).group("boxChests", "supplyBins");
-  if (shaft) {
-    f.group("shaftTop", shaft.top);
-    f.group("shaftHopper", f.block(B.hopper().outputTo("down")).at(shaft.hopper));
-  }
-}
-
-/** Publish only the box handling hoppers, separate from the loader's reference and dispenser. */
-function packingInventory(f: ComponentBuilder, r: ResolvedAssembly) {
-  for (const part of interfaces(r)) {
-    const name = part.groups.boxExit ? "loaderHoppers" : part.groups.boxLiftExit ? "liftHopper" : undefined;
-    if (!name) continue;
-    f.group(name, part.blocks.filter(p => r.blocks.get(key(p))!.block.id === "minecraft:hopper"));
-  }
-}
-
-/**
- * Packs blocks into shulker boxes east of the carousel and brings the full boxes up to the operator: the loader
- * drops each full box into a stream that runs into a bubble lift; the lift's hopper fills a chest at the operator's
- * feet. Empty boxes fall down a glass shaft onto a hopper over the chest above the loader's box hopper.
- * `top` is the operator's floor. Returns the loader.
- */
-function packAndLift(f: ComponentBuilder, box: Vec3, top: number) {
-  const [bx, by, bz] = box;
-  const glass = () => f.materialBlock(M.window);
-  const loader = f.add(FastShulkerLoader, { drop: true, boxesReused: true }).at(box);
-  // Full boxes fall into a short stream that runs +z into a lift; the lift's hopper, two cells west of its column,
-  // fills a chest one row above the operator's floor
-  const stream = f.add(FlatStream, { length: 3, item: BOX }).at([bx, by - 3, bz]);
-  const liftAt: Vec3 = [bx, by - 4, bz + 4];
-  const lift = f.add(mirrored(BubbleLift), { height: top + 3 - liftAt[1], item: BOX, entry: "joint" }).at(liftAt);
-  lift.group("boxLiftExit", "out");
-  f.connect(loader.port("out"), stream.port("in"));
-  f.connect(stream.port("out"), lift.port("in"));
-  // A full box counts as the 1,728 blocks in it
-  f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).attach("in", lift.port("out")).group("delivered", "in");
-  f.note("Full boxes of dried kelp blocks arrive in this chest. /sell takes the boxes and gives them back empty.", [bx - 2, top + 1, bz + 4]);
-  // Empty boxes: a hole in the floor, a glass shaft, a hopper over the chest over the loader's box hopper
-  boxSupply(f, loader, { top: [bx, top + 1, bz - 1], hopper: [bx, by + 3, bz - 1] });
-  for (let y = by + 4; y <= top + 1; y++) {
-    f.keepClear([bx, y, bz - 1]);
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) f.block(glass()).at([bx + dx, y, bz - 1 + dz]);
-  }
-  f.note("Empty shulker boxes: drop them into this hole; they fall into the chest over the loader.", [bx, top + 1, bz - 1]);
-  f.viewpoint([bx, top + 1, bz - 1], "operator");
-  return loader;
-}
-
-/**
- * The compact station's head for one pair at x = ox (pair frame: docs of `SmokerPair`): a bubble lift per module from
- * the return stream up over the head inlet, its run open to the operator (the kelp hole), and drop spots for kelp and
- * coal. Returns the lifts.
- */
-function compactHead(f: ComponentBuilder, pair: Instance, ox: number, tiers: number, cells: number): void {
-  const S0 = -2 * tiers;
-  for (const [u, side] of [[3, "West"], [5, "East"]] as const) {
-    // Soul sand at S0, the column up to y = 1, the run along +z to the gate over the pocket (z = -1)
-    const lift = f.add(BubbleLift, { height: 1 - S0, item: KELP, exit: "gate", entry: "joint", hole: true, entrySide: "front", cage: false }).at([ox + u, S0, -4]).rotated(1);
-    f.connect(lift.port("out"), pair.port(`in${side}`));
-    // The carousel: kelp no hopper took rides the return stream into the lift (a loop that carries no flow in the model)
-    f.connect(pair.port(`exit${side}`), lift.port("in"));
-    const kelp = f.add(DropSpot, { item: KELP, perHour: 2 * cells * KELP_PER_SMOKER_HOUR }).at([ox + u, 2, -2]);
-    kelp.group("kelpDrops", "out");
-    f.connect(kelp.port("out"), lift.port("drop"));
-    const coalAt: Vec3 = [ox + (side === "West" ? 0 : 8), 2, -1];
-    const coal = f.add(DropSpot, { item: COAL, perHour: (2 * cells * KELP_PER_SMOKER_HOUR) / ITEMS_PER_COAL_BLOCK }).at(coalAt);
-    coal.group("coalDrops", "out");
-    f.connect(coal.port("out"), pair.port(`coal${side}`));
-  }
-  // Cover of the head inlets: over the chests (the lifts' runs cover the rest)
-  for (const x of [1, 7]) f.block(M.wall).at([ox + x, 1, -1]);
-}
+const returnNote = "Empty shulker boxes: drop them into this hole; they fall into the chest over the loader.";
 
 /**
  * Compact packing: `SmokerPair`s side by side (x pitch 10: a column for the repeater that carries the crafter pulse to
  * the next pair). The head (z < 0) holds the lifts, the loader, the box lift, the empty-box shaft and the clock; the
  * operator stands on the floor at y = 1 over the head: kelp holes in the lifts' runs (y = 2, z = -2), coal hoppers at
- * the pairs' outer columns (z = -1), the empty-box hole (x = 4, z = -5), the full-box chest (x = 7, z = -6), the lever.
+ * the pairs' outer columns (z = -1), the empty-box hole (x = 4, z = -5), the full-box chest (x = 5, z = -6), the lever.
  */
 function compactStation(f: ComponentBuilder, o: StationOptions): void {
   const { pairs: P, cells, tiers } = compactShape(o.smokers ?? 20, o.bufferHours ?? 5);
   const S2 = -2 * tiers - 2;
   const S3 = S2 - 1;
-  const pairs: Instance[] = [];
+  const feeds = [];
+  const perSide = 2 * cells * KELP_PER_SMOKER_HOUR;
   for (let p = 0; p < P; p++) {
     const ox = 10 * p;
-    const pair = f.add(SmokerPair, { cells, tiers, fuel: COAL, itemsPerFuel: ITEMS_PER_COAL_BLOCK }).at([ox, 0, 0]);
-    compactHead(f, pair, ox, tiers, cells);
-    pairs.push(pair);
+    const pair = atPorts(f.add(SmokerPair, { cells, tiers, fuel: COAL, itemsPerFuel: ITEMS_PER_COAL_BLOCK }), [ox, 0, 0]);
+    for (const side of ["West", "East"]) {
+      carouselIntake(f, { item: KELP, perHour: perSide, group: "kelpDrops", entry: "flow", rotation: 1,
+        inlet: pair.port(`in${side}`), overflow: pair.port(`exit${side}`) });
+      f.add(BulkIntake, { item: COAL, perHour: perSide / ITEMS_PER_COAL_BLOCK }).attach("out", pair.port(`coal${side}`)).group("coalDrops", "out");
+    }
+    for (const x of [1, 7]) f.block(M.wall).at([ox + x, 1, -1]);
+    feeds.push({ from: pair.port("out"), perHour: 2 * perSide / 9 });
     if (p > 0) {
       // The crafter pulse: from the last dust of the pair before into the next pair's dust
       f.block(M.support).at([ox - 1, S3, -1]);
@@ -294,32 +187,12 @@ function compactStation(f: ComponentBuilder, o: StationOptions): void {
     }
   }
 
-  // Loader under the head (mirrored: its circuit to the west), the box at (4, S3, -4), the pair's blocks into its south hopper
-  const by = S3;
-  const loader = f.add(mirrored(FastShulkerLoader), { drop: true, boxesReused: true, fallTo: 1 }).at([4, by, -4]);
-  f.connect(pairs[0]!.port("out"), loader.port("inSouth"));
-  for (const pair of pairs.slice(1)) f.route(pair.port("out"), loader.port("inWest"));
-  // Empty boxes: a hole in the floor at (4, 1, -5), a dry shaft between the kelp lifts, a hopper over the loader's chest
-  boxSupply(f, loader, { top: [4, 1, -5], hopper: [4, by + 3, -5] });
-  for (let y = by + 4; y <= 1; y++) {
-    f.keepClear([4, y, -5]);
-    f.block(M.window).at([4, y, -6]);
-  }
-  f.note("Empty shulker boxes: drop them into this hole; they fall into the chest over the loader.", [4, 2, -5]);
-  // Full boxes: the loader drops them through its gap into a stream east, a bubble lift at x = 7 brings them up to a run
-  // in the floor (y = 1); its hopper passes them west to a chest one row lower at (5, 0, -6), under an opening in the
-  // floor: open it from above
-  const stream = f.add(FlatStream, { length: 2, item: BOX }).at([4, by - 2, -4]).rotated(3);
-  f.connect(loader.port("out"), stream.port("in"));
-  const liftAt: Vec3 = [7, by - 3, -4];
-  const boxLift = f.add(BubbleLift, { height: 1 - liftAt[1], item: BOX, entry: "joint", into: "north" }).at(liftAt).rotated(3);
-  boxLift.group("boxLiftExit", "out");
-  f.connect(stream.port("out"), boxLift.port("in"));
-  const boxes = f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).at([5, 0, -6]);
-  boxes.group("delivered", "in");
-  f.route(boxLift.port("out"), boxes.port("in"));
-  f.keepClear([5, 1, -6]);
-  f.note("Full boxes of dried kelp blocks arrive in the chest below this opening. /sell takes the boxes and gives them back empty: drop those into the box hole.", [5, 1, -6]);
+  // The neighbouring kelp lifts enclose three sides of the shaft.
+  const chest: Vec3 = [5, 0, -6];
+  const { hole } = packingLine(f, { at: add(feeds[0]!.from.at, steps("forward")), item: BLOCK, feeds, mirror: true,
+    hours: o.serviceHours ?? 5, delivery: { column: [7, -4], chest, recessed: true, fall: 1, walls: ["north"] } });
+  f.note(returnNote, add(hole!, steps("up")));
+  f.note("Full boxes of dried kelp blocks arrive in the chest below this opening. /sell takes the boxes and gives them back empty: drop those into the box hole.", add(chest, steps("up")));
 
   // Crafter clock at the operator's floor: a torch clock (32 game ticks), an observer line carries each edge down to the
   // dust on the crafters as a 2-tick pulse. Lever on (saved): the clock holds, nothing fires.
@@ -331,9 +204,7 @@ function compactStation(f: ComponentBuilder, o: StationOptions): void {
 
   // Operator floor over the head (y = 1), around the holes, lifts and clock
   const W = 10 * (P - 1) + 8;
-  const area = operatorArea(f);
-  packingInventory(f, area.core);
-  area.floor([0, 1, -7], [W, -2]);
+  operatorArea(f).floor([0, 1, -7], [W, -2]);
   f.viewpoint([4, 2, -3], "operator");
 }
 
@@ -342,8 +213,7 @@ export function kelpSmokerStation(o: StationOptions = {}): Assembly {
   const packing = o.packing ?? "stack";
   const fig = stationFigures(o);
   const b = fig.barrels;
-  const t = 2 * b;
-  const ly = 2 + t;
+  const hours = o.serviceHours ?? 5;
   const name = `kelp-smoker-station-${packing}-${fig.smokers}-${o.bufferHours ?? 5}h`;
   const perHour = fig.smokers * KELP_PER_SMOKER_HOUR;
   return assembly(name, (f) => {
@@ -351,34 +221,29 @@ export function kelpSmokerStation(o: StationOptions = {}): Assembly {
       compactStation(f, o);
     } else if (packing === "stack") {
       const { layers, cells: L } = stackShape(o.smokers ?? 20);
-      const P = 4 + t;
-      const bottom = -P * (layers - 1) - 2;
-      const stack = f.add(SmokerStack, { layers, cells: L, fuel: COAL, itemsPerFuel: ITEMS_PER_COAL_BLOCK, buffer: b, merge: true, overflowTo: 7, lid: false }).at([0, 0, 0]);
-      headInputs(f, stack, [["fuel", 0], ["fuel", 1]], ly, bottom, L, perHour);
-      const loader = packAndLift(f, [LOADER_X, bottom - 6, -1], ly + 2);
-      // Blocks: from the column outlets at both ends of the stack to the loader's two filling hoppers
-      f.route(stack.port("outEnd"), loader.port("inSouth"));
-      if (layers > 1) f.route(stack.port("outHead"), loader.port("inWest"));
+      const stack = atPorts(f.add(SmokerStack, { layers, cells: L, fuel: COAL, itemsPerFuel: ITEMS_PER_COAL_BLOCK, buffer: b, merge: true, overflowTo: 7, lid: false }), [0, 0, 0]);
+      headInputs(f, stack, perHour, true);
+      const ly = stack.port("in").at[1];
+      const perLayer = perHour / 9 / layers;
+      const feeds = [{ from: stack.port("outEnd"), perHour: Math.ceil(layers / 2) * perLayer }];
+      if (layers > 1) feeds.push({ from: stack.port("outHead"), perHour: Math.floor(layers / 2) * perLayer });
+      const chest: Vec3 = [LOADER_X - 2, ly + 3, 3];
+      const { hole } = packingLine(f, { at: [LOADER_X, feeds[0]!.from.at[1] - 5, -1], item: BLOCK, feeds, hours,
+        delivery: { column: [LOADER_X, 3], chest } });
+      f.note("Full boxes of dried kelp blocks arrive in this chest. /sell takes the boxes and gives them back empty.", chest);
+      f.note(returnNote, hole);
+      f.viewpoint(hole!, "operator");
       // A walkway at the operator's floor from the coal chest to the box chest
       for (let x = -1; x <= LOADER_X - 1; x++) f.block(M.floor).at([x, ly + 2, -3]);
       for (const p of [[0, ly + 2, -1], [1, ly + 2, -1], [0, ly + 2, -2], [1, ly + 2, -2], [2, ly + 2, -2]] as const) f.block(M.floor).at(p);
     } else {
       const cells = fig.smokers / 2;
-      const bank = f.add(SmokerBank, { cells, fuel: COAL, itemsPerFuel: ITEMS_PER_COAL_BLOCK, buffer: b, exit: true, exitTo: 7 }).at([0, 0, 0]);
-      headInputs(f, bank, [["fuelWest", 0], ["fuelEast", 0]], ly, t - 2, cells, perHour);
-      // Blocks leave the two crafter streams at the far end: each falls onto a hopper, the router lays the rest
-      const box: Vec3 = [0, -7, cells + 4];
-      const loader = f.add(FastShulkerLoader, { boxesReused: true }).at(box);
-      for (const [x, port] of [[-1, "inWest"], [2, "inSouth"]] as const) {
-        const caught = f.add(StreamCatch, { item: BLOCK }).at([x, -2, cells]);
-        f.connect(bank.port("out"), caught.port("in"));
-        f.route(caught.port("out"), loader.port(port));
-      }
-      boxSupply(f, loader);
-      f.add(DoubleChest, { stackSize: 27 * 64, item: BLOCK }).attach("in", loader.port("out")).group("delivered", "in");
-      f.note("Far end: full boxes collect in the double chest under the loader; keep the chest above it stocked with empty boxes.", [0, -5, cells + 3]);
+      const bank = atPorts(f.add(SmokerBank, { cells, fuel: COAL, itemsPerFuel: ITEMS_PER_COAL_BLOCK, buffer: b, exit: true, exitTo: 7 }), [0, 0, 0]);
+      headInputs(f, bank, perHour, false);
+      const feeds = [0, 1].map(i => ({ from: bank.port("out", i), stream: true, perHour: perHour / 18 }));
+      const { supply } = packingLine(f, { at: [0, -7, cells + 4], item: BLOCK, feeds, hours, delivery: "local", minimumSlots: 54 });
+      f.note("Far end: full boxes collect in the double chest under the loader; keep the chest above it stocked with empty boxes.", add(supply.at, steps("up")));
     }
-    if (packing !== "compact") packingInventory(f, operatorArea(f).core);
     f.delivers(BLOCK, perHour / 9, "game-mechanic", `${fig.smokers} smokers × 720 kelp/h (100 game ticks per item), 9 per block`);
     f.needs(KELP, perHour, "game-mechanic", "one kelp per dried kelp");
     f.needs(COAL, perHour / ITEMS_PER_COAL_BLOCK, "game-mechanic", "a coal block smokes 80 items in a smoker");

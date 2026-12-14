@@ -4,8 +4,8 @@
  * block columns leave at its bottom.
  */
 
-import { B, type ComponentBuilder, M, type Vec3, assembly, component, groupCells, hopperItemsPerHour, mirrored, operatorArea, withDefault } from "@redstack/core";
-import { FastShulkerLoader, FlatStream, KelpStemRow, SmokerStack, TapLane, inputLift } from "@redstack/stdlib";
+import { B, type ComponentBuilder, M, type Vec3, add, assembly, component, groupCells, steps, withDefault } from "@redstack/core";
+import { KelpStemRow, SmokerStack, atPorts, boxStream, emptyBoxLane, overflowChest, packingLine, supplyLanes } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
 /** The operator's floor: smooth stone unless a palette restyles it */
@@ -25,12 +25,12 @@ export interface ModuleCells {
 
 /** The stack's y: its inlet pocket sits right under the stem row's kelp exit. */
 export function placeModuleV2(f: ComponentBuilder, stems = 7, layers = 6, cells = 12): ModuleCells {
-  const row = f.add(KelpStemRow, { stems }).at([0, 0, 0]);
-  const [ex, ey, ez] = row.template.portView.get("kelp")!.cells[0]!;
+  const row = atPorts(f.add(KelpStemRow, { stems }), [0, 0, 0]);
+  const [ex, ey, ez] = row.port("kelp").at;
   // The pocket far cell (local 4,2,-1) is the exit cell under the stem row's gate
   const origin: Vec3 = [ex - 4, ey - 2, ez + 1];
   // The stem row's west dosing lane ends at (-2,3,8), where the stack's north column would pass
-  const stack = f.add(SmokerStack, { layers, cells, northGaps: [3 - origin[1]], merge: true }).at(origin);
+  const stack = atPorts(f.add(SmokerStack, { layers, cells, northGaps: [3 - origin[1]], merge: true }), origin);
   f.connect(row.port("kelp"), stack.port("in"));
   f.expose("west", row.port("blocksWest"));
   f.expose("east", row.port("blocksEast"));
@@ -38,20 +38,16 @@ export function placeModuleV2(f: ComponentBuilder, stems = 7, layers = 6, cells 
   f.expose("south", stack.port("outEnd"));
   if (layers > 1) f.expose("north", stack.port("outHead"));
   // Kelp the stack cannot take: a hopper right under the bottom layer's drop, into a chest
-  const [ox, oy, oz] = stack.template.portView.get("overflow")!.cells[0]!;
-  f.block(B.hopper().outputTo("down")).at([ox + origin[0], oy + origin[1] - 1, oz + origin[2]]);
-  f.block(B.chest()).at([ox + origin[0], oy + origin[1] - 2, oz + origin[2]]);
-  f.note("Surplus kelp collects in this chest.", [ox + origin[0], oy + origin[1] - 2, oz + origin[2]]);
-  f.label([ox + origin[0], oy + origin[1] - 2, oz + origin[2]], "minecraft:kelp");
+  const overflow = overflowChest(f, stack.port("overflow"));
+  f.note("Surplus kelp collects in this chest.", overflow);
+  f.label(overflow, "minecraft:kelp");
   // The stem row's exit gate is open to the south and east; kelp flung through it would land on the pocket's walls
   for (const p of [[ex, ey + 1, ez + 1], [ex + 1, ey + 1, ez]] as const) f.block(M.wall).at(p);
-  const cellsOf = (owner: typeof row, port: string, base: Vec3 = [0, 0, 0]) =>
-    owner.template.portView.get(port)!.cells.map((p) => [p[0] + base[0], p[1] + base[1], p[2] + base[2]] as Vec3);
   return {
-    bone: [...cellsOf(row, "blocksWest"), ...cellsOf(row, "blocksEast")].map(([x, y, z]): Vec3 => [x, y + 1, z]),
-    fuel: cellsOf(stack, "fuel", origin).filter(p => p[1] === ey + 1),
-    out: cellsOf(stack, "out", origin),
-    overflow: [ox + origin[0], oy + origin[1] - 2, oz + origin[2]],
+    bone: ["blocksWest", "blocksEast"].map(name => add(row.port(name).at, steps("up"))),
+    fuel: [stack.port("fuel").at, stack.port("fuel", 1).at],
+    out: (layers > 1 ? ["outEnd", "outHead"] : ["outEnd"]).map(name => stack.port(name).at),
+    overflow,
   };
 }
 
@@ -156,70 +152,12 @@ const LOADER_Z = 4;
 const FLOOR = LOADER_Y - 5;
 /** The output stream ends at this x; its last cells put the boxes into double chests */
 const OUTPUT_END = -9;
-const OUTPUT_CHESTS = 4;
+const PRODUCT = "minecraft:dried_kelp_block";
+// At full input, 144 smokers dry 720 kelp each per hour. Nine dried kelp make one block.
+const MODULE_CAPACITY = 144 * 720 / 9;
+const SERVICE_HOURS = 5;
 /** Lane cells before the first tap (with 2 or 3 the box lift's roof met the bottom stack layer's crafter clock) */
 const LANE_LEAD = 4;
-
-/** Modules, lanes, loaders and the full-box stream: everything but the input lifts, the chests and the floor. */
-function placeFactoryCore(f: ComponentBuilder, modules: number, pitch: number) {
-  const local = moduleCells();
-  const presses: number[] = [];
-  const fuels: number[] = [];
-  const loaders: number[] = [];
-  const [, fuelY, fuelZ] = local.fuel[0]!;
-  const south = local.out[0]!;
-  const units = [];
-  const packers = [];
-  for (let i = 0; i < modules; i++) {
-    const x0 = pitch * i;
-    const unit = f.add(KelpModuleV2).at([x0, 0, 0]);
-    units.push(unit);
-    for (const [x] of local.bone) {
-      presses.push(x + x0);
-      const feed = `bone${presses.length - 1}`;
-      f.input(feed, [x + x0, 7, -5]);
-      f.output(`${feed}Press`, [x + x0, 3, -1]);
-      f.passes(feed, `${feed}Press`, hopperItemsPerHour(f.env), "game-mechanic");
-      f.connect(f.port(`${feed}Press`), unit.port(x < 0 ? "west" : "east"));
-      // Chain from the bone lane's tap at (x, 7, -6) to the press hopper at (x, 3, -1)
-      f.group("pressFeed", f.line(B.hopper().outputTo("south"), [x + x0, 7, -5], "south", 4));
-      f.group("pressFeed", f.line(B.hopper().outputTo("down"), [x + x0, 7, -1], "down", 4));
-      f.accept("possible-crosstalk", [x + x0, 7, -3], "the cut clock's lever below is saved off and stays off while the farm runs; switched on, it only holds the bone chain, which stops with the cut anyway");
-    }
-    for (const [x] of local.fuel) fuels.push(x + x0);
-    // Loader under the stem row (box at bx, LOADER_Y, LOADER_Z); the stack's two outlets are routed into its filling hoppers
-    const bx = south[0] + x0;
-    loaders.push(bx);
-    const loader = f.add(FastShulkerLoader, { drop: true }).at([bx, LOADER_Y, LOADER_Z]);
-    packers.push(loader);
-    f.route(unit.port("south"), loader.port("inSouth"));
-    f.route(unit.port("north"), loader.port("inWest"));
-  }
-  // The lanes start LANE_LEAD cells before their first tap and end one cell after their last one: every cell
-  // beyond the modules widens the room that has to be dug out (one cell after the last tap: a tap at the
-  // very end touched the exit stream, `hopper-wall`)
-  const start = Math.min(...presses, ...fuels) - LANE_LEAD;
-  const length = Math.max(...presses, ...fuels, ...loaders) + 2 - start;
-  // Supply lanes: rotated(3) runs a lane's +z along world +x; its x=0 cells lie at the origin's z
-  const bone = f.add(TapLane, { length, taps: presses.map((x) => x - start), tapFacing: "west", item: "minecraft:bone_block" }).at([start, 8, -6]).rotated(3);
-  const charcoal = f.add(mirrored(TapLane), { length, taps: fuels.map((x) => x - start), tapFacing: "down", item: "minecraft:charcoal" }).at([start, fuelY + 1, fuelZ]).rotated(3);
-  const boxStart = start;
-  const empty = f.add(TapLane, { length: length + 2, taps: loaders.map((x) => x - boxStart), tapFacing: "down", item: "minecraft:shulker_box", perTap: 1_000 }).at([boxStart, LOADER_Y + 3, LOADER_Z - 1]).rotated(3);
-  for (const i of presses.keys()) f.connect(bone.port(`tap${i}`), f.port(`bone${i}`));
-  for (const i of fuels.keys()) f.connect(charcoal.port(`tap${i}`), units[Math.floor(i / 2)]!.port("fuel"));
-  for (const [i, loader] of packers.entries()) f.connect(empty.port(`tap${i}`), loader.port("boxes"));
-  // Full boxes fall from the loaders into a stream that flows west to the operating area at the floor; its last
-  // cells have hoppers in the floor over four double chests (`OUTPUT_TAPS`), the last cell first
-  const east = Math.max(...loaders) + 1;
-  const streamLength = east - OUTPUT_END + 1;
-  // The last OUTPUT_CHESTS cells that are no joints (a joint's floor is packed ice)
-  const outputTaps: number[] = [];
-  for (let z = streamLength - 1; outputTaps.length < OUTPUT_CHESTS; z--) if (z % 8 !== 7) outputTaps.push(z);
-  const full = f.add(FlatStream, { length: streamLength, roof: false, end: true, taps: outputTaps,
-    open: loaders.map(x => east - x), contents: 1728 }).at([east, FLOOR + 2, LOADER_Z]).rotated(1);
-  for (const loader of packers) f.connect(loader.port("out"), full.port("drop"));
-  return { start, boxStart, fuelY, fuelZ, east, chestXs: outputTaps.map((z) => east - z), bone, charcoal, empty, full };
-}
 
 /**
  * `modules` modules side by side along +x, `pitch` apart, run from one operating area at the floor, at the west end
@@ -233,42 +171,27 @@ function placeFactoryCore(f: ComponentBuilder, modules: number, pitch: number) {
  *   loaders that runs west and puts them into four double chests on the floor, the easternmost first.
  */
 export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PITCH): FactoryCells {
-  // The lifts, shafts and the floor go into the cells the rest leaves free
-  const { start, boxStart, fuelY, fuelZ, chestXs, bone, charcoal, empty, full } = placeFactoryCore(f, modules, pitch);
-  const { core, place, occupy, floor } = operatorArea(f);
-  // Overflow chests: a hopper right under each lane's overflow drop, so no long waterfall forms
-  const overflow: Vec3[] = [];
-  for (const i of core.instances.values()) {
-    const o = i.ports.get("overflow");
-    if (!o || !i.id.startsWith("TapLane")) continue;
-    const [x, y, z] = o.absCells[0]!;
-    place([x, y - 1, z], B.hopper().outputTo("down"));
-    place([x, y - 2, z], B.chest());
-    overflow.push([x, y - 2, z]);
+  if (!Number.isSafeInteger(modules) || modules < 1) throw new Error("Specify a positive whole number of modules.");
+  const units = Array.from({ length: modules }, (_, i) => atPorts(f.add(KelpModuleV2), [i * pitch, 0, 0]));
+  const lines = units.map(unit => packingLine(f, {
+    at: [unit.port("south").at[0], LOADER_Y, LOADER_Z], item: PRODUCT, hours: SERVICE_HOURS, delivery: "stream",
+    feeds: ["south", "north"].map(name => ({ from: unit.port(name), perHour: MODULE_CAPACITY / 2 })),
+  }));
+  // Keep the west end fixed as the factory grows to six modules.
+  const boxes = boxStream(f, lines, { endX: OUTPUT_END, minimumSlots: 6 * lines[0]!.plan.boxes });
+  f.note(`Full shulker boxes arrive in these ${boxes.length / 2} double chests, the easternmost first (the stream comes from the east).`, boxes[0]);
+  const presses = units.flatMap(unit => [unit.port("west"), unit.port("east")]);
+  for (const { at: [x] } of presses) {
+    f.accept("possible-crosstalk", [x, 7, -3], "the cut clock's lever below is saved off and stays off while the farm runs; switched on, it only holds the bone chain, which stops with the cut anyway");
   }
-  // Output: a double chest under each tapped cell of the box stream (facing east, the halves along z: a solid
-  // block over either half would keep the chest shut, and the stream's floor lies over the cells beside)
-  const boxes: Vec3[] = [];
-  for (const x of chestXs) {
-    place([x, FLOOR, LOADER_Z], B.of("chest", { facing: "east", type: "left", waterlogged: false }));
-    place([x, FLOOR, LOADER_Z + 1], B.of("chest", { facing: "east", type: "right", waterlogged: false }));
-    boxes.push([x, FLOOR, LOADER_Z], [x, FLOOR, LOADER_Z + 1]);
-  }
-  f.note("Full shulker boxes arrive in these four double chests, the easternmost first (the stream comes from the east).", boxes[0]);
-  for (let n = 0; n < boxes.length; n += 2) f.label(boxes.slice(n, n + 2), "minecraft:dried_kelp_block");
-  // Inputs: a lift for each lane, its gate exit over the lane's inlet pocket
-  const px = start - 1;
-  // From the south too: from the north its stream stood three cells out of the farm
-  f.receive("delivered", boxes, chestXs.map((_, i) => full.port(`tap${i}`)), boxes.length * 27 * 1728);
-  const boneDrop = inputLift(f, occupy, place, [px, 8, -10], "minecraft:bone_block", "south", FLOOR, 0,
-    { to: bone.port("in"), perHour: 13_223 * modules });
-  // Its entry from the south as well: the box lift lies just north of it
-  const charcoalDrop = inputLift(f, occupy, place, [px, fuelY + 1, fuelZ + 4], "minecraft:charcoal", "south", FLOOR, 0,
-    { to: charcoal.port("in"), perHour: 12960 * modules });
-  const boxDrop = inputLift(f, occupy, place, [boxStart - 1, LOADER_Y + 3, LOADER_Z - 5], "minecraft:shulker_box", "north", FLOOR, 0,
-    { to: empty.port("in"), perHour: 7 * modules });
-  // The floor of the operating area
-  floor([boxStart - 4, FLOOR, -11], [OUTPUT_END + 8, 19], SMOOTH_FLOOR);
+  const { drops: { boneDrop, charcoalDrop, boxDrop }, overflow, start, floor } = supplyLanes(f, {
+    boneDrop: { item: "minecraft:bone_block", perHour: 13_223 * modules, entry: "south", targets: presses,
+      shelf: { y: 7, z: -6, group: "pressFeed" } },
+    charcoalDrop: { item: "minecraft:charcoal", perHour: 12_960 * modules, entry: "south", mirror: true,
+      targets: units.flatMap(unit => [unit.port("fuel", 2), unit.port("fuel", 3)]) },
+    boxDrop: emptyBoxLane(lines, "north"),
+  }, { floor: FLOOR, lead: LANE_LEAD });
+  floor([start - 4, FLOOR, -11], [OUTPUT_END + 8, 19], SMOOTH_FLOOR);
   f.note(`Drop bone blocks here: about 13,000 per module and hour. The hopper chains to the presses hold ${(8_192 * modules).toLocaleString("en-US")} before the last press gets any.`, boneDrop);
   f.note(`Drop charcoal here: about 13,000 per module and hour. The fuel hoppers fill from the top layers down: the lowest smokers run only after a first fill of about ${(109_056 * modules).toLocaleString("en-US")} (the buffer check reports it).`, charcoalDrop);
   f.note(`Drop empty shulker boxes here. Each loader keeps 19 as a buffer, filled in order from the west: first fill ${19 * modules} boxes, then about 7 per module and hour.`, boxDrop);
@@ -308,13 +231,11 @@ export function factoryV2Scenario(modules: number, bonePerHourPerModule = 13_000
   const inputs = groupCells(r, "smokerInputs");
   const boxCells = groupCells(r, "filling");
   // A running factory's loaders hold a buffer of empty boxes: dispenser 9, box hopper 5, lane tap 5
-  const dispensers = groupCells(r, "boxDispenser");
-  if (dispensers.length !== modules) throw new Error(`expected ${modules} loader dispensers, found ${dispensers.length}`);
-  const boxBuffer = dispensers.flatMap(([x, y, z]) => [
-    { type: "insert" as const, at: [x, y, z] as Vec3, item: "minecraft:shulker_box", count: 9, stack: 1 },
-    { type: "insert" as const, at: [x, y + 1, z] as Vec3, item: "minecraft:shulker_box", count: 5, stack: 1 },
-    { type: "insert" as const, at: [x, y + 2, z] as Vec3, item: "minecraft:shulker_box", count: 5, stack: 1 },
-  ]);
+  const boxBuffer = ["boxDispenser", "loaderBoxHoppers", "emptyBoxTaps"].flatMap(group => {
+    const cells = groupCells(r, group);
+    if (cells.length !== modules) throw new Error(`expected ${modules} ${group}, found ${cells.length}`);
+    return cells.map(at => ({ type: "insert" as const, at, item: "minecraft:shulker_box", count: group === "boxDispenser" ? 9 : 5, stack: 1 }));
+  });
   return scenario(r, {
     name: `kelp-factory-v2-${modules}`,
     requires: ["items", "redstone", "block-updates", "fake-player"],
