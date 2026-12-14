@@ -84,6 +84,8 @@ export const AfkClicker = component(
     c.keepClear([0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [reach, 0, 0]);
     const guard = c.block(c.material(clickGuard)).at([reach - 1, 0, 0]);
     c.group("playerFeet", [0, 0, 0]);
+    c.contract({ startup: "Prepare both hands, face the target and hold use without sneaking.", full: "spill", mechanisms: ["player"],
+      endpoints: { playerFeet: { role: "operator" }, offhand: { role: "pickup", item: placed }, mainhand: { role: "pickup", item: tool } } });
     c.group("clickGuard", guard);
     c.group("clickTarget", [reach, 0, 0]);
     // North of the player: a player who stands at the north edge of the cell no longer reaches the spare tool

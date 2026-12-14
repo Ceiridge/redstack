@@ -81,7 +81,7 @@ export const SupplyChest = component(
 );
 
 function storageContract(c: import("@redstack/core").ComponentBuilder, item: string, stack: number) {
-  const packed = stack > 64;
+  const packed = [1, 16, 64].some(size => stack === 27 * size);
   c.contract({ startup: "Leave the output empty.", full: "hold", endpoints: {
     in: { role: "delivery", item, slots: 27, stack: packed ? stack / 27 : stack, packed },
   } });

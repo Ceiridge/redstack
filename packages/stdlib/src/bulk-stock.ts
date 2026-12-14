@@ -3,6 +3,7 @@ import { B, M, type ComponentBuilder, type Instance, type Vec3, component, hoppe
 export const BulkIntake = component({ name: "DropSpot", params: { item: "minecraft:pumpkin", perHour: 0 } }, (c, { item, perHour }) => {
   c.output("out", [0, 0, 0], { item, external: true, rate: { perHour, basis: "estimate", note: "Average operator supply." } });
   c.viewpoint([0, 0, 0], "operator");
+  c.contract({ startup: "Drop the stock into the receiver.", full: "spill", endpoints: { out: { role: "intake", item } } });
 });
 
 export function stockLoads(stacks: number, burst = 352): number[] {
@@ -157,6 +158,9 @@ export const Helix = component(
       c.input("in", [0, base + 2, 5], { item });
       c.group("taps", c.cells((b, p) => b.id === "minecraft:hopper" && p[1] === -1));
       c.group("bulkStock", c.cells(b => /hopper|chest|barrel/.test(b.id)));
+      c.group("bulkBins", c.cells(b => /chest|barrel/.test(b.id)));
+      c.contract({ startup: "Let the water settle. Load through the drop point.", full: "spill", mechanisms: ["water"],
+        endpoints: { in: { role: "intake", item }, bulkBins: { role: "bulk", item, slots: 27 }, taps: { role: "buffer", item } } });
       c.output("out", [1, -3, 5], { item });
       c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "one common hopper line");
     } else {

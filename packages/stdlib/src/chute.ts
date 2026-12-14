@@ -93,6 +93,15 @@ export const SettleChute = component(
     c.group("toolChests", other ? [chest, other] : [chest]);
     c.group("toolStock", other ? [dropper, hopper, chest, other] : [dropper, hopper, chest]);
     c.group("toolDropper", dropper);
+    c.group("toolHopper", hopper);
+    const stack = item.endsWith(":shears") ? 1 : 64;
+    c.contract({ startup: "Fill the chest and release the pause lever if fitted.", full: "hold", endpoints: {
+      toolChests: { role: "supply", item, slots: 27, stack },
+      toolDropper: { role: "reserve", item, slots: 9, stack },
+      toolHopper: { role: "reserve", item, slots: 5, stack },
+      out: { role: "pickup", item },
+      ...(pause && startPaused && { pause: { role: "control" as const, startPowered: false } }),
+    } });
     c.note(`Fill this chest with ${item}. The first one drops onto the plate by itself, and the plate always holds exactly one: while it is empty, another drops every ${SETTLE_CHUTE_REFIRE_TICKS} game ticks.`, chest);
     c.viewpoint(chest, "operator");
     c.output("out", plate, { item, external: true, rate: { perHour, basis: "estimate", note: "as many as are taken" } });
@@ -131,6 +140,10 @@ export const PulseFeeder = component(
     c.input("stock", hopper, { item, optional: true, description: "more stock: a hopper pointing into the feeding hopper" });
     c.group("feeder", [dropper, hopper]);
     c.group("feedDropper", dropper);
+    c.contract({ startup: "Stock the hopper before sending the first pulse.", full: "spill", endpoints: {
+      feeder: { role: "buffer", item }, out: { role: "pickup", item },
+      ...(chest && { feedChests: { role: "supply" as const, item, slots: 27 } }),
+    } });
     const perHour = Math.min(hopperItemsPerHour(c.env), pulsesPerHour);
     // A connected store already supplies the input. Only the local chest is an external source.
     c.passes("stock", "out", perHour, "game-mechanic", "through the feeding hopper, one item per pulse");

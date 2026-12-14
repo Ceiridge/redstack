@@ -77,7 +77,7 @@ export function pack(f: ComponentBuilder, core: Instance, products: readonly Pro
       f.connect(core.port(name), hopper.port(name));
     }
     const lift = f.add(mirrored(DropperElevator), { contents: capacity }).attach("in", hopper.port("out"));
-    f.connect(lift.port("out"), f.add(FullBoxes).offsetFrom(core, [0, 0, 0]).port("in"));
+    f.connect(lift.port("out"), f.add(FullBoxes, { items: products.map(p => p.item) }).offsetFrom(core, [0, 0, 0]).port("in"));
     f.add(BulkIntake, { item: box, perHour: 0 }).attach("out", supply.port("in"));
   }
   return plan;
@@ -98,6 +98,7 @@ const BoxIntake = component({ name: "BoxIntake", status: "game-tested", params: 
   for (const x of [-2, -1]) c.block(B.hopper().outputTo("east")).at([x, -3, 0]);
   c.block(B.chest().with({ facing: "west" })).at([0, -3, 0]);
   c.input("in", [-2, -1, -1], { item: box });
+  c.contract({ startup: "Return only empty boxes.", full: "spill", endpoints: { in: { role: "intake", item: box } } });
   c.output("seeds", [0, -4, 0], { item: box });
   c.output("carved", [4, -3, 0], { item: box });
   c.splitFlow("in", ["seeds", "carved"], hopperItemsPerHour(c.env));
@@ -109,15 +110,19 @@ const CollectFull = component({ name: "CollectFull", status: "game-tested", para
   c.block(B.hopper().outputTo("north")).at([-1, -7, -3]);
   c.input("seeds", [0, -7, -3], { item: box });
   c.group("returnLine", c.cells(b => b.id === "minecraft:hopper"));
+  c.contract({ startup: "Leave the return line empty.", full: "hold", endpoints: { returnLine: { role: "buffer", item: box } } });
   c.input("carved", [4, -7, -2], { item: box });
   c.output("out", [-1, -7, -4], { item: box });
   for (const name of ["seeds", "carved"]) c.passes(name, "out", hopperItemsPerHour(c.env) * capacity, "game-mechanic", "one hopper of full boxes");
 });
 
-const FullBoxes = component({ name: "FullBoxes", status: "game-tested", params: {} }, (c) => {
+const FullBoxes = component({ name: "FullBoxes", status: "game-tested", params: { items: [] as string[] } }, (c, { items }) => {
   const chest = [-1, -2].map((x) => c.block(B.chest().with({ facing: "south", type: x === -1 ? "left" : "right" })).at([x, 1, -4]));
   c.input("in", chest, { item: box });
   c.group("delivered", chest);
+  c.contract({ startup: "Empty the output before releasing the feeder.", full: "hold", endpoints: {
+    delivered: { role: "delivery", item: items[0]!, shared: items.slice(1), packed: true, slots: 27 },
+  } });
   c.stores("in", 54 * capacity, "game-mechanic", "54 full boxes");
   c.label(chest, box);
   // Read through the wall. At 51 boxes the lamp holds the feeder pulse line high.

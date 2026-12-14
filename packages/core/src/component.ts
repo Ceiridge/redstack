@@ -1802,6 +1802,10 @@ export class ComponentBuilder {
           params: r.channel ? { length: r.channel.length, bends: r.channel.bends, drops: r.channel.drops, signs: r.channel.signs, receivers: exits.length } : { hoppers: hoppers.length },
           blocks: r.channel?.blocks ?? hoppers.map((h) => ({ pos: h.pos, block: makeBlock("hopper", { facing: h.facing, enabled: true }) })),
           clear: r.channel?.clear ?? [],
+          ...(hoppers.length ? { groups: new Map([["routeInventory", hoppers.map(h => h.pos)]]) } : {}),
+          contract: r.channel
+            ? { startup: "Let the stream settle before loading it.", mechanisms: ["water"], full: "spill", endpoints: { in: { role: "pickup" } } }
+            : { startup: "Feed the upstream hopper.", full: "hold", endpoints: hoppers.length ? { routeInventory: { role: "buffer" } } : {} },
           ports,
           exposed: new Map(),
           portView: ports,

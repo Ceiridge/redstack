@@ -24,6 +24,9 @@ export const DropperElevator = component(
     c.block(M.support).below(c.block(B.repeater(2).signalTowards("east")).at([-1, 0, -1]));
     c.block(M.support).below(c.block(B.repeater(1).signalTowards("west")).at([-1, 0, -2]));
     c.input("in", [0, 0, 0], { item });
+    c.group("liftTop", [0, height - 1, 0]);
+    c.contract({ startup: "Feed the bottom dropper. Keep the receiver above the top dropper.", full: "hold",
+      endpoints: { lift: { role: "buffer", item }, liftTop: { role: "probe", item } } });
     c.output("out", [0, height, 0], { item });
     c.passes("in", "out", liftLimit(height, hopperItemsPerHour(c.env)) * contents, "estimate", "one box per wave");
   },

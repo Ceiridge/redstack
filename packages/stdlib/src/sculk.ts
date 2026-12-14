@@ -79,6 +79,7 @@ export const SculkListener = component(
     }
     c.output("out", [0, 0, 1], { kind: "signal", optional: true, description: `${CALIBRATED_SENSOR_ACTIVE_TICKS}-tick pulse when the sensor hears frequency ${frequency}` });
     c.input("deafen", back, { kind: "signal", optional: true, description: "strong power 14–15 into the sensor's back: deaf to the machine" });
+    c.contract({ startup: `Set frequency ${frequency} before starting.`, full: "unknown", endpoints: { out: { role: "probe" } } });
   },
 );
 
@@ -145,5 +146,6 @@ export const SculkPair = component(
     // Both sensors power the cell at the origin (each sensor's own `out`)
     c.output("out", [0, 0, 0], { kind: "signal", description: `powered ${CALIBRATED_SENSOR_ACTIVE_TICKS} game ticks per detection` });
     c.output("pulse", observer.neighbor("west"), { kind: "signal", description: "2-game-tick pulse per detection" });
+    c.contract({ startup: "Tune both sensors to the same event.", full: "unknown", endpoints: { pulse: { role: "probe" } } });
   },
 );

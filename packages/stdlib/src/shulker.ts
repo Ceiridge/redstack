@@ -6,7 +6,7 @@ const SHULKER_SLOTS = 27;
 
 function loaderContract(c: ComponentBuilder) {
   c.contract({ startup: "Place a box under the filling hopper and stock spare boxes.", full: "unknown",
-    mechanisms: ["loader"], endpoints: { boxDispenser: { role: "buffer" }, filling: { role: "probe" } } });
+    mechanisms: ["loader"], endpoints: { boxes: { role: "intake" }, boxDispenser: { role: "buffer" }, filling: { role: "probe" } } });
 }
 
 /** A whole cake gives 14 (CakeBlock.getOutputSignal). Unlike a dropper it needs a floor. */

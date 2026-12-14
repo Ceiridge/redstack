@@ -39,6 +39,11 @@ export const CarvingCore = component(
     chute.group("sparePlate", "out").group("toolPause", "pause");
     c.expose("pause", chute.port("pause"));
     c.expose("pumpkins", pumpkins.port("stock"));
+    c.contract({ startup: "Load pumpkins and shears. Prepare both hands before holding use.", full: "unknown", mechanisms: ["player"],
+      endpoints: { pumpkins: { role: "intake", item: "minecraft:pumpkin" }, ...(storage !== "chests" && {
+        carvedPath: { role: "probe" as const, item: carvingProducts[1].item },
+        seedsPath: { role: "probe" as const, item: carvingProducts[0].item },
+      }) } });
     // Trace the two products in this component's frame, including generated hopper routes.
     // Purity probes include the dispenser and reference inventory; throughput counts only hoppers and filling boxes.
     const inventory = (loaders?: { seeds: Instance; carved: Instance }) => {

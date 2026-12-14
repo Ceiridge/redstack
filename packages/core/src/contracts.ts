@@ -4,8 +4,8 @@ import { isContainer } from "./routing.js";
 
 /** References are local group or port names. No absolute coordinates in a contract. */
 export type Endpoint =
-  | { role: "supply" | "fuel" | "boxes"; item: string; slots: number; stack?: number }
-  | { role: "delivery"; item: string; slots: number; stack?: number; packed?: boolean }
+  | { role: "supply" | "fuel" | "boxes" | "bulk" | "reserve"; item: string; slots: number; stack?: number }
+  | { role: "delivery"; item: string; slots: number; stack?: number; packed?: boolean; shared?: readonly string[] }
   | { role: "control"; startPowered: boolean }
   | { role: "intake" | "buffer" | "rejects" | "pickup" | "probe" | "operator"; item?: string };
 
@@ -29,13 +29,21 @@ export function interfaces(a: ResolvedAssembly) {
       if ("slots" in spec) {
         if (!spec.item || !Number.isSafeInteger(spec.slots) || spec.slots <= 0 ||
             ![1, 16, 64].includes(spec.stack ?? 64)) throw new Error(`${id}: check item, slots and stack size of "${name}".`);
+        if (spec.role === "delivery" && spec.shared && (!spec.packed || new Set([spec.item, ...spec.shared]).size !== spec.shared.length + 1)) {
+          throw new Error(`${id}: use distinct products for shared packed deliveries.`);
+        }
       }
       for (const cell of cells) {
         const block = a.blocks.get(key(cell))?.block;
-        if (spec.role === "control" && (block?.id !== "minecraft:lever" || block.props.powered === spec.startPowered)) {
+        if (spec.role === "control" && (block?.id !== "minecraft:lever" || block.props.powered !== !spec.startPowered)) {
           throw new Error(`${id}: save the lever "${name}" in the stopped position at ${key(cell)}.`);
         }
         if ("slots" in spec && (!block || !isContainer(block.id))) throw new Error(`${id}: missing inventory "${name}" at ${key(cell)}.`);
+        if ("slots" in spec && block) {
+          const capacity = /chest$|:barrel$|shulker_box$/.test(block.id) ? 27 : block.id === "minecraft:hopper" ? 5 :
+            /:(dropper|dispenser|crafter)$/.test(block.id) ? 9 : undefined;
+          if (capacity && spec.slots > capacity) throw new Error(`${id}: "${name}" exceeds ${capacity} slots at ${key(cell)}.`);
+        }
       }
       return { name, cells, spec };
     });
