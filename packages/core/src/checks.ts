@@ -13,12 +13,14 @@ import { checkExtent } from "./extent.js";
 import { interfaces } from "./contracts.js";
 import { checkLabels } from "./labels.js";
 import { checkInventories, chestJoin } from "./inventory-checks.js";
-import { checkFilterPistons } from "./hopper-locks.js";
+import { checkFilterPistons, checkSteadyPower } from "./hopper-locks.js";
+import { checkDropPaths } from "./physical-checks.js";
 import { checkStyle } from "./style-checks.js";
 import { checkTiming } from "./timing.js";
 import { type CheckMechanics, checkDustStairs, checkLids, checkPistons, checkPulses } from "./mechanics-checks.js";
 
 export { checkInventories };
+export * from "./physical-checks.js";
 export { checkHopperLocks } from "./hopper-locks.js";
 
 export interface CheckOptions {
@@ -44,6 +46,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     const reason = d.at ? accepted.get(`${d.code}@${key(d.at)}`) : undefined;
     return reason ? { ...d, severity: "info", message: `${d.message} Accepted: ${reason}` } : d;
   };
+  const steady = checkSteadyPower(a, options.mechanics);
   return [
     ...a.diagnostics,
     ...invalid,
@@ -52,8 +55,10 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkCrosstalk(a),
     ...checkSupport(a),
     ...checkChestPairs(a),
-    ...checkInventories(a, options),
+    ...checkInventories(a, options, steady.hoppers),
+    ...steady.pistons,
     ...checkFilterPistons(a),
+    ...checkDropPaths(a, options.registry),
     ...checkVibrations(a, options.registry),
     ...checkExtent(a),
     ...checkLoneDust(a),

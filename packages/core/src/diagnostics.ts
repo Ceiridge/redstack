@@ -9,6 +9,8 @@ export interface Diagnostic {
   readonly message: string;
   readonly at?: Vec3;
   readonly instances?: readonly string[];
+  /** Historical observation behind a warning, not a result for the current design. */
+  readonly evidence?: { readonly source: string; readonly observation: string };
 }
 
 export function hasErrors(diags: readonly Diagnostic[]): boolean {

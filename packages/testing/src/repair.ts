@@ -2,9 +2,10 @@
 import { isDeepStrictEqual as equal } from "node:util";
 import {
   Block, DIR_VECTORS, type CheckOptions, type Diagnostic, type Dir, type ResolvedAssembly, type Vec3,
-  add, formatBlock, isContainer, key, normalizeRotation, rotateDir, runChecks, sub,
+  add, checkDropPaths, formatBlock, isContainer, key, normalizeRotation, rotateDir, runChecks, sub,
 } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
+import { stressTests, type StressOptions, type StressProbe } from "./stress.js";
 import {
   type Expectation, type Scenario, type TestBackend, type TestReport,
   evaluateExpectations, missingCapabilities, ratesFromSamples, reportDiagnostics, storagePositions, summarize,
@@ -15,6 +16,8 @@ type Factories = Readonly<Record<string, () => Scenario>>;
 export interface RepairOptions {
   /** Group or instance path → focused test. Only run probes for implicated stages. */
   readonly probes?: Factories;
+  /** Run bounded, installed-mechanism probes for the failed product or physical path. */
+  readonly autoProbes?: false | IsolationOptions;
   /** Scenario key → different layout under the identical test contract. */
   readonly alternatives?: Factories;
   readonly limit?: number;
@@ -33,9 +36,10 @@ interface HopperEdit {
 
 export type RepairChange = HopperEdit | { readonly type: "layout"; readonly name: string };
 
-interface ProbeResult {
+export interface ProbeResult {
   stage: string;
   report: TestReport;
+  probe?: StressProbe;
 }
 
 interface Trial {
@@ -180,7 +184,7 @@ function shortage(e: Expectation, r: TestReport, item: string, model: Readonly<R
     case "stock-range":
       return r.runs.some(run => (e.at === "end" ? run.samples.slice(-1) : run.samples).some(x => x.stored[item]! < e.min));
     case "matches-flow-model":
-      return r.summary[item]!.mean < model[item]! * (1 - e.tolerance);
+      return (r.summary[item]?.mean ?? NaN) < model[item]! * (1 - e.tolerance);
     case "rate-at-most":
       return false;
     default:
@@ -262,6 +266,163 @@ export function diagnoseFailure(s: Scenario, report: TestReport) {
   return { findings, stages: [...stages], edits };
 }
 
+export interface IsolationOptions extends Omit<StressOptions, "placement"> {
+  /** Maximum number of generated scenarios, across all affected stages. Default 6. */
+  readonly maxProbes?: number;
+}
+
+export interface FailureWindow {
+  readonly run: number;
+  readonly item: string;
+  readonly fromTick: number;
+  readonly toTick: number;
+  readonly expected: readonly [number, number];
+  readonly observed: number;
+}
+
+/** Bracket a failed stock observation. An end-only target is not a requirement during startup. */
+function stockWindows(s: Scenario, report: TestReport): FailureWindow[] {
+  const windows: FailureWindow[] = [];
+  for (const { expectation: e, passed } of report.expectations) {
+    if (passed || (e.type !== "stock-range" && e.type !== "shift-stock" && e.type !== "shift-range")) continue;
+    for (const { run, samples } of report.runs) {
+      let previous = samples[0];
+      if (!previous) continue;
+      const interval = s.service?.everyTicks;
+      let shift = 0;
+      for (const sample of samples) {
+        if (e.type === "stock-range") {
+          if (e.at === "end" && sample !== samples.at(-1)) {
+            // Only a previously satisfied end target narrows this window.
+            if (sample.stored[e.item]! >= e.min && sample.stored[e.item]! <= e.max) previous = sample;
+            continue;
+          }
+        } else if (!interval || sample.tick < (shift + 1) * interval) continue;
+        const observed = sample.stored[e.item]! - (e.type === "shift-range" ? previous.stored[e.item]! : 0);
+        const [min, max] = e.type === "shift-stock" ? [e.counts[shift]!, e.counts[shift]!] : [e.min, e.max];
+        if (Number.isFinite(observed) && (observed < min || observed > max)) {
+          windows.push({ run, item: e.item, fromTick: previous.tick, toTick: sample.tick, expected: [min, max], observed });
+          break;
+        }
+        previous = sample;
+        shift++;
+      }
+    }
+  }
+  return windows;
+}
+
+/** Select in-place reproductions from a saved report. A product narrows a shared delivery;
+ * a physical event without a named product follows its installed stage instead. */
+export function isolateFailure(s: Scenario, report: TestReport, options: IsolationOptions = {}) {
+  const { maxProbes = 6, ...stress } = options;
+  if (!Number.isSafeInteger(maxProbes) || maxProbes < 1 || maxProbes > 100) throw new Error("Specify a probe budget of 1–100.");
+  if (report.scenario !== s.name || !report.runs.length || report.runs.length !== s.repeats || !s.expectations.length ||
+      !equal(report.expectations.map(r => r.expectation), s.expectations) ||
+      evaluateExpectations(s, report.runs).some((r, i) => r.passed !== report.expectations[i]?.passed) ||
+      report.passed !== report.expectations.every(r => r.passed)) {
+    throw new Error(`${s.name}: use the matching scenario and a complete test report.`);
+  }
+  const diagnosis = report.passed ? { findings: [], stages: [], edits: [] } : diagnoseFailure(s, report);
+  const windows = stockWindows(s, report);
+  const probes: StressProbe[] = [];
+  const suite: Record<string, () => Scenario> = {};
+  const result = { ...diagnosis, windows, probes, suite };
+  if (report.passed) return result;
+  const { findings, stages } = diagnosis;
+  for (const w of windows) {
+    findings.push({ code: "failure-window", severity: "warning",
+      message: `Run ${w.run}, ticks ${w.fromTick}–${w.toTick}: ${w.item} measured ${w.observed}, expected ${w.expected.join("–")}.` });
+  }
+  const failed = report.expectations.filter(r => !r.passed).map(r => r.expectation);
+  const products = new Set<string>();
+  const groups = new Map<string, Set<string>>();
+  const model = analyzeFlow(s.assembly).storedPerHour;
+  for (const e of failed) for (const k of measuredKeys(s, e)) {
+    if (e.type === "matches-flow-model") {
+      const mean = report.summary[k]?.mean;
+      if (mean !== undefined && Math.abs(mean - model[k]!) <= model[k]! * e.tolerance) continue;
+    }
+    if (k === "*") continue;
+    const [item, group] = k.split("@");
+    products.add(item!);
+    if (group) {
+      const ids = groups.get(item!) ?? new Set<string>();
+      for (const cell of s.measure.groups?.[group] ?? []) {
+        const owner = s.assembly.blocks.get(key(cell))?.instanceId;
+        if (owner) ids.add(owner);
+      }
+      groups.set(item!, ids);
+    }
+  }
+  const plan = stressTests(s.assembly, { ...stress, placement: s.placement });
+  const ground = findings.filter(d => d.code === "test-ground-items" && d.at).map(d => d.at!);
+  const hazards = checkDropPaths(s.assembly);
+  const near = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= 3 && a[1] <= b[1] + 1;
+  // If both the box count and its contents fell short, the named product is stronger evidence
+  // than the shared box counter. Restrict parallel lanes further when the group locates one.
+  const specific = new Set(plan.probes.filter(p => p.box && products.has(p.item)).map(p => p.box));
+  const named = (probe: StressProbe, item: string) => {
+    if (!products.has(item) || specific.has(item)) return false;
+    const owners = groups.get(item);
+    if (!owners?.size || !plan.probes.some(p => (p.item === item || p.box === item) && p.path.some(id => owners.has(id)))) return true;
+    return probe.path.some(id => owners.has(id));
+  };
+  const match = (probe: StressProbe) => {
+    if (products.size) return named(probe, probe.item) || !!probe.box && named(probe, probe.box);
+    if (ground.length) return ground.some(p => near(p, probe.at) ||
+      hazards.some(d => d.instances.includes(probe.stage) && near(p, d.at)));
+    return probe.path.some(id => stages.includes(id));
+  };
+  const selected = plan.probes.filter(match);
+  // Keep the downstream control even if only the upstream injection is near the loose item.
+  const candidates = plan.probes.filter(p => selected.some(q => q.stage === p.stage && q.item === p.item));
+  for (const p of plan.probes) {
+    if (p.kind === "supply" && selected.some(q => p.path.includes(q.stage)) && !candidates.includes(p)) candidates.push(p);
+  }
+  for (const d of plan.missing) if (d.instances?.some(id => stages.includes(id))) findings.push(d);
+  for (const p of candidates.slice(0, maxProbes)) {
+    probes.push(p);
+    suite[p.name] = plan.suite[p.name]!;
+    if (!stages.includes(p.stage)) stages.push(p.stage);
+  }
+  if (candidates.length > maxProbes) findings.push({ severity: "warning", code: "probe-budget",
+    message: `Selected ${maxProbes} of ${candidates.length} focused tests. Raise maxProbes to include the rest.` });
+  for (const d of hazards) if (d.instances.some(id => probes.some(p => p.stage === id))) findings.push(d);
+  if (!probes.length) findings.push({ code: "probe-unavailable", severity: "info",
+    message: "No installed stress fixture matches the failure. Supply a focused probe for the affected stage." });
+  return result;
+}
+
+/** Run just the selected tests; compare paired injections without claiming a passing sample proves absence. */
+export async function runFailureProbes(backend: TestBackend, s: Scenario, report: TestReport, options: IsolationOptions = {}) {
+  const { probes, suite, ...result } = isolateFailure(s, report, options);
+  const runs: ProbeResult[] = [];
+  for (const probe of probes) {
+    const test = suite[probe.name]!();
+    const why = [...missingCapabilities(backend, test), ...backend.unsupported(test)];
+    if (why.length) {
+      result.findings.push({ severity: "warning", code: "probe-unsupported", instances: [probe.stage], at: probe.at,
+        message: `${test.name}: ${backend.id} cannot run this probe: ${why.join("; ")}.` });
+      continue;
+    }
+    const measured = await measure(backend, test);
+    runs.push({ stage: probe.stage, report: measured, probe });
+    result.findings.push({ code: measured.passed ? "probe-passed" : "probe-failed", severity: measured.passed ? "info" : "warning",
+      at: probe.at, instances: [probe.stage], message: `${test.name}: ${measured.passed ? "passed" : failure(measured)} ${probe.evidence.source}` });
+    if (!measured.passed) result.findings.push(...reportDiagnostics(measured));
+  }
+  for (const { probe, report: test } of runs) {
+    if (!probe || (probe.kind !== "swaps" && probe.kind !== "intake")) continue;
+    const bypass = runs.find(r => r.stage === probe.stage && r.probe?.kind === (probe.kind === "swaps" ? "transport" : "drain"));
+    if (!bypass || test.passed && bypass.report.passed) continue;
+    const suspect = bypass.report.passed ? probe : bypass.probe!;
+    result.findings.push({ severity: "warning", code: "probe-isolation", instances: [probe.stage], at: suspect.at,
+      message: `${test.scenario} ${test.passed ? "passed" : "failed"}; ${bypass.report.scenario} ${bypass.report.passed ? "passed" : "failed"}. Inspect the ${suspect.kind} path first.` });
+  }
+  return { ...result, probes: runs, suite };
+}
+
 function redirect(a: ResolvedAssembly, edit: HopperEdit): ResolvedAssembly {
   const blocks = new Map(a.blocks);
   const cell = blocks.get(key(edit.at))!;
@@ -310,10 +471,16 @@ export async function repair(backend: TestBackend, base: Scenario, opts: RepairO
     if (!result.diagnosis.some(d => d.severity === "error")) result.status = "passed";
     return result;
   }
-  const { findings, stages, edits } = diagnoseFailure(base, baseline);
-  result.diagnosis.push(...findings);
+  const auto = opts.autoProbes === false ? undefined : await runFailureProbes(backend, base, baseline, opts.autoProbes);
+  const { findings, stages, edits } = auto ?? diagnoseFailure(base, baseline);
+  // runChecks already included the physical findings and applied local acceptance notes.
+  result.diagnosis.push(...findings.filter(d => !("evidence" in d)));
   result.stages = stages;
   const replay: [string, Scenario][] = [];
+  if (auto) for (const run of auto.probes) {
+    result.probes.push(run);
+    replay.push([run.stage, auto.suite[run.report.scenario]!()]);
+  }
   for (const [stage, make] of Object.entries(opts.probes ?? {})) {
     if (!stages.some(id => id === stage || id.startsWith(`${stage}/`))) continue;
     const probe = make();

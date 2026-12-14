@@ -3,6 +3,7 @@ import { behaviourOf } from "./block-classes.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { DIR_VECTORS, type Dir, OPPOSITE, type Vec3, add, eq, isDir, key, rotateDir, sub } from "./geometry.js";
 import { type CheckMechanics, planPush } from "./mechanics-checks.js";
+import { physicalEvidence } from "./physical-checks.js";
 import { dustPoints } from "./routing.js";
 
 const STEPS = Object.values(DIR_VECTORS);
@@ -112,7 +113,7 @@ function isolatedTorch(b: ResolvedBlock, at: Lookup, pins: Set<string>): boolean
  * enabled=false, nonzero dust power or a lit/triggered snapshot. A stronger steady input can
  * reach further along a wire; a conditional input must never hide an unconditional one.
  */
-export function checkHopperLocks(a: ResolvedAssembly, m?: CheckMechanics): Diagnostic[] {
+export function checkSteadyPower(a: ResolvedAssembly, m?: CheckMechanics) {
   const at: Lookup = (p) => a.blocks.get(key(p));
   const lookup = (p: Vec3) => {
     const b = at(p);
@@ -128,6 +129,7 @@ export function checkHopperLocks(a: ResolvedAssembly, m?: CheckMechanics): Diagn
     }
   };
   const locks = new Map<string, Diagnostic>();
+  const pistons = new Map<string, Diagnostic & { evidence: typeof physicalEvidence.tuning }>();
   const pins = new Set<string>();
   for (const i of a.instances.values()) for (const port of i.ports.values()) {
     if (port.kind === "signal" && port.direction === "in") for (const p of port.absCells) pins.add(key(p));
@@ -194,6 +196,20 @@ export function checkHopperLocks(a: ResolvedAssembly, m?: CheckMechanics): Diagn
       }
     };
     const send = (target: Vec3) => {
+      // Java checks power at the cell *above* the piston, even if the cell is air.
+      // Restrict this warning to downward harvesting pistons, not clocks and moving doors.
+      const piston = at(add(target, DIR_VECTORS.down));
+      if (piston && /^minecraft:(sticky_)?piston$/.test(piston.block.id) && facing(piston) === "down") {
+        const head = add(piston.pos, DIR_VECTORS.down);
+        if (at(head)?.block.id.endsWith("shulker_box") ||
+            a.clear.has(key(head)) && at(add(head, DIR_VECTORS.down))?.block.id === HOPPER) {
+          pistons.set(key(piston.pos), {
+            severity: "warning", code: "piston-steady-power", at: piston.pos, evidence: physicalEvidence.tuning,
+            instances: [...new Set([piston.instanceId, emitter.instanceId, source.origin.instanceId])],
+            message: `${piston.instanceId}: steady power from (${key(source.origin.pos)}) via (${key(p)}) reaches the cell above the harvesting piston. Move the feed so the head can retract after a block update.`,
+          });
+        }
+      }
       const b = at(target);
       if (!b) return;
       receive(b);
@@ -223,5 +239,9 @@ export function checkHopperLocks(a: ResolvedAssembly, m?: CheckMechanics): Diagn
       send(sub(p, DIR_VECTORS[facing(emitter)!]));
     }
   }
-  return [...locks.values()];
+  return { hoppers: [...locks.values()], pistons: [...pistons.values()] };
+}
+
+export function checkHopperLocks(a: ResolvedAssembly, m?: CheckMechanics): Diagnostic[] {
+  return checkSteadyPower(a, m).hoppers;
 }

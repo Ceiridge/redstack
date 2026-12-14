@@ -25,8 +25,9 @@ export function chestJoin(a: ResolvedAssembly, b: ResolvedBlock) {
 
 /** Physical inventory checks. A powered hopper cannot initiate either transfer, but another
  * hopper can still insert into it or pull from it. Check the actuator, not the inventory. */
-export function checkInventories(a: ResolvedAssembly, options: { mechanics?: CheckMechanics; registry?: BlockRegistry } = {}): Diagnostic[] {
-  const out = checkHopperLocks(a, options.mechanics);
+export function checkInventories(a: ResolvedAssembly, options: { mechanics?: CheckMechanics; registry?: BlockRegistry } = {},
+  locks: readonly Diagnostic[] = checkHopperLocks(a, options.mechanics)): Diagnostic[] {
+  const out = [...locks];
   const locked = new Set(out.map((d) => key(d.at!)));
   const at = (p: Vec3) => a.blocks.get(key(p));
   const below = (b: ResolvedBlock) => add(b.pos, DIR_VECTORS.down);
