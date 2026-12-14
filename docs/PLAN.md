@@ -25,6 +25,8 @@ Each level checks the next: measurements calibrate the components' rate models, 
 
 ### Farm automation
 
+See the [Fabric results and measurement fixes](experiments/farm-automation.md).
+
 - [x] Separate measurements from tests. Check for missing samples and compare the actual release fixtures.
 - [x] Export named cell groups for nested components and follow hopper paths.
 - [x] Model shared supplies, recipe shares and delivered outputs for the name tag hub, sugar cane shuttle and kelp factory.
