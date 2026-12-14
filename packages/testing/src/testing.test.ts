@@ -61,6 +61,28 @@ describe("expectations", () => {
     );
   });
 
+  it("detects a missed shift even if later production makes up the loss", () => {
+    const service = { everyTicks: 100, collect: [], returnBoxesAt: [0, 0, 0], pause: [], resume: [] } as const;
+    const shifts = scenario(s.assembly, { durationTicks: 200, service, expectations: [
+      { type: "shift-range", item: "a", min: 10, max: 10 },
+    ] });
+    const check = (counts: number[]) => evaluateExpectations(shifts, [{ ...run({}),
+      samples: counts.map((a, i) => ({ tick: [0, 50, 101, 201][i]!, stored: { a } })),
+    }])[0]!.passed;
+    assert.ok(check([5, 9, 15, 25]));
+    assert.ok(!check([5, 9, 14, 25]));
+    assert.ok(!check([5, 9, 15]));
+    const stock = scenario(s.assembly, { durationTicks: 200, service, expectations: [
+      { type: "shift-stock", item: "a", counts: [10, 11] },
+    ] });
+    const taken = (a: number) => ({ ...run({}), samples: [
+      { tick: 0, stored: { a: 0 } }, { tick: 101, stored: { a } }, { tick: 201, stored: { a: 11 } },
+    ] });
+    assert.ok(evaluateExpectations(stock, [taken(10)])[0]!.passed);
+    assert.ok(!evaluateExpectations(stock, [taken(9)])[0]!.passed);
+    assert.throws(() => scenario(s.assembly, { durationTicks: 200, service: { ...service, collect: [[1, 0, 0]] } }), /output/);
+  });
+
   it("measures one pair of separate arrivals in every run", () => {
     const pair = { ...s, expectations: [{ type: "arrival-pair" as const, item: "a", spacingTicks: 8 }] };
     const arrivals = (counts: number[]) => ({ ...run({}), samples: counts.map((a, i) => ({ tick: 8 * i, stored: { a } })) });

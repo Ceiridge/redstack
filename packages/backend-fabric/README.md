@@ -32,6 +32,21 @@ The backend applies the design's environment (random tick speed) and refuses env
 
 Speed on 2 CPU cores: ~10,000–20,000 ticks per second for small farms (4 in-game hours ≈ 15–30 s).
 
+## Shifts on one build
+
+`pnpm test:game hub2-day` runs four shifts on the same machine.
+Set `service.everyTicks` to the length of one shift. Give `durationTicks` a whole number of shifts.
+The backend samples each boundary before it runs `pause`. It skips service after the last shift.
+
+List the output containers in both `measure.containers` and `service.collect`.
+The backend adds the removed products to the running total. Group counts show only the current stock.
+The backend returns one empty uncolored shulker box per collected box at `returnBoxesAt`.
+Use `refill` for single tools in vacant slots. Use `resume-use` to keep the player's inventory.
+The report records the service time in game ticks. Hourly rates exclude that time.
+
+`shift-range` checks the change in total stock per shift. `shift-stock` checks exact counts before each service and at the end.
+Use fixed shifts without `--converge` or `measure.collect`.
+
 ## Minecraft 26.3 specifics found while building this
 - Game rules are snake_case (`random_tick_speed`, `advance_time`, `spawn_mobs`, …)
 - The fill limit is the game rule `max_block_modifications` (Carpet's `fillLimit` is gone)

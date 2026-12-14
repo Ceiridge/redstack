@@ -254,6 +254,7 @@ export class McTickBackend implements TestBackend, SignalTracer {
     if (s.actions.some((x) => x.type === "set")) out.push('"set" actions are not supported yet');
     // Drops spawn stack entities at a cell's centre (native `drop`); feeds (drops on a timer) are not supported yet
     if (s.feeds.length) out.push("feeds (items dropped on a timer) are not supported");
+    if (s.service) out.push("service breaks need the Fabric backend");
     if (s.world.terrain === "terrain") out.push("natural terrain is not supported");
     if (typeof s.placement === "object") out.push("mixed strict/with-updates placement is not supported");
     const ids = new Set([...s.assembly.blocks.values()].map((b) => b.block.id));

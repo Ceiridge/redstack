@@ -132,6 +132,10 @@ export interface Measurement {
 }
 
 export type Expectation =
+  /** Change in cumulative stock between successive service boundaries, including the final shift. */
+  | { readonly type: "shift-range"; readonly item: string; readonly min: number; readonly max: number }
+  /** Exact stock at each shift end, before the operator empties the output. */
+  | { readonly type: "shift-stock"; readonly item: string; readonly counts: readonly number[] }
   /** Inclusive bounds in every run. Default: check every sample, including warm-up. */
   | { readonly type: "stock-range"; readonly item: string; readonly min: number; readonly max: number; readonly at?: "end" }
   /** The delivery measurement contains only full boxes of this product, including the initial stock of a warm run. */
@@ -159,6 +163,21 @@ export interface Feed {
   readonly into?: "container";
 }
 
+/** Keep the player's inventory and top up only vacant slots between shifts. */
+export type ServiceAction =
+  | Extract<Action, { type: "stop-use" | "use" | "wait" | "drop" }>
+  | { readonly type: "refill"; readonly at: Vec3; readonly item: string; readonly slots: number }
+  | { readonly type: "resume-use"; readonly lookAt: Vec3; readonly intervalTicks?: number };
+
+export interface Service {
+  readonly everyTicks: number;
+  readonly pause: readonly ServiceAction[];
+  /** Count the contents before emptying these containers. Returned boxes are counted only once. */
+  readonly collect: readonly Vec3[];
+  readonly returnBoxesAt: Vec3;
+  readonly resume: readonly ServiceAction[];
+}
+
 export interface Scenario {
   readonly name: string;
   readonly assembly: ResolvedAssembly;
@@ -176,6 +195,8 @@ export interface Scenario {
   readonly actions: readonly Action[];
   /** Items spawned while measuring */
   readonly feeds: readonly Feed[];
+  /** Production time excludes the service breaks. */
+  readonly service?: Service;
   readonly measure: Measurement;
   readonly expectations: readonly Expectation[];
   /** Stop early once the measured rates are steady (see `steady`) */
@@ -235,6 +256,7 @@ export interface ScenarioOptions {
   readonly placement?: Placement;
   readonly actions?: readonly Action[];
   readonly feeds?: readonly Feed[];
+  readonly service?: Service;
   readonly measure?: Measurement;
   readonly expectations?: readonly Expectation[];
   readonly converge?: Converge;
@@ -242,6 +264,21 @@ export interface ScenarioOptions {
 
 /** Scenario with sensible defaults: empty world, default game rules, one run. */
 export function scenario(assembly: ResolvedAssembly, o: ScenarioOptions): Scenario {
+  for (const e of o.expectations ?? []) {
+    if (e.type !== "shift-range" && e.type !== "shift-stock") continue;
+    if (!o.service) throw new Error(`Specify a service interval for ${e.type}.`);
+    if (e.type === "shift-stock" && e.counts.length * o.service.everyTicks !== o.durationTicks) {
+      throw new Error(`Give one stock count per shift for ${e.item}.`);
+    }
+  }
+  if (o.service) {
+    if (!Number.isSafeInteger(o.service.everyTicks) || o.service.everyTicks <= 0) throw new Error("Use a positive number of ticks between services.");
+    if (o.measure?.collect?.length || o.converge || o.durationTicks % o.service.everyTicks) throw new Error("A service run needs whole shifts without per-sample collection or early stopping.");
+    const sinks = new Set((o.measure?.containers ?? storagePositions(assembly)).map((p) => p.join()));
+    for (const p of o.service.collect) {
+      if (!sinks.delete(p.join())) throw new Error(`Count each service output once in the measurement: (${p.join()}).`);
+    }
+  }
   return {
     name: o.name ?? assembly.name,
     assembly,
@@ -254,6 +291,7 @@ export function scenario(assembly: ResolvedAssembly, o: ScenarioOptions): Scenar
     placement: o.placement ?? "with-updates",
     actions: o.actions ?? [],
     feeds: o.feeds ?? [],
+    ...(o.service ? { service: o.service } : {}),
     measure: o.measure ?? {},
     expectations: o.expectations ?? [],
     ...(o.converge ? { converge: o.converge } : {}),
@@ -452,6 +490,25 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
   const events = runs.flatMap((r) => r.events);
   return s.expectations.map((e): ExpectationResult => {
       switch (e.type) {
+      case "shift-stock":
+      case "shift-range": {
+        const interval = s.service!.everyTicks;
+        const values = runs.map(({ samples }) => {
+          let previous = samples[0]?.stored[e.item];
+          const counts: number[] = [];
+          for (let t = interval; t <= s.durationTicks; t += interval) {
+            const end = samples.find((sample) => sample.tick >= t)?.stored[e.item];
+            if (previous === undefined || end === undefined) break;
+            counts.push(e.type === "shift-stock" ? end : end - previous);
+            previous = end;
+          }
+          return counts;
+        });
+        const passed = values.length > 0 && values.every((xs) => xs.length === s.durationTicks / interval &&
+          xs.every((n, i) => e.type === "shift-stock" ? n === e.counts[i] : n >= e.min && n <= e.max));
+        const target = e.type === "shift-stock" ? e.counts.join(", ") : `${e.min}–${e.max} per shift`;
+        return { expectation: e, passed, message: `${e.item}: expected ${target}; measured ${values.map((xs) => xs.join(", ")).join("; ")}.` };
+      }
       case "stock-range": {
         const passed = runs.length > 0 && runs.every((run) => {
           const samples = e.at === "end" ? run.samples.slice(-1) : run.samples;

@@ -23,6 +23,7 @@ import {
   type RunResult,
   type Sample,
   type Scenario,
+  type ServiceAction,
   type SignalSample,
   type SignalTraceRequest,
   type SignalTracer,
@@ -150,9 +151,10 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
   unsupported(s: Scenario): string[] {
     const env = s.assembly.env;
     const out: string[] = [];
+    if (s.service && (s.converge || s.durationTicks % s.service.everyTicks)) out.push("use whole shifts without --converge for service runs");
     if (this.#opts.noFakePlayer) {
-      for (const act of s.actions) {
-        if (act.type === "hold-use" || act.type === "stop-use" || act.type === "throw" || act.type === "open-chest") out.push(`no fake player: "${act.type}" needs one`);
+      for (const act of [...s.actions, ...(s.service?.pause ?? []), ...(s.service?.resume ?? [])]) {
+        if (act.type === "hold-use" || act.type === "resume-use" || act.type === "stop-use" || act.type === "throw" || act.type === "open-chest") out.push(`no fake player: "${act.type}" needs one`);
         if (act.type !== "use") continue;
         const id = s.assembly.blocks.get(key(act.at))?.block.id;
         if (id !== "minecraft:lever") out.push(`no fake player: "use" works on levers only, not on ${id ?? "air"} at (${act.at.join(",")})`);
@@ -524,7 +526,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
 
     const bot = this.#opts.botName;
     if (s.measure.player) await server.command(`clear ${bot}`);
-    for (const act of s.actions) {
+    const perform = async (act: Action | ServiceAction) => {
       if (act.type === "hopper-minecart") {
         await server.ok(`summon minecraft:hopper_minecart ${w(act.at).join(" ")} {Motion:[${act.motion.map((v) => `${v}d`).join(",")}]}`, /Summoned/);
       } else if (act.type === "insert") await this.#insert(server, w(act.at), act.item, act.count, act.stack ?? 64);
@@ -532,7 +534,17 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       else if (act.type === "set") await server.ok(`setblock ${w(act.at).join(" ")} ${act.block}`, /Changed the block/);
       else if (act.type === "use") await this.#use(server, a, act.at, act.from ?? standingCell(a, act.at), afk);
       else if (act.type === "hold-use") await this.#holdUse(server, act, afk);
-      else if (act.type === "stop-use") await server.command(`player ${bot} stop`);
+      else if (act.type === "resume-use") {
+        await server.command(`player ${bot} look at ${w(act.lookAt).join(" ")}`);
+        await server.command(`player ${bot} use interval ${act.intervalTicks ?? 4}`);
+      } else if (act.type === "refill") {
+        const pos = w(act.at).join(" ");
+        const raw = await server.ok(`data get block ${pos} Items`, /\[/);
+        const occupied = new Set([...raw.matchAll(/Slot: (\d+)b/g)].map((m) => Number(m[1])));
+        for (let slot = 0; slot < act.slots; slot++) {
+          if (!occupied.has(slot)) await server.ok(`item replace block ${pos} container.${slot} with ${act.item} 1`, /Replaced/);
+        }
+      } else if (act.type === "stop-use") await server.command(`player ${bot} stop`);
       else if (act.type === "throw" || act.type === "open-chest") {
         await server.command(`gamemode survival ${bot}`);
         await server.command(`player ${bot} look at ${w(act.lookAt).join(" ")}`);
@@ -558,7 +570,8 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
           await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:${itemSnbt(act.item, n)},Motion:[0.0,0.0,0.0]}`);
         }
       }
-    }
+    };
+    for (const act of s.actions) await perform(act);
 
     // 4. Measure
     const sinks = (s.measure.containers ?? storagePositions(a)).map(w);
@@ -582,8 +595,8 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
         const got = await this.#countStored(server, collect, items);
         for (const p of collect) await server.ok(`data merge block ${p.join(" ")} {Items:[]}`, /./);
         for (const [item, n] of Object.entries(got)) collected[item] = (collected[item] ?? 0) + n;
-        for (const [item, n] of Object.entries(collected)) stored[item] = (stored[item] ?? 0) + n;
       }
+      for (const [item, n] of Object.entries(collected)) stored[item] = (stored[item] ?? 0) + n;
       if (s.measure.player) {
         // Emptying the inventory at every sample keeps it from filling up
         for (const item of [...items, ITEM_ALL]) {
@@ -595,7 +608,10 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       }
       samples.push({ tick, stored });
     };
-    const t0Game = await server.gameTime();
+    let t0Game = await server.gameTime();
+    const service = s.service;
+    let nextService = service?.everyTicks ?? Infinity;
+    const events: TestEvent[] = [];
     let tick = 0;
     let sprintMs = 0;
     await measure(tick);
@@ -622,7 +638,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     const sampleEvery = s.converge ? Math.min(s.sampleEveryTicks, Math.max(20, Math.floor(s.converge.windowTicks / 2))) : s.sampleEveryTicks;
     let steadyStart: number | undefined;
     while (tick < s.durationTicks) {
-      const sampleAt = Math.min(tick + sampleEvery, s.durationTicks);
+      const sampleAt = Math.min(tick + sampleEvery, s.durationTicks, nextService);
       while (tick < sampleAt) {
         const step = s.feeds.length ? Math.min(feedEvery, sampleAt - tick) : sampleAt - tick;
         if (s.feeds.length) await spawn(step);
@@ -632,6 +648,30 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
         tick = now - t0Game;
       }
       await measure(tick);
+      if (service && tick >= nextService && tick < s.durationTicks) {
+        const before = await server.gameTime();
+        for (const act of service.pause) await perform(act);
+        const outputs = service.collect.map(w);
+        const box = "minecraft:shulker_box";
+        const got = await this.#countStored(server, outputs, [...new Set([...items, box])]);
+        const boxes = got[box]!;
+        for (const p of outputs) {
+          if (await server.count(`execute if items block ${p.join(" ")} container.* ${ITEM_ALL}`)) {
+            await server.ok(`data merge block ${p.join(" ")} {Items:[]}`, /Modified/);
+          }
+        }
+        for (const [item, n] of Object.entries(got)) {
+          if (item !== box) collected[item] = (collected[item] ?? 0) + n - (item === ITEM_ALL ? boxes : 0);
+        }
+        for (let i = 0; i < boxes; i++) await perform({ type: "drop", at: service.returnBoxesAt, item: box, count: 1 });
+        for (const act of service.resume) await perform(act);
+        const elapsed = await server.gameTime() - before;
+        t0Game += elapsed;
+        nextService += service.everyTicks;
+        const message = `Returned ${boxes} empty boxes after ${tick} production ticks. Service took ${elapsed} ticks.`;
+        this.#opts.log?.(message);
+        events.push({ type: "custom", tick, message, data: { collected: got, serviceTicks: elapsed } });
+      }
       const from = s.converge ? steadyFrom(samples, s.warmupTicks, s.converge) : undefined;
       if (from !== undefined) {
         steadyStart = from;
@@ -641,10 +681,9 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     }
 
     // A held right-click would go on into the next run
-    if (s.actions.some((x) => x.type === "hold-use")) await server.command(`player ${bot} stop`);
+    if (s.actions.some((x) => x.type === "hold-use") || s.service?.resume.some((x) => x.type === "resume-use")) await server.command(`player ${bot} stop`);
 
     // 5. Events
-    const events: TestEvent[] = [];
     const area = `x=${lo[0]},y=${lo[1]},z=${lo[2]},dx=${hi[0] - lo[0]},dy=${hi[1] - lo[1]},dz=${hi[2] - lo[2]}`;
     const ground = await server.numbers(`execute as @e[type=item,${area}] run data get entity @s Item.count`);
     if (ground.length > 0) {
