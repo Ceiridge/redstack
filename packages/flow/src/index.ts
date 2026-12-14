@@ -1,5 +1,5 @@
 /**
- * Flow model (stage 1): computes what flows through an assembly from the
+ * Static flow model (stage 1): computes what flows through an assembly from the
  * components' rate declarations – no simulation, in milliseconds.
  *
  * Covers: item rates per port, bottlenecks, storage fill times, required
@@ -8,6 +8,9 @@
  */
 
 import type { Diagnostic, RateBasis, RateDecl, ResolvedAssembly } from "@redstack/core";
+
+export * from "./dynamic.js";
+export * from "./dynamic-assembly.js";
 
 export type ItemRates = Readonly<Record<string, number>>;
 
