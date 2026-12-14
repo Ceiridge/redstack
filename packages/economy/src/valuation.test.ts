@@ -56,7 +56,7 @@ test("smelting pays for fuel; the bucket of a lava bucket comes back", () => {
     ["raw_iron", { buy: 100 }],
     ["iron_ingot", { sell: [{ price: 150, channel: "shop" }] }],
     ["lava_bucket", { buy: 300 }],
-    ["bucket", { buy: 100 }],
+    ["bucket", { buy: 100, sell: [{ price: 100, channel: "shop" }] }],
     ["coal", { buy: 40 }],
   ]);
   const fuels = [{ item: "lava_bucket", smelts: 100, remainder: "bucket" }, { item: "coal", smelts: 8 }];
@@ -64,6 +64,13 @@ test("smelting pays for fuel; the bucket of a lava bucket comes back", () => {
   assert.deepEqual(v.fuel, { item: "lava_bucket", costPerSmelt: 2 });
   assert.equal(v.items.get("iron_ingot")!.cost, 102);
   assert.equal(v.items.get("raw_iron")!.value, 148);
+  m.set("bucket", { buy: 300 });
+  m.set("lava_bucket", { buy: 300, buyPerHour: 2 });
+  m.set("raw_iron", { buy: 100, buyPerHour: 1000 });
+  assert.equal(valueItems([smeltIron], fuels, m, { mode: "bulk" }).fuel?.costPerSmelt, 3);
+  const margin = conversionMargins([smeltIron], fuels, m, "bulk")[0]!;
+  assert.equal(margin.margin, 47);
+  assert.equal(margin.runsPerHour, 200);
 });
 
 test("a loop without gain settles (ingots ↔ block)", () => {

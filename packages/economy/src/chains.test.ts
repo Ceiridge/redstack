@@ -25,7 +25,7 @@ const market = new Map<string, ItemMarket>([
   ["paper", { buy: 500, sell: [{ price: 320, channel: "shop" }] }],
   ["raw_iron", { buy: 90, buyPerHour: 900 }],
   ["copper_nugget", { buy: 200 }],
-  ["coal", { buy: 80 }],
+  ["coal", { buy: 80, buyPerHour: 120 }],
   ["name_tag", { sell: [{ price: 600, channel: "shop" }, { price: 700, channel: "orders", perHour: 2_000 }] }],
 ]);
 const fuels = [{ item: "coal", smelts: 8 }];
@@ -48,7 +48,7 @@ test("chains: buy cane and raw iron, smelt, craft paper and nuggets, craft name 
   assert.ok(Math.abs(runs.paper! - 1 / 3) < 1e-9 && Math.abs(runs.iron_ingot! - 1 / 9) < 1e-9 && runs.name_tag === 1);
   assert.ok(Math.abs(tag.runs - (1 / 3 + 2 / 9 + 1)) < 1e-9);
   // Bought: 1 cane, 1/9 raw iron per name tag; the cost at each step
-  assert.deepEqual(tag.bought.map((b) => b.item).sort(), ["raw_iron", "sugar_cane"]);
+  assert.deepEqual(tag.bought.map((b) => b.item).sort(), ["coal", "raw_iron", "sugar_cane"]);
   assert.ok(Math.abs(tag.steps.find((s) => s.makes === "iron_nugget")!.unitCost - 100 / 9) < 1e-9);
   assert.deepEqual(tag.steps.find((s) => s.makes === "name_tag")!.inputs.map((i) => [i.item, i.price]), [["paper", undefined], ["iron_nugget", undefined]]);
   assert.equal(tag.steps.find((s) => s.makes === "iron_ingot")!.fuel, 10);
@@ -70,6 +70,8 @@ test("chains: the limited order's flow caps the products per hour; single steps 
 });
 
 test("chains: an unmeasured supply leaves the flow unknown; a product dearer to make than it sells is no chain", () => {
+  const limited = new Map(market).set("coal", { buy: 80, buyPerHour: 2 });
+  assert.equal(tradeChains(valueItems(all, fuels, limited, { mode: "bulk" }), byId, limited, "bulk")[0]!.perHour, 144);
   const m = new Map(market).set("sugar_cane", { buy: 300 });
   const v = valueItems(all, fuels, m, { mode: "bulk" });
   assert.equal(tradeChains(v, byId, m, "bulk").find((c) => c.product === "name_tag")!.perHour, undefined);

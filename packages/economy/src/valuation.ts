@@ -111,6 +111,7 @@ export interface ValuationOptions {
 export interface Valuation {
   readonly items: ReadonlyMap<string, ItemValue>;
   readonly fuel?: { readonly item: string; readonly costPerSmelt: number };
+  readonly fuelUnitsPerSmelt?: number;
   /** False if values still changed after maxRounds (a loop that gains every round) */
   readonly converged: boolean;
   readonly rounds: number;
@@ -250,7 +251,7 @@ export function valueItems(
     for (const f of fuels) {
       const c = cost.get(f.item);
       if (c === undefined) continue;
-      const back = f.remainder !== undefined ? Math.min(c, cost.get(f.remainder) ?? 0) : 0;
+      const back = f.remainder !== undefined ? Math.min(c, direct.get(f.remainder) ?? 0) : 0;
       const perSmelt = (c - back) / f.smelts;
       if (!fuel || perSmelt < fuel.costPerSmelt) fuel = { item: f.item, costPerSmelt: perSmelt };
     }
@@ -381,7 +382,7 @@ export function valueItems(
       ...(alternative.has(item) ? { alternative: alternative.get(item)! } : {}),
     });
   }
-  return { items, ...(fuel ? { fuel } : {}), converged: !changed, rounds, charge, outputValue };
+  return { items, ...(fuel ? { fuel, fuelUnitsPerSmelt: 1 / fuels.find(f => f.item === fuel!.item)!.smelts } : {}), converged: !changed, rounds, charge, outputValue };
 }
 
 export interface ConversionMargin {
@@ -414,13 +415,17 @@ export function conversionMargins(
   market: ReadonlyMap<string, ItemMarket>,
   mode: SellMode,
 ): ConversionMargin[] {
-  let fuelPerSmelt: number | undefined;
+  let fuel: Fuel | undefined;
+  let fuelPerSmelt = Infinity;
   for (const f of fuels) {
     const c = market.get(f.item)?.buy;
     if (c === undefined) continue;
-    const back = f.remainder !== undefined ? Math.min(c, market.get(f.remainder)?.buy ?? 0) : 0;
+    const back = f.remainder !== undefined ? Math.min(c, sellTier(market.get(f.remainder), mode)?.price ?? 0) : 0;
     const per = (c - back) / f.smelts;
-    if (fuelPerSmelt === undefined || per < fuelPerSmelt) fuelPerSmelt = per;
+    if (per < fuelPerSmelt) {
+      fuelPerSmelt = per;
+      fuel = f;
+    }
   }
   const out: ConversionMargin[] = [];
   for (const c of conversions) {
@@ -439,10 +444,16 @@ export function conversionMargins(
       inputs.push({ item: best.item, count: s.count, price: best.price });
     }
     if (!ok) continue;
-    if (c.smelts && fuelPerSmelt === undefined) continue;
+    const outputs = { ...c.outputs };
+    if (c.smelts) {
+      if (!fuel) continue;
+      const count = c.smelts / fuel.smelts;
+      inputs.push({ item: fuel.item, count, price: market.get(fuel.item)!.buy! });
+      if (fuel.remainder) outputs[fuel.remainder] = (outputs[fuel.remainder] ?? 0) + count;
+    }
     let revenue = 0;
     let sellable = false;
-    for (const [item, n] of Object.entries(c.outputs)) {
+    for (const [item, n] of Object.entries(outputs)) {
       const t = sellTier(market.get(item), mode);
       if (t) {
         revenue += t.price * n;
@@ -451,17 +462,19 @@ export function conversionMargins(
     }
     if (!sellable) continue;
     let runsPerHour: number | undefined = Number.POSITIVE_INFINITY;
-    for (const i of inputs) {
-      const supply = market.get(i.item)?.buyPerHour;
-      runsPerHour = supply === undefined || runsPerHour === undefined ? undefined : Math.min(runsPerHour, supply / i.count);
+    const quantities = new Map<string, number>();
+    for (const i of inputs) quantities.set(i.item, (quantities.get(i.item) ?? 0) + i.count);
+    for (const [item, count] of quantities) {
+      const supply = market.get(item)?.buyPerHour;
+      runsPerHour = supply === undefined || runsPerHour === undefined ? undefined : Math.min(runsPerHour, supply / count);
     }
-    for (const [item, n] of Object.entries(c.outputs)) {
+    for (const [item, n] of Object.entries(outputs)) {
       const t = sellTier(market.get(item), mode);
       if (t?.perHour === undefined || n <= 0) continue;
       // A limited channel without a measured amount (perHour 0) says nothing about the flow
       runsPerHour = t.perHour === 0 || runsPerHour === undefined ? undefined : Math.min(runsPerHour, t.perHour / n);
     }
-    const inputCost = inputs.reduce((t, i) => t + i.price * i.count, 0) + (c.smelts ? fuelPerSmelt! * c.smelts : 0);
+    const inputCost = inputs.reduce((t, i) => t + i.price * i.count, 0);
     out.push({ conversion: c, inputCost, revenue, margin: revenue - inputCost, returnOnCost: inputCost > 0 ? (revenue - inputCost) / inputCost : Number.POSITIVE_INFINITY, inputs, ...(runsPerHour !== undefined ? { runsPerHour } : {}) });
   }
   return out.sort((a, b) => b.margin - a.margin);

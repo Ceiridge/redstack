@@ -90,6 +90,9 @@ export function tradeChains(
       });
       const inner = new Set(path).add(item);
       for (const i of inputs) expand(i.item, i.count * runs, inner);
+      if (c.smelts && v.fuel && v.fuelUnitsPerSmelt) {
+        expand(v.fuel.item, c.smelts * runs * v.fuelUnitsPerSmelt, inner);
+      }
       // After its inputs: a step appears behind every step it needs
       const was = steps.get(c.id);
       steps.set(c.id, {
