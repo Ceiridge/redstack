@@ -95,6 +95,38 @@ describe("viz model", () => {
     assert.deepEqual(model.operation, ["(0, 0, 0): Fill this chest. (×3: the same at (4, 0, 0), (8, 0, 0))"]);
     assert.equal(model.details?.length, 3);
   });
+
+  it("links operating steps to their own blocks even when the instruction repeats", () => {
+    const model = toVizModel(assembly("guide", (c) => {
+      const inputs = [0, 3].map((x) => c.block(B.chest()).at([x, 0, 0]));
+      c.operate("Load", "Use both chests.", inputs.map((at, i) => ({ label: `Chest ${i + 1}`, at, note: "Add <boxes>." })));
+    }).resolve());
+    const html = toHtml(model);
+    assert.match(html, /data-at="0,0,0"[^>]*><b>1<\/b>Chest 1/);
+    assert.match(html, /data-at="3,0,0"[^>]*><b>1<\/b>Chest 2/);
+    assert.match(html, /Add &lt;boxes>/);
+    assert.match(toSvg(model, { selected: [3, 0, 0], highlights: false }), /Selected block/);
+  });
+
+  it("keeps a shared instruction at the second block when the first also has its own note", () => {
+    const model = toVizModel(assembly("shared", (c) => {
+      c.note("Switch off first.", [0, 0, 0]);
+      c.operate("Stock", "Fill both.", [0, 3].map((x) => ({ at: [x, 0, 0], note: "Add boxes.", label: `Loader ${x}` })));
+    }).resolve());
+    assert.deepEqual(model.notePins?.[1], { at: [3, 0, 0], messages: ["Add boxes."] });
+    assert.match(toHtml(model), /<b>2<\/b>Loader 3/);
+  });
+
+  it("shows settled water but counts only the source the player pours", () => {
+    const buildSource = assembly("stream", (c) => { c.block(B.water()).at([0, 0, 0]); }).resolve();
+    const wet = assembly("stream", (c) => {
+      c.block(B.water()).at([0, 0, 0]);
+      c.block(B.water().with({ level: 1 })).at([1, 0, 0]);
+    }).resolve();
+    const model = toVizModel(wet, undefined, [], { buildSource });
+    assert.equal(model.blocks.length, 2);
+    assert.deepEqual(model.build?.materials, [{ item: "water_bucket", count: 1 }]);
+  });
 });
 
 describe("build info", () => {
@@ -150,12 +182,14 @@ describe("headline figures", () => {
       c.delivers("minecraft:dried_kelp_block", 11_480, "measured", "kelp-factory-v2-2-long");
       c.needs("minecraft:charcoal", 12_960, "game-mechanic");
     }).resolve();
-    const m = toVizModel(a, undefined, [], { test: { scenario: "s", backend: "fabric-carpet", passed: true, measuredPerHour: { "minecraft:dried_kelp_block": 22_960, "*": 1 }, ticks: 216_000, runs: 1 } });
+    const m = toVizModel(a, undefined, [], { test: { scenario: "s", backend: "fabric-carpet", passed: true, measuredPerHour: { "minecraft:dried_kelp_block": 22_960, "minecraft:shulker_box": 0, "minecraft:dried_kelp_block@rejects": 0, "*": 1 }, ticks: 216_000, runs: 1 } });
     assert.deepEqual(m.datasheet?.map((d) => [d.kind, d.item, d.perHour]), [["delivers", "minecraft:dried_kelp_block", 11_480], ["needs", "minecraft:charcoal", 12_960]]);
     const html = toHtml(m);
     assert.match(html, /<h2>Output<\/h2><div class="fig big"><span class="val">11,480<small>\/h<\/small><\/span> <span class="what">dried kelp block<\/span> <span class="basis b-measured" title="kelp-factory-v2-2-long">measured<\/span>/);
     assert.match(html, /Inputs per hour[\s\S]*12,960[\s\S]*charcoal[\s\S]*game mechanic/);
     assert.match(html, /Test <span class="badge pass">passed<\/span>[\s\S]*22,960[\s\S]*s · fabric-carpet · 3 game hours/);
+    assert.match(toHtml({ ...m, test: { ...m.test!, ticks: 72_001 } }), /1 game hour\b/);
+    assert.doesNotMatch(html.split("</header>")[0]!, /shulker box|@rejects/);
   });
 
   it("groups findings by check, the worst first", () => {

@@ -149,6 +149,18 @@ describe("labels: placement rules", () => {
 });
 
 describe("labels: static check", () => {
+  it("only exempts preset inventory from setup labels, never an operating input", () => {
+    const r = assembly("setup", (c) => {
+      const preset = B.hopper().containing(["minecraft:cobblestone", 64]);
+      const filter = c.block(preset).at([0, 0, 0]);
+      const supply = c.block(B.chest()).at([2, 0, 0]);
+      const refill = c.block(preset).at([4, 0, 0]);
+      c.operate("Setup", "Check the contents.", [filter, supply, refill].map((at) => ({ at, label: "Stock", note: "One stack." })), { setupOnly: true });
+      c.note("Refill here.", refill);
+    }).resolve();
+    assert.deepEqual(checkLabels(r).filter((d) => d.code === "unlabelled-container").map((d) => d.at?.join()), ["2,0,0", "4,0,0"]);
+  });
+
   it("warns about an operator container without a label", () => {
     const r = assembly("n", (f) => {
       f.note("Fill this chest.", f.block(B.chest()).at([0, 0, 0]));

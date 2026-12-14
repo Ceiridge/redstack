@@ -27,6 +27,21 @@ Use `c.note("Release the lever to start.", lever)` to attach an instruction to a
 The viewer moves the instruction with the block when a parent rotates or mirrors the component.
 Use `c.note("Build the fluid walls first.")` for an instruction about the entire assembly.
 
+Use `operate` on the assembly to link a short step to several blocks. The buttons use the same numbers as the 3D markers.
+Select one to cut away the layers above that block and read its note. **Reset** restores the whole view.
+
+```ts
+f.operate("Load", "Fill both inputs before you start.", [
+  { at: stock, label: "Pumpkins", note: "Add up to 54 stacks." },
+  { at: tools, label: "Shears", note: "Use fresh shears." },
+]);
+```
+
+For a step that only explains preset container contents, pass `{ setupOnly: true }` as the fourth argument.
+The viewer marks these containers without adding permanent item frames.
+`internal()` removes instructions from a nested part. Link its controls from the assembly when you use it.
+See the [carving hub](../examples/src/pumpkin-carving-hub-v2.ts) for a complete example.
+
 ## Item frames at operator containers
 
 Every container that the operator fills, empties or sets up by hand gets an item frame with its item next to it. The operator then sees what goes where and finds it again. Declare it where the container is built:

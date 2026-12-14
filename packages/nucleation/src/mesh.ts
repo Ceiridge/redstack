@@ -32,10 +32,12 @@ export interface MeshOptions {
   readonly biome?: string;
 }
 
-/** A textured 3D model of the assembly as binary glTF (GLB). */
+/** A textured 3D model of the assembly's blocks as binary glTF (GLB). */
 export function meshGlb(assembly: ResolvedAssembly, options: MeshOptions = {}): Uint8Array {
   const pack = loadResourcePack(options.resourcePack);
-  const s = toNucleationSchematic(assembly);
+  // The viewer draws the frames with their icons and clips them by layer. Including
+  // the entities here adds a second set of empty boards that survive the cut.
+  const s = toNucleationSchematic({ ...assembly, frames: [] });
   try {
     const config = MeshConfig.create();
     if (options.biome) config.setBiome(options.biome);

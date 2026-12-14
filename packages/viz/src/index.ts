@@ -38,6 +38,7 @@ export interface VizModel {
   readonly operation?: readonly string[];
   /** The assembly's own notes that are not placed at a block: general instructions */
   readonly generalNotes?: readonly string[];
+  readonly guide?: ReadonlyArray<{ title: string; text: string; links: readonly { label: string; at: Vec3 }[] }>;
   /** Headline figures the assembly declares (`c.delivers`, `c.needs`) */
   readonly datasheet?: readonly DatasheetEntry[];
   /** The in-game test the figures were checked with, if one was given */
@@ -125,6 +126,8 @@ export function blockStyle(info: BlockInfo): BlockStyle {
 }
 
 export interface VizOptions {
+  /** Count the blocks the player places before water flows and other block updates run. */
+  readonly buildSource?: ResolvedAssembly;
   /** Colours and shapes from block facts; without it blocks get stable fallback colours */
   readonly registry?: BlockRegistry;
   /** A test report's result, shown with the headline figures */
@@ -181,6 +184,7 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
   const styles = new Map<string, BlockStyle | undefined>();
   const operation = new Set<string>();
   const general = new Set<string>();
+  const guide: { title: string; text: string; links: { label: string; at: Vec3 }[] }[] = [];
   const datasheet: DatasheetEntry[] = [];
   const details = new Set<string>();
   // Operator notes by text, with every place they occur (copies of one part repeat them)
@@ -207,22 +211,44 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
     for (const note of i.template.notes) (i.parent ? details : operation).add(i.parent ? `${i.id} at (${i.origin.join(", ")}): ${note}` : note);
     if (!i.parent) for (const note of i.template.notes) general.add(note);
     if (!i.parent) datasheet.push(...(i.template.datasheet ?? []));
-    for (const note of i.template.locatedNotes ?? []) locate(note.text, add(i.origin, rotateVec(note.at, i.rotation)));
+    if (!i.parent) for (const text of i.template.notes) guide.push({ title: "", text, links: [] });
+    for (const note of i.template.locatedNotes ?? []) {
+      const at = add(i.origin, rotateVec(note.at, i.rotation));
+      locate(note.text, at);
+      if (!i.parent && note.step) {
+        const step = guide[note.step.index]!;
+        step.title = note.step.title;
+        step.links.push({ label: note.step.label, at });
+      }
+    }
     for (const block of i.template.blocks) {
       if (block.block.id !== "minecraft:lever") continue;
       const pos = add(i.origin, rotateVec(block.pos, i.rotation));
       details.add(`Lever at (${pos.join(", ")}), saved ${String(block.block.props["powered"]) === "true" ? "powered" : "unpowered"}.`);
     }
   }
-  const notePins = new Map<string, { at: Vec3; messages: string[]; also?: Vec3[] }>();
+  const byCell = new Map<string, { at: Vec3; messages: string[] }>();
   for (const [text, places] of located) {
     const at = places[0]!;
     const more = places.length > 1 ? ` (×${places.length}: the same at ${places.slice(1).map((p) => `(${p.join(", ")})`).join(", ")})` : "";
     operation.add(`(${at.join(", ")}): ${text}${more}`);
-    const pinned = notePins.get(at.join(","));
-    const message = places.length > 1 ? `${text} (×${places.length})` : text;
-    if (pinned) pinned.messages.push(message);
-    else notePins.set(at.join(","), { at, messages: [message], ...(places.length > 1 ? { also: places.slice(1) } : {}) });
+    for (const pos of places) {
+      const pinned = byCell.get(pos.join());
+      if (pinned) pinned.messages.push(text);
+      else byCell.set(pos.join(), { at: pos, messages: [text] });
+    }
+  }
+  // Share a number only when the entire note matches. A second message at one copy
+  // must not erase the other locations or give their links the number zero.
+  const notePins = new Map<string, { at: Vec3; messages: string[]; also?: Vec3[] }>();
+  for (const pin of byCell.values()) {
+    const key = JSON.stringify(pin.messages);
+    const first = notePins.get(key);
+    if (first) (first.also ??= []).push(pin.at);
+    else notePins.set(key, pin);
+  }
+  for (const pin of notePins.values()) {
+    if (pin.also) pin.messages = pin.messages.map((text) => `${text} (×${pin.also!.length + 1})`);
   }
   const styleFor = (id: string) => {
     if (!options.registry) return undefined;
@@ -267,11 +293,12 @@ export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics
     ...(options.test ? { test: options.test } : {}),
     details: [...details],
     notePins: [...notePins.values()],
+    ...(guide.some((s) => s.links.length) ? { guide } : {}),
     ...(a.frames?.length ? { frames: a.frames.map((f) => ({ at: f.at, facing: f.facing, on: f.on, item: f.item })) } : {}),
     ...(a.frames?.length && options.icons
       ? { icons: Object.fromEntries([...new Set(a.frames.map((f) => f.item))].filter((i) => options.icons![i]).map((i) => [i, options.icons![i]!])) }
       : {}),
-    build: buildInfo(a),
+    build: buildInfo(options.buildSource ?? a),
   };
 }
 

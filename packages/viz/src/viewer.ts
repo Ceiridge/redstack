@@ -99,21 +99,26 @@ function headline(model: VizModel): string {
   const observations = model.highlights.filter((h) => h.code?.startsWith("test-")).length;
   if (model.test) {
     const t = model.test;
-    const hours = t.ticks / 72_000;
-    const rows = Object.entries(t.measuredPerHour)
-      .filter(([item]) => item !== "*")
+    const hours = num(t.ticks / 72_000);
+    const measurements = Object.entries(t.measuredPerHour).filter(([item]) => item !== "*" && !item.includes("@"));
+    // Net stock changes include inputs and reusable containers. Compare like with like
+    // when the design declares outputs, keeping other measurements in the report.
+    const products = measurements.filter(([item]) => delivers.some((d) => d.item === item));
+    const rows = (products.length ? products : measurements)
       .map(([item, r]) => `<div class="fig"><span class="val">${num(r)}<small>/h</small></span> <span class="what">${esc(itemName(item))}</span></div>`)
       .join("");
     cards.push(
-      `<section class="card test"><h2>Test <span class="badge ${t.passed ? "pass" : "fail"}">${t.passed ? "passed" : "failed"}</span></h2>${rows}<p class="sub">${esc(t.scenario)} · ${esc(t.backend)} · ${num(hours)} game hour${hours === 1 ? "" : "s"}${t.runs > 1 ? ` · ${t.runs} runs` : ""}${
+      `<section class="card test"><h2>Test <span class="badge ${t.passed ? "pass" : "fail"}">${t.passed ? "passed" : "failed"}</span></h2>${rows}<p class="sub">${esc(t.scenario)} · ${esc(t.backend)} · ${hours} game hour${hours === "1" ? "" : "s"}${t.runs > 1 ? ` · ${t.runs} runs` : ""}${
         observations ? ` · <button class="linkish" data-tab="findings">${observations} observation${observations > 1 ? "s" : ""}</button>` : ""
       }</p></section>`,
     );
   }
   if (model.build) {
     const b = model.build;
+    const frames = model.frames?.length ?? 0;
+    const setup = b.handSteps - frames;
     cards.push(
-      `<section class="card size"><h2>Size</h2><div class="fig big"><span class="val">${b.size.join(" × ")}</span></div><p class="sub">X × Y × Z blocks (width × height × length)</p><p class="sub">${b.blocks.toLocaleString("en-US")} blocks to place${b.handSteps ? ` · ${b.handSteps} to fill or set by hand` : ""} · room to dig out: ${b.dig.toLocaleString("en-US")} (${Math.round((100 * b.blocks) / Math.max(1, b.dig))} % of it built)</p></section>`,
+      `<section class="card size"><h2>Size</h2><div class="fig big" title="room to dig out: ${b.dig.toLocaleString("en-US")} (${Math.round((100 * b.blocks) / Math.max(1, b.dig))} % of it built)"><span class="val">${b.size.join(" × ")}</span></div><p class="sub">Width × height × length</p><p class="sub">${b.blocks.toLocaleString("en-US")} blocks${frames ? ` · ${frames} item frame${frames === 1 ? "" : "s"}` : ""}${setup > 0 ? ` · ${setup} to fill or set by hand` : ""}</p></section>`,
     );
   }
   // Static checks only: what the test observed is counted on the test card
@@ -132,6 +137,13 @@ function headline(model: VizModel): string {
 function operatePanel(model: VizModel): string {
   const general = model.generalNotes ?? [];
   const pins = model.notePins ?? [];
+  const guide = model.guide?.map((step, index) => {
+    const buttons = step.links.map(({ label, at }) => {
+      const n = pins.findIndex((p) => [p.at, ...(p.also ?? [])].some((v) => v.join() === at.join()));
+      return `<button class="block-link" data-at="${at.join()}" title="Show ${coord(at)}"><b>${n + 1}</b>${esc(label)}</button>`;
+    });
+    return `<section class="instruction">${step.title ? `<h3>${index + 1}. ${esc(step.title)}</h3>` : ""}<p>${esc(step.text)}</p>${buttons.join("")}<output hidden></output></section>`;
+  }).join("");
   // Notes placed at a block, but not pinned (an older model has only `operation`)
   const steps = pins.length
     ? `<ol class="steps">${pins
@@ -150,10 +162,12 @@ function operatePanel(model: VizModel): string {
         })
         .join("")}</ul>`
     : "";
-  const fallback = !pins.length && model.operation?.length ? `<ul>${model.operation.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "";
-  return `${general.length ? `<div class="general">${general.map((n) => `<p>${esc(n)}</p>`).join("")}</div>` : ""}${
-    steps ? `<h3>At the blocks <span class="sub">— click a number to fly there</span></h3>${steps}` : fallback
-  }${frames}${!general.length && !steps && !fallback && !frames ? `<p class="sub">No operating instructions declared.</p>` : ""}
+  const fallback = !general.length && !pins.length && model.operation?.length ? `<ul>${model.operation.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "";
+  const intro = guide || (general.length ? `<div class="general">${general.map((n) => `<p>${esc(n)}</p>`).join("")}</div>` : "");
+  const controls = guide
+    ? `<details><summary>Block notes (${pins.length})</summary>${steps}</details>${frames ? `<details><summary>Frame positions</summary>${frames}</details>` : ""}`
+    : `${steps ? `<h3>At the blocks <span class="sub">— click a number to fly there</span></h3>${steps}` : fallback}${frames}`;
+  return `${intro}${controls}${!intro && !controls ? `<p class="sub">No operating instructions declared.</p>` : ""}
   <p class="sub">Coordinates are relative to the assembly origin (X, Y, Z); the schematic's lowest north-west corner is (${lowCorner(model).join(", ")}).</p>
   ${model.details?.length ? `<details><summary>All details (${model.details.length})</summary><ul class="small">${model.details.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></details>` : ""}`;
 }
@@ -289,6 +303,15 @@ const CSS = `
   .panel p { margin:6px 0; }
   .panel h3 { margin:14px 0 6px; }
   .general { background:color-mix(in srgb, var(--accent) 8%, transparent); border-radius:8px; padding:4px 10px; margin-bottom:6px; }
+  .instruction { padding:0 0 11px; margin-bottom:12px; border-bottom:1px solid var(--line); }
+  .instruction h3 { margin:0; font-size:16px; color:var(--fg); text-transform:none; letter-spacing:0; }
+  .instruction p { line-height:1.45; }
+  .instruction output:not([hidden]) { display:block; font-size:14px; padding:8px 10px; margin:6px 0 0; border-left:3px solid #e8590c; background:var(--bg); }
+  .block-link { display:inline-flex; align-items:center; gap:5px; background:color-mix(in srgb,var(--accent) 8%,transparent); border:1px solid var(--line); border-radius:20px; padding:3px 9px 3px 4px; margin:2px 4px 2px 0; min-height:30px; font-size:13px; }
+  .block-link b { display:grid; place-items:center; width:20px; height:20px; background:#00695c; color:white; border-radius:50%; font-size:12px; }
+  .block-link:hover b,.block-link[aria-pressed=true] b { background:#c54a08; }
+  .block-link[aria-pressed=true] { border-color:#c54a08; background:var(--bg); color:var(--fg); }
+  #p-operate > details { margin:8px 0; }
   ol.steps { list-style:none; padding:0; margin:0; }
   ol.steps li { display:grid; grid-template-columns:32px 1fr; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
   ol.steps li p { margin:0 0 4px; }
@@ -342,7 +365,6 @@ export function toHtml(model: VizModel, options: HtmlOptions = {}): string {
   // gzip shrinks a block mesh about six times; the browser unpacks it with DecompressionStream
   const glb = has3d ? gzipSync(options.glb!, { level: 9 }).toString("base64") : "";
   const three = has3d && options.three ? gzipSync(JSON.stringify(options.three), { level: 9 }).toString("base64") : "";
-  const statuses = [...new Set(model.instances.map((i) => i.status))];
   const findingsCount = model.highlights.length;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -354,7 +376,7 @@ export function toHtml(model: VizModel, options: HtmlOptions = {}): string {
 </head>
 <body>
 <header class="top">
-  <div class="titlebar"><h1>${esc(model.name)}</h1><span class="sub">redstack viewer${statuses.length ? ` · parts: ${statuses.map(esc).join(", ")}` : ""}</span></div>
+  <div class="titlebar"><h1>${esc(model.name)}</h1><span class="sub">redstack viewer · <button class="linkish" data-tab="parts">${model.instances.length} parts</button></span></div>
   <div class="cards">${headline(model)}</div>
 </header>
 <main class="layout">
@@ -395,7 +417,7 @@ const model = ${data};
 window.redstackModel = model;
 if (location.hash === "#figure") document.body.classList.add("figure");
 const $ = (id) => document.getElementById(id);
-let rotation = 0;
+let rotation = 0, selected = null;
 // Tabs
 const tabs = [...document.querySelectorAll("nav.tabs button")];
 const openTab = (name) => {
@@ -423,14 +445,30 @@ function draw() {
   const opts = { rotation, flows: $("flows").checked, highlights: $("hl").checked, unit: 16 };
   if (mode !== "all") opts.maxY = y;
   if (mode === "only") opts.minY = y;
-  $("view").innerHTML = renderSvg(model, opts);
+  $("view").innerHTML = renderSvg(model, { ...opts, selected });
 }
 $("rl").onclick = () => { rotation = (rotation + 3) % 4; draw(); };
 $("rr").onclick = () => { rotation = (rotation + 1) % 4; draw(); };
 $("zoom").onclick = () => { $("view").classList.toggle("zoom"); };
 for (const id of ["flows", "hl"]) $(id).addEventListener("input", draw);
 // Places in the lists: fly there in 3D (or cut the plan to that layer)
+const selectBlock = (at) => {
+  selected = at;
+  const pin = model.notePins?.find(p => [p.at, ...(p.also ?? [])].some(v => v.join() === at?.join()));
+  for (const output of document.querySelectorAll(".instruction output")) output.hidden = true;
+  for (const b of document.querySelectorAll(".block-link")) {
+    const on = b.dataset.at === at?.join();
+    b.setAttribute("aria-pressed", String(on));
+    if (on && pin) {
+      const output = b.parentElement.querySelector("output");
+      output.textContent = pin.messages.join(" ") + " (" + at.join(", ") + ")";
+      output.hidden = false;
+    }
+  }
+};
+addEventListener("redstack:select", (e) => selectBlock(e.detail));
 const focusAt = (at) => {
+  selectBlock(at);
   if (window.redstackFocus && !$("three").hidden) { window.redstackFocus(at); return; }
   $("lmode").value = "upto"; $("y").value = String(at[1]); showLayer();
 };
@@ -572,6 +610,18 @@ try {
       frames3d.add(board, face);
     }
     const pins = [];
+    const registerPin = (at, details) => {
+      const label = new CSS2DObject(details);
+      label.position.copy(blockCenter(at));
+      scene.add(label);
+      pins.push({ at, label, details });
+      details.addEventListener("toggle", () => {
+        details.classList.toggle("active", details.open);
+        if (!details.open) return;
+        for (const other of pins) if (other.details !== details) other.details.open = false;
+        dispatchEvent(new CustomEvent("redstack:select", { detail: at }));
+      });
+    };
     for (const [index, pin] of (model.notePins ?? []).entries()) {
       const details = document.createElement("details");
       details.className = "note-pin";
@@ -590,17 +640,13 @@ try {
         content.append(line);
       }
       details.append(button, content);
-      const label = new CSS2DObject(details);
-      label.position.copy(blockCenter(pin.at));
-      scene.add(label);
-      pins.push({ at: pin.at, label, details });
+      registerPin(pin.at, details);
       // The same instruction at the other copies of the part: the same number there
       for (const at of pin.also ?? []) {
         const copy = details.cloneNode(true);
-        const other = new CSS2DObject(copy);
-        other.position.copy(blockCenter(at));
-        scene.add(other);
-        pins.push({ at, label: other, details: copy });
+        copy.querySelector("strong").textContent = "(" + at.join(", ") + ")";
+        copy.querySelector("summary").setAttribute("aria-label", "Block note at " + at.join(", ") + ": " + button.title);
+        registerPin(at, copy);
       }
     }
     // Views: fit the occupied cells seen from a direction
@@ -608,7 +654,9 @@ try {
     const directionFor = ${figureDirection.toString()};
     let first;
     try {
-      first = new THREE.Vector3(...directionFor(new URL(location.href).searchParams.get("camera"))).normalize();
+      const angle = new URL(location.href).searchParams.get("camera");
+      // Start lower for operator guides, so the upper store does not cover the controls.
+      first = new THREE.Vector3(...directionFor(angle ?? (model.guide ? "-29,17" : null))).normalize();
     } catch (error) {
       document.body.classList.remove("figure");
       hint.textContent = error.message;
@@ -640,7 +688,16 @@ try {
     };
     fit(first);
     const views = { reset: first, top: new THREE.Vector3(0, 1, 0), front: new THREE.Vector3(0, 0.35, 1).normalize(), side: new THREE.Vector3(1, 0.35, 0).normalize() };
-    for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => fit(views[b.dataset.view]));
+    for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => {
+      flight = null;
+      for (const p of pins) { p.details.open = false; p.details.classList.remove("active"); }
+      if (b.dataset.view === "reset") {
+        const lm = document.getElementById("lmode");
+        lm.value = "all"; lm.dispatchEvent(new Event("input"));
+        dispatchEvent(new CustomEvent("redstack:select", { detail: null }));
+      }
+      fit(views[b.dataset.view]);
+    });
     document.getElementById("full").addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen());
     // Layer cut-away: clipping planes in mesh space; pins and marks outside the cut are hidden
     const topPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
@@ -653,6 +710,7 @@ try {
       renderer.clippingPlanes = cut.mode === "all" ? [] : cut.mode === "only" ? [topPlane, bottomPlane] : [topPlane];
       for (const p of pins) p.label.visible = inCut(p.at[1]);
       for (const m of marks.children) m.visible = inCut(m.userData.y);
+      for (const frame of frames3d.children) frame.visible = inCut(frame.userData.y);
     };
     addEventListener("redstack:layer", (e) => { cut = e.detail; applyCut(); });
     cut = { mode: document.getElementById("lmode").value, y: Number(document.getElementById("y").value) };
@@ -662,10 +720,14 @@ try {
     flash.renderOrder = 20; flash.visible = false; scene.add(flash);
     let flight = null;
     window.redstackFocus = (at) => {
-      if (!inCut(at[1])) { const lm = document.getElementById("lmode"); if (lm.value === "all") lm.value = "upto"; document.getElementById("y").value = String(at[1]); lm.dispatchEvent(new Event("input")); }
+      if (pins.some((p) => p.at.join() === at.join())) {
+        labels.domElement.hidden = false;
+        document.getElementById("notes").checked = true;
+      }
+      if (model.guide || !inCut(at[1])) { const lm = document.getElementById("lmode"); if (lm.value === "all") lm.value = "upto"; document.getElementById("y").value = String(at[1]); lm.dispatchEvent(new Event("input")); }
       const target = blockCenter(at);
       const dir = camera.position.clone().sub(controls.target).normalize();
-      const to = target.clone().addScaledVector(dir, Math.min(28, camera.position.distanceTo(controls.target)));
+      const to = target.clone().addScaledVector(dir, Math.min(12, camera.position.distanceTo(controls.target)));
       flight = { t0: performance.now(), fromPos: camera.position.clone(), fromTarget: controls.target.clone(), toPos: to, toTarget: target };
       flash.position.copy(target); flash.visible = true; setTimeout(() => { flash.visible = false; }, 2500);
       for (const p of pins) { const on = p.at.join() === at.join(); p.details.classList.toggle("active", on); p.details.open = on; }

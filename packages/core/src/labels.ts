@@ -293,7 +293,12 @@ export function checkLabels(a: ResolvedAssembly): Diagnostic[] {
   const labelled = new Set(resolvedLabels(a).flatMap((l) => l.cells.map(key)));
   const marked = new Map<string, string>();
   for (const i of a.instances.values()) {
-    for (const n of i.template.locatedNotes ?? []) marked.set(key(abs(i, n.at)), i.id);
+    for (const n of i.template.locatedNotes ?? []) {
+      // A one-time calibration in the schematic is not an operating input.
+      const k = key(abs(i, n.at));
+      if (n.step?.setupOnly && a.blocks.get(k)?.block.items?.length) continue;
+      marked.set(k, i.id);
+    }
     for (const v of i.template.viewpoints ?? []) if (v.kind === "operator") marked.set(key(abs(i, v.at)), i.id);
   }
   for (const [k, who] of marked) {

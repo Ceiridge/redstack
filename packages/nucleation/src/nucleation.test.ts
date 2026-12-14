@@ -86,6 +86,19 @@ describe("3D mesh", { skip: !existsSync(defaultResourcePackPath()) && "resource 
     const glb = meshGlb(assembly("p", (f) => void f.add(Probe)).resolve());
     assert.equal(Buffer.from(glb.subarray(0, 4)).toString("ascii"), "glTF");
   });
+
+  it("leaves item frame geometry to the viewer", () => {
+    const r = assembly("frames", (c) => c.label(c.block(B.chest()), "minecraft:pumpkin")).resolve();
+    assert.equal(r.frames?.length, 1);
+    const vertices = (mesh: Uint8Array) => {
+      const data = Buffer.from(mesh);
+      const json = JSON.parse(data.toString("utf8", 20, 20 + data.readUInt32LE(12))) as { accessors: { type: string; count: number }[] };
+      return json.accessors.filter((a) => a.type === "VEC3").reduce((n, a) => n + a.count, 0);
+    };
+    const base = vertices(meshGlb({ ...r, frames: [] }));
+    assert.ok(base > 0);
+    assert.equal(vertices(meshGlb(r)), base);
+  });
 });
 
 describe("container contents", () => {

@@ -242,7 +242,7 @@ export interface ComponentTemplate {
   readonly rates: readonly RateDecl[];
   readonly materials: readonly MaterialUse[];
   readonly notes: readonly string[];
-  readonly locatedNotes?: ReadonlyArray<{ readonly text: string; readonly at: Vec3 }>;
+  readonly locatedNotes?: readonly BlockNote[];
   /** Game events the component makes, with their vibration frequency, e.g. shearing where a player carves */
   readonly sounds?: readonly SoundDecl[];
   /** Calibrated sculk sensors: where they listen, for which frequency, how far */
@@ -516,6 +516,13 @@ export interface DockOptions {
   readonly cellIndex?: number;
 }
 
+export interface BlockNote {
+  readonly text: string;
+  readonly at: Vec3;
+  /** Link to a general instruction on the same template. */
+  readonly step?: { readonly index: number; readonly title: string; readonly label: string; readonly setupOnly: boolean };
+}
+
 /** The assembly supplies its own operator instructions. Keep player positions and all mechanical data. */
 function internalTemplate(t: ComponentTemplate): ComponentTemplate {
   return {
@@ -757,7 +764,7 @@ export class ComponentBuilder {
   readonly #connections: Array<{ from: PortRef; to: PortRef }> = [];
   readonly #rates: RateDecl[] = [];
   readonly #notes: string[] = [];
-  readonly #locatedNotes: Array<{ text: string; at: Vec3 }> = [];
+  readonly #locatedNotes: BlockNote[] = [];
   readonly #sounds: SoundDecl[] = [];
   readonly #listeners: ListenerDecl[] = [];
   readonly #essential: Array<{ at: Vec3; reason: string }> = [];
@@ -1160,6 +1167,15 @@ export class ComponentBuilder {
   note(text: string, at?: CellArg): void {
     if (at) this.#locatedNotes.push({ text, at: toCells(at)[0]! });
     else this.#notes.push(text);
+  }
+
+  /** A short instruction with links to the blocks used in this step. */
+  operate(title: string, text: string, links: readonly { label: string; at: CellArg; note: string }[], options: { setupOnly?: boolean } = {}): void {
+    if (!links.length) throw new Error(`${this.name}: link "${title}" to a block or use note() for general instructions.`);
+    const index = this.#notes.push(text) - 1;
+    for (const { label, at, note } of links) {
+      this.#locatedNotes.push({ at: toCells(at)[0]!, text: note, step: { index, title, label, setupOnly: options.setupOnly ?? false } });
+    }
   }
 
   /**

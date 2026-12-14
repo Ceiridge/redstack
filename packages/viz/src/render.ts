@@ -18,6 +18,7 @@ export interface RenderOptions {
   readonly flows?: boolean;
   /** Show findings (errors, warnings, bottlenecks) */
   readonly highlights?: boolean;
+  readonly selected?: V3;
   /** Pixels per block edge */
   readonly unit?: number;
   /** Optional title drawn in the top-left corner */
@@ -200,11 +201,13 @@ export function renderSvg(model: VizModel, options: RenderOptions = {}): string 
   }
 
   // Findings: red/orange outline boxes on top of everything
-  if (showHighlights) {
-    for (const h of model.highlights) {
+  if (showHighlights || options.selected) {
+    const markers = showHighlights ? [...model.highlights] : [];
+    if (options.selected) markers.push({ at: options.selected, severity: "info", message: "Selected block" });
+    for (const h of markers) {
       if (h.at[1] > maxY || h.at[1] < lowY) continue;
       const [x, y, z] = view(h.at);
-      const color = h.severity === "error" ? "#e5484d" : h.severity === "warning" ? "#f5a524" : "#3e9bf2";
+      const color = h.at === options.selected ? "#e8590c" : h.severity === "error" ? "#e5484d" : h.severity === "warning" ? "#f5a524" : "#3e9bf2";
       const pts = [P(x, y + 1, z), P(x + 1, y + 1, z), P(x + 1, y + 1, z + 1), P(x, y + 1, z + 1)];
       const side = [P(x, y, z + 1), P(x + 1, y, z + 1), P(x + 1, y, z), P(x + 1, y + 1, z), P(x, y + 1, z), P(x, y + 1, z + 1)];
       track([...pts, ...side]);
