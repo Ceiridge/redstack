@@ -354,6 +354,30 @@ finish another redstone box. `raidDelivery()` uses only the finished boxes
 and the 33.33 bottles/h from this test. `raidFarmModel()` keeps the ideal
 wave rates for sizing. Other options use estimates.
 
+### Six hours without service
+
+The final settled export (data version 4790, SHA-256
+`f66adcf2a7fa57992ea63edb48d43cdc69663ee89441ada44edd52ee590c024b`)
+ran for 432,001 ticks on Hard at X=Z=12000. The villager claimed the bed
+after 100 ticks. The feeder used 199 bottles. The two output chests held
+52 mixed boxes (776 totems and 628 saddles) and two redstone boxes
+(3,456 dust). The active boxes held another 9 totems, 7 saddles and 930 dust.
+No other item appeared in either loader. Only two mixed-box slots remained.
+Service the site before six hours to allow for variation.
+
+This single run confirms 129.33 packed totems/h, within 0.3% of the three-hour
+mean. It measures delivery, not individual wave counts, weather or player safety.
+
+```sh
+node --env-file=.env scripts/raid-farm-run.mjs long --hours 6 --origin 12000,100,12000 --amplifiers 0,1,2,3,4 --delivery-only --replay out/raid-farm-hard-45r.litematic --out out/raid-packed-six.json
+node scripts/raid-delivery.mjs out/raid-farm-hard-45r.litematic out/raid-packed-six.json
+pnpm redstack test raid-scenarios raid-sorter-feed --backend fabric
+```
+
+In the separate 36,001-tick feed test the sorter passed 211.8 totems,
+171.5 saddles and 1,185.9 redstone per hour. No unwanted items reached
+the outputs. No hopper backed up and no item remained on the ground.
+
 ### Sale sensitivity
 
 ```sh
