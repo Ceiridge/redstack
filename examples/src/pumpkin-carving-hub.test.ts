@@ -5,11 +5,16 @@ import { registry } from "@redstack/nucleation";
 import { mechanicsFor } from "@redstack/mechanics";
 import { analyzeFlow, requiredInputs } from "@redstack/flow";
 import { toVizModel } from "@redstack/viz";
+import { storagePositions } from "@redstack/testing";
 import { carvingStation } from "./pumpkin-carving-station.js";
 import { DEFAULT_CELLS, PUMPKINS_PER_HOUR, carvingHub, pumpkinCarvingHub, stockStacks, stockTaps } from "./pumpkin-carving-hub.js";
 import { hubV2 } from "./pumpkin-carving-hub-v2.js";
 
 describe("carving guides", () => {
+  it("counts both halves of the output chest once", () => {
+    const cells = storagePositions(hubV2.resolve()).map(p => p.join());
+    for (const key of ["-1,1,-4", "-2,1,-4"]) assert.equal(cells.filter(k => k === key).length, 1);
+  });
   for (const design of [hubV2, carvingStation]) {
     it(`${design.name}: every link reaches a marked block and every setup container has instructions`, () => {
       const a = design.resolve();

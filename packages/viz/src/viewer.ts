@@ -108,7 +108,7 @@ function headline(model: VizModel): string {
       .map(([item, r]) => `<div class="fig"><span class="val">${num(r)}<small>/h</small></span> <span class="what">${esc(itemName(item))}</span></div>`)
       .join("");
     cards.push(
-      `<section class="card test"><h2>Test <span class="badge ${t.passed ? "pass" : "fail"}">${t.passed ? "passed" : "failed"}</span></h2>${rows}<p class="sub">${esc(t.scenario)} · ${esc(t.backend)} · ${hours} game hour${hours === "1" ? "" : "s"}${t.runs > 1 ? ` · ${t.runs} runs` : ""}${
+      `<section class="card test"><h2>Test <span class="badge ${t.measuredOnly ? "measured" : t.passed ? "pass" : "fail"}">${t.measuredOnly ? "measured" : t.passed ? "passed" : "failed"}</span></h2>${rows}<p class="sub">${esc(t.scenario)} · ${esc(t.backend)} · ${hours} game hour${hours === "1" ? "" : "s"}${t.runs > 1 ? ` · ${t.runs} runs` : ""}${
         observations ? ` · <button class="linkish" data-tab="findings">${observations} observation${observations > 1 ? "s" : ""}</button>` : ""
       }</p>${t.comparison ? '<button class="linkish" data-tab="findings">Compare runs</button>' : ""}</section>`,
     );
@@ -199,7 +199,7 @@ function comparisonPanel(model: VizModel): string {
   if (!diff) return "";
   const value = (n: number | null) => n === null ? "—" : n.toLocaleString("en-US", { maximumSignificantDigits: 5 });
   const runs = [diff.before, diff.after].map((r, i) =>
-    `<p class="sub">${i ? "After" : "Before"}: ${esc(r.scenario)} · ${esc(r.backend)} · ${r.runs} run${r.runs === 1 ? "" : "s"} · ${num(r.ticks)} ticks · ${r.passed ? "passed" : "failed"}</p>`).join("");
+    `<p class="sub">${i ? "After" : "Before"}: ${esc(r.scenario)} · ${esc(r.backend)} · ${r.runs} run${r.runs === 1 ? "" : "s"} · ${num(r.ticks)} ticks · ${r.measuredOnly ? "measured" : r.passed ? "passed" : "failed"}</p>`).join("");
   const rows = diff.rows.map((r) =>
     `<tr><td>${esc(itemName(r.label))}</td><td class="num">${value(r.before)}</td><td class="num">${value(r.after)}</td><td class="num">${r.change !== null && r.change > 0 ? "+" : ""}${value(r.change)}</td></tr>`).join("");
   return `<h3>Compare runs</h3>${runs}<div style="overflow:auto"><table class="materials"><thead><tr><th>Metric</th><th class="num">Before</th><th class="num">After</th><th class="num">Change</th></tr></thead><tbody>${rows}</tbody></table></div>`;

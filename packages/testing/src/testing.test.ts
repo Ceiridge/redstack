@@ -41,6 +41,16 @@ describe("measurement maths", () => {
 });
 
 describe("expectations", () => {
+  it("distinguishes a missing measurement from zero, including one incomplete repeat", () => {
+    const check = { ...s, expectations: [
+      { type: "stock-range", item: "a", min: 0, max: 0 },
+      { type: "full-boxes", item: "a", box: "b", itemsPerBox: 64 },
+      { type: "rate-at-most", item: "a", perHour: 0 },
+    ] as const };
+    const good = { ...run({ a: 0 }), samples: [{ tick: 0, stored: { a: 0, b: 0 } }] };
+    assert.ok(evaluateExpectations(check, [good]).every(e => e.passed));
+    assert.ok(evaluateExpectations(check, [good, { ...run({}), samples: [{ tick: 0, stored: {} }] }]).every(e => !e.passed));
+  });
   it("requires recovery support even for interruptions inside service actions", () => {
     const s = scenario(assembly("test", () => {}).resolve(), {
       durationTicks: 200, requires: ["items"], actions: [{ type: "chunk-reload" }],

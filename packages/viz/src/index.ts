@@ -138,6 +138,7 @@ export interface VizOptions {
 
 /** What the viewer shows of a test report (see @redstack/testing's TestReport). */
 export interface TestSummary {
+  readonly measuredOnly?: boolean;
   readonly scenario: string;
   readonly backend: string;
   readonly passed: boolean;
@@ -153,7 +154,7 @@ export interface TestSummary {
   };
 }
 
-type TestHeadline = Pick<TestSummary, "scenario" | "backend" | "passed" | "ticks" | "runs">;
+type TestHeadline = Pick<TestSummary, "scenario" | "backend" | "passed" | "measuredOnly" | "ticks" | "runs">;
 
 export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics: readonly Diagnostic[] = [], options: VizOptions = {}): VizModel {
   // Utilisation belongs to the throttled output of a bottlenecked component

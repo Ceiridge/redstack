@@ -439,7 +439,8 @@ export function summarize(runs: readonly RunResult[]): Record<string, { mean: nu
   const items = new Set(runs.flatMap((r) => Object.keys(r.measuredPerHour)));
   const out: Record<string, { mean: number; stdev: number }> = {};
   for (const item of items) {
-    const xs = runs.map((r) => r.measuredPerHour[item] ?? 0);
+    const xs = runs.map((r) => r.measuredPerHour[item]!);
+    if (!xs.every(Number.isFinite)) continue;
     const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
     const variance = xs.length > 1 ? xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (xs.length - 1) : 0;
     out[item] = { mean, stdev: Math.sqrt(variance) };
@@ -461,7 +462,8 @@ export function ratesFromSamples(samples: readonly Sample[], warmupTicks: number
   const items = new Set([...Object.keys(start.stored), ...Object.keys(end.stored)]);
   const out: Record<string, number> = {};
   for (const item of items) {
-    const v = (i: number) => samples[i]!.stored[item] ?? 0;
+    if (samples.some((s) => s.tick >= start.tick && !Number.isFinite(s.stored[item]))) continue;
+    const v = (i: number) => samples[i]!.stored[item]!;
     let a = v(i0);
     let b = v(i1);
     // Items in transit (a full box in a stream between two counted containers) are not counted, so a sample
@@ -498,6 +500,14 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
   const summary = summarize(runs);
   const events = runs.flatMap((r) => r.events);
   return s.expectations.map((e): ExpectationResult => {
+      if (!runs.length) return { expectation: e, passed: false, message: "No runs recorded." };
+      if ("item" in e) {
+        const keys = e.type === "full-boxes" ? [e.item, e.box] : [e.item];
+        const missing = keys.find((k) => e.type === "rate-at-most" || e.type === "rate-at-least"
+          ? !Number.isFinite(summary[k]?.mean)
+          : runs.some(({ samples }) => !samples.length || samples.some(({ stored }) => !Number.isFinite(stored[k]))));
+        if (missing !== undefined) return { expectation: e, passed: false, message: `Missing measurement for ${missing}. Check the item and container group.` };
+      }
       switch (e.type) {
       case "shift-stock":
       case "shift-range": {
@@ -522,7 +532,7 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
         const passed = runs.length > 0 && runs.every((run) => {
           const samples = e.at === "end" ? run.samples.slice(-1) : run.samples;
           return samples.length > 0 && samples.every(({ stored }) => {
-            const stock = stored[e.item] ?? 0;
+            const stock = stored[e.item]!;
             return stock >= e.min && stock <= e.max;
           });
         });
@@ -531,7 +541,7 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
       }
       case "full-boxes": {
         const passed = runs.length > 0 && runs.every(({ samples }) => samples.length > 0 && samples.every(({ stored }) =>
-          (stored[e.item] ?? 0) === (stored[e.box] ?? 0) * e.itemsPerBox));
+          stored[e.item] === stored[e.box]! * e.itemsPerBox));
         return { expectation: e, passed, message: `Expected ${e.itemsPerBox} ${e.item} per delivered ${e.box} in every sample.` };
       }
       case "arrival-pair": {
@@ -539,7 +549,7 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
           const arrivals: number[] = [];
           for (let i = 1; i < samples.length; i++) {
             const sample = samples[i]!;
-            const n = (sample.stored[e.item] ?? 0) - (samples[i - 1]!.stored[e.item] ?? 0);
+            const n = sample.stored[e.item]! - samples[i - 1]!.stored[e.item]!;
             if (n === 1) arrivals.push(sample.tick);
             else if (n !== 0) return undefined;
           }
@@ -549,11 +559,11 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
           message: `Two arrivals ${e.spacingTicks} ticks apart expected; measured: ${gaps.map((gap) => gap ?? "no separate pair").join(", ")}.` };
       }
       case "rate-at-least": {
-        const m = summary[e.item]?.mean ?? 0;
+        const m = summary[e.item]!.mean;
         return { expectation: e, passed: m >= e.perHour, message: `${e.item}: ${m.toFixed(1)}/h measured, at least ${e.perHour}/h expected.` };
       }
       case "rate-at-most": {
-        const m = summary[e.item]?.mean ?? 0;
+        const m = summary[e.item]!.mean;
         return { expectation: e, passed: m <= e.perHour, message: `${e.item}: ${m.toFixed(1)}/h measured, at most ${e.perHour}/h allowed.` };
       }
       case "no-ground-items": {
@@ -583,8 +593,13 @@ export function compareWithModel(
   tolerance: number,
 ): ExpectationResult {
   const problems: string[] = [];
+  if (!Object.keys(model.storedPerHour).length) problems.push("No modelled outputs. Connect a storage port.");
   for (const [item, predicted] of Object.entries(model.storedPerHour)) {
-    const measured = summary[item]?.mean ?? 0;
+    const measured = summary[item]?.mean;
+    if (measured === undefined || !Number.isFinite(measured)) {
+      problems.push(`Missing rate for ${item}.`);
+      continue;
+    }
     const rel = predicted === 0 ? (measured === 0 ? 0 : Infinity) : Math.abs(measured - predicted) / predicted;
     if (rel > tolerance) {
       problems.push(`${item}: model ${predicted.toFixed(1)}/h, measured ${measured.toFixed(1)}/h (${(rel * 100).toFixed(0)}% off)`);
@@ -599,15 +614,14 @@ export function compareWithModel(
 
 /** Positions of all storage (ports with a stores declaration). */
 export function storagePositions(a: ResolvedAssembly): Vec3[] {
-  const out: Vec3[] = [];
+  const out = new Map<string, Vec3>();
   for (const inst of a.instances.values()) {
     for (const r of inst.template.rates) {
       if (r.type !== "stores") continue;
-      const cell = inst.ports.get(r.port)?.absCells[0];
-      if (cell) out.push(cell);
+      for (const cell of inst.ports.get(r.port)?.absCells ?? []) out.set(cell.join(), cell);
     }
   }
-  return out;
+  return [...out.values()];
 }
 
 export * from "./shrink.js";

@@ -24,7 +24,7 @@ export function reportMetrics(report: TestReport) {
 
 function headline(r: TestReport) {
   return {
-    scenario: r.scenario, backend: r.backend, startedAt: r.startedAt, passed: r.passed,
+    scenario: r.scenario, backend: r.backend, startedAt: r.startedAt, passed: r.passed && !!r.expectations.length, measuredOnly: !r.expectations.length,
     failures: r.expectations.filter((e) => !e.passed).map((e) => e.message),
     ...reportMetrics(r),
   };
@@ -52,7 +52,8 @@ export function compareReports(before: TestReport, after: TestReport, tolerance?
     throw new Error("--tolerance: use a fraction from 0 to less than 1, for example 0.02.");
   }
   const regression = tolerance === undefined ? undefined
-    : !before.passed ? "The baseline failed. Choose a passing report."
+    : !a.passed ? "The baseline failed or has no checks. Choose a passing report."
+    : !b.passed ? "The candidate failed or has no checks."
     : worseThan(before, after, tolerance) ?? null;
   return {
     schemaVersion: 1, before: a, after: b, rates,
@@ -68,7 +69,7 @@ function formatComparison(c: ReturnType<typeof compareReports>): string {
   const rate = (s: TestReport["summary"][string] | null, runs: number) =>
     s ? number(s.mean) + (runs > 1 ? ` ± ${number(s.stdev)}` : "") : "n/a";
   const lines = [c.before, c.after].flatMap((r, i) => [
-    `${i ? "After" : "Before"}: ${r.passed ? "PASS" : "FAIL"} ${r.scenario} (${r.backend}, ${r.runs} run${r.runs === 1 ? "" : "s"}, ${r.ticks} ticks)`,
+    `${i ? "After" : "Before"}: ${r.measuredOnly ? "MEASURED" : r.passed ? "PASS" : "FAIL"} ${r.scenario} (${r.backend}, ${r.runs} run${r.runs === 1 ? "" : "s"}, ${r.ticks} ticks)`,
     ...r.failures.map((m) => `  ${m}`),
   ]);
   for (const r of c.rates) {

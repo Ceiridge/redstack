@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { type Assembly, type Diagnostic, PALETTES, type ResolveOptions, type ResolvedAssembly, formatDiagnostic, manualFields, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import { nativeDataVersion, nucleationWriter, readSnapshot, registry, schematicComponent } from "@redstack/nucleation";
@@ -29,7 +30,7 @@ import { type BuildFigures, buildFigures } from "./compare-command.js";
 import { type ScenarioOutcome, loadScenarios, makeBackend, reportFileName, runScenario } from "./test-command.js";
 import { schematicDescription, settled } from "./settle.js";
 
-export type StepStatus = "pass" | "fail" | "skip";
+export type StepStatus = "pass" | "fail" | "skip" | "measured";
 export type ReleaseStatus = "pass" | "fail" | "incomplete";
 
 export interface ReleaseStep {
@@ -96,7 +97,7 @@ export function scenarioStep(o: ScenarioOutcome, warnings: readonly string[] = [
   return {
     kind: "scenario",
     name: o.scenario,
-    status: r.passed ? "pass" : "fail",
+    status: !r.expectations.length ? "measured" : r.passed && !errors.length ? "pass" : "fail",
     detail: `${r.backend}, ${r.runs.length} run(s), ${n(ticks)} ticks${measured.length ? `: ${measured.join(", ")}` : ""}`,
     errors,
     warnings,
@@ -154,6 +155,7 @@ export function roundTripStep(file: string, dataVersion: number, design: Schemat
 export function releaseStatus(steps: readonly ReleaseStep[]): ReleaseStatus {
   if (steps.some((s) => s.status === "fail")) return "fail";
   if (steps.some((s) => s.status === "skip")) return "incomplete";
+  if (steps.some((s) => s.status === "measured") && !steps.some((s) => s.kind === "scenario" && s.status === "pass")) return "incomplete";
   return "pass";
 }
 
@@ -170,10 +172,11 @@ export function selectScenarioNames(available: readonly string[], design: string
   return names.length ? [...names] : available.filter((n) => n === design || n.startsWith(`${design}-`));
 }
 
-/** Two resolved builds place blocks in the same cells, apart from decoration (a palette changes blocks, not cells) */
+/** Only undo recorded palette substitutions. Identical footprints can be different machines. */
 export function sameBuild(a: ResolvedAssembly, b: ResolvedAssembly): boolean {
-  const cells = (x: ResolvedAssembly) => [...x.blocks.values()].filter((p) => p.instanceId !== "decor").map((p) => p.pos.join(",")).sort().join(";");
-  return cells(a) === cells(b);
+  const cells = (x: ResolvedAssembly) => new Map([...x.blocks].filter(([, p]) => p.instanceId !== "decor")
+    .map(([k, p]) => [k, { ...p.block, id: p.restyledFrom ?? p.block.id }]));
+  return isDeepStrictEqual(cells(a), cells(b)) && isDeepStrictEqual(a.frames ?? [], b.frames ?? []);
 }
 
 const short = (id: string) => id.replace(/^minecraft:/, "");
@@ -207,7 +210,8 @@ export function formatRelease(r: ReleaseReport): string {
       ? `READY to publish.${fabric ? "" : ` The game tests ran on ${r.backend}: confirm them on Fabric (--backend fabric).`}`
       : r.status === "fail"
         ? `NOT READY: ${failed} step(s) failed.`
-        : `INCOMPLETE: nothing failed, but ${skipped} step(s) were skipped – run the skipped scenarios on the Fabric server (--backend fabric) before publishing.`,
+        : skipped ? `INCOMPLETE: nothing failed, but ${skipped} step(s) were skipped. Run the skipped scenarios on Fabric before publishing.`
+          : "INCOMPLETE: measurements only. Add a scenario with expectations before publishing.",
   );
   lines.push(`Report: ${displayPath(r.files.report)}`);
   return lines.join("\n");
@@ -274,12 +278,15 @@ async function scenarioSteps(target: string, names: readonly string[], design: A
   }
   mkdirSync(reportsDir, { recursive: true });
   for (const { name, scenario: base } of chosen) {
-    const warnings = names.length && !sameBuild(base.assembly, reference) ? ["this scenario tests a different build than the module exports"] : [];
+    if (!sameBuild(base.assembly, reference)) {
+      steps.push(fail(name, "This scenario tests a different build. Choose a matching scenario."));
+      continue;
+    }
     try {
       const source = snapshot ? replayScenario(base, reference, snapshot) : base;
       const scenario = o.ticks ? withTicks(source, o.ticks) : source;
       const outcome = await runScenario(backend, scenario);
-      steps.push(scenarioStep({ ...outcome, scenario: name }, warnings));
+      steps.push(scenarioStep({ ...outcome, scenario: name }));
       if (outcome.report) {
         reports.push(outcome.report);
         const file = resolve(reportsDir, reportFileName(name, backend.id));

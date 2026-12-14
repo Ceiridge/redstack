@@ -394,7 +394,7 @@ export class McTickBackend implements TestBackend, SignalTracer {
       runs,
       summary: summarize(runs),
       expectations,
-      passed: expectations.every((e) => e.passed),
+      passed: expectations.length > 0 && expectations.every((e) => e.passed),
     };
   }
 }

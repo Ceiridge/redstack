@@ -54,6 +54,7 @@ export function testSummary(r: TestReport, baseline?: TestReport): TestSummary {
     scenario: r.scenario,
     backend: r.backend,
     passed: r.passed,
+    measuredOnly: !r.expectations.length,
     measuredPerHour: Object.fromEntries(Object.entries(r.summary).map(([item, s]) => [item, s.mean])),
     ticks: r.runs[0]?.ticks ?? 0,
     runs: r.runs.length,

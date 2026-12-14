@@ -49,7 +49,7 @@ export async function testCommand(
       }
       writeFileSync(resolve(opts.outDir, reportFileName(n, backend.id)), JSON.stringify(outcome.report, null, 2));
       console.log(opts.json ? JSON.stringify(outcome.report, null, 2) : formatReport(outcome.report));
-      allPassed &&= outcome.report.passed;
+      allPassed &&= !outcome.report.expectations.length || outcome.report.passed;
     }
   };
   await Promise.all(backends.map(worker));
@@ -134,7 +134,7 @@ export function makeBackend(id: string, index = 0, prefix = "", quiet = false): 
 
 export function formatReport(r: TestReport): string {
   const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
-  const lines = [`${r.passed ? "PASS" : "FAIL"} ${r.scenario} (${r.backend}, ${r.runs.length} run(s))`];
+  const lines = [`${!r.expectations.length ? "MEASURED" : r.passed ? "PASS" : "FAIL"} ${r.scenario} (${r.backend}, ${r.runs.length} run(s))`];
   for (const [item, s] of Object.entries(r.summary)) {
     if (item === "*") continue;
     lines.push(`  measured ${item}: ${fmt(s.mean)}/h${r.runs.length > 1 ? ` ± ${fmt(s.stdev)}` : ""}`);

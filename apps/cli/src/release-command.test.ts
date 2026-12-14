@@ -100,7 +100,9 @@ describe("release", () => {
   it("tells the same build apart from another one, whatever the palette", () => {
     const build = (blocks: number) => assembly("b", (c) => { for (let x = 0; x < blocks; x++) c.block(B.stone()).at([x, 0, 0]); }).resolve();
     const restyled = assembly("b", (c) => { c.block(B.of("minecraft:deepslate_bricks")).at([0, 0, 0]); c.block(B.of("minecraft:deepslate_bricks")).at([1, 0, 0]); }).resolve();
-    assert.equal(sameBuild(build(2), restyled), true);
+    assert.equal(sameBuild(build(2), restyled), false);
+    const painted = { ...restyled, blocks: new Map([...restyled.blocks].map(([k, v]) => [k, { ...v, restyledFrom: "minecraft:stone" }])) };
+    assert.equal(sameBuild(build(2), painted), true);
     assert.equal(sameBuild(build(2), build(3)), false);
   });
 
@@ -110,6 +112,16 @@ describe("release", () => {
     assert.equal(long.durationTicks, 72_000);
     assert.equal(long.converge, undefined);
     assert.throws(() => withTicks(base, 100), /above the warm-up/);
+  });
+
+  it("rejects substitute machines, rewired or refilled fixtures and release by measurement alone", () => {
+    const build = (block: ReturnType<typeof B.hopper>) => assembly("fixture", c => c.block(block).at([0, 0, 0])).resolve();
+    for (const b of [B.of("smoker"), B.hopper().outputTo("north"), B.hopper().containing(["minecraft:stone", 1])]) {
+      assert.equal(sameBuild(build(B.hopper()), build(b)), false);
+    }
+    const measured = scenarioStep({ scenario: "probe", backend: "fabric", report: { ...report(true), expectations: [] } });
+    assert.equal(measured.status, "measured");
+    assert.equal(releaseStatus([step("pass"), measured]), "incomplete");
   });
 
   it("uses the exported blocks, keeps the test actions and refuses an unrelated fixture", () => {
