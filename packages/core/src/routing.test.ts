@@ -38,7 +38,7 @@ describe("level water routes", () => {
   it("contains each run, places dry joints over ice and keeps the receiver free", () => {
     for (let length = 1; length <= 34; length++) {
       const sink: Vec3 = [-length, -1, 0];
-      const r = planWaterChannel(world({ [key(sink)]: "hopper" }), [0, 0, 0], sink, "minecraft:bricks");
+      const r = planWaterChannel(world({ [key(sink)]: "hopper" }, [-length - 1, -1, -1]), [0, 0, 0], sink, "minecraft:bricks");
       assert.ok(r);
       const blocks = new Map(r.blocks.map((b) => [key(b.pos), b.block]));
       let source = 0;
@@ -66,7 +66,8 @@ describe("level water routes", () => {
     const r = tryRoute(base);
     assert.ok(r);
     assert.ok(r.clear.some((p) => key(p) === "0,0,3"));
-    assert.equal(tryRoute({ ...base, "0,0,3": "stone" }), undefined);
+    assert.ok(tryRoute({ ...base, "0,0,3": "stone" }));
+    assert.equal(tryRoute({ ...base, "0,0,1": "stone" }), undefined);
     assert.equal(tryRoute({ [key(sink)]: "chest" }), undefined);
     assert.equal(tryRoute({ ...base, "0,1,0": "chest" }), undefined);
     assert.equal(tryRoute({ "8,0,7": "hopper" }, [8, 0, 7]), undefined);

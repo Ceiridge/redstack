@@ -647,11 +647,13 @@ export type RouteEnd = PortRef | Vec3;
 export interface RouteOptions {
   /** The parent supplies the operator notes, as for an internal child component. */
   readonly internal?: boolean;
-  /** Water takes loose items from above to a hopper beneath a level channel. */
+  /** Water takes loose items from above to a hopper beneath a level or downhill channel. */
   readonly via?: "hoppers" | "water";
+  /** Water only: reject a single receiving hopper below this nominal transfer rate. */
+  readonly minPerHour?: number;
   /** Id of the generated child (default HopperRoute#n / HopperCollector#n) */
   readonly id?: string;
-  /** Hopper search margin (default 4). Water routes try the two shortest horizontal axis orders. */
+  /** Search margin for detours (default 4). Water adds one cell for the walls. */
   readonly margin?: number;
   /**
    * Cells of hoppers that may sit under a route hopper: catchers (`StrayCatcher`) that pull only a stray item out of
@@ -958,7 +960,7 @@ export class ComponentBuilder {
   }
 
   /**
-   * With `via: "water"`, feed loose items from above and place the receiving hopper one block lower.
+   * With `via: "water"`, feed loose items from above and place the receiving hopper at least one block lower.
    * By default, connects an output to an input with hoppers that the router places and
    * orients: the shortest chain through free space that does not drain or
    * feed anything else. Solved when the component is finished, after all
@@ -966,11 +968,12 @@ export class ComponentBuilder {
    * it outputs into) or a start cell; `to`: an input port or a container cell.
    */
   route(from: RouteEnd, to: RouteEnd, opts: RouteOptions = {}): void {
+    if (opts.minPerHour !== undefined && opts.via !== "water") throw new Error("minPerHour needs via: 'water'.");
     this.#routes.push({ kind: "route", from: [from], to: [to], opts });
   }
 
   /** Merges several outputs into one input with a hopper tree (see `route`). */
-  collect(from: readonly RouteEnd[], to: RouteEnd, opts: Omit<RouteOptions, "via"> = {}): void {
+  collect(from: readonly RouteEnd[], to: RouteEnd, opts: Omit<RouteOptions, "via" | "minPerHour"> = {}): void {
     if (from.length === 0) throw new Error(`${this.name}: collect needs at least one source.`);
     this.#routes.push({ kind: "collect", from, to: [to], opts });
   }
@@ -981,7 +984,7 @@ export class ComponentBuilder {
    * split between the branches (see `route`). For supply lines, e.g. bone
    * meal to dispensers.
    */
-  distribute(from: RouteEnd, to: readonly RouteEnd[], opts: Omit<RouteOptions, "via"> = {}): void {
+  distribute(from: RouteEnd, to: readonly RouteEnd[], opts: Omit<RouteOptions, "via" | "minPerHour"> = {}): void {
     if (to.length === 0) throw new Error(`${this.name}: distribute needs at least one target.`);
     this.#routes.push({ kind: "distribute", from: [from], to, opts });
   }
@@ -1371,8 +1374,8 @@ export class ComponentBuilder {
     const results: RoutedRequest[] = [];
     if (this.#routes.length === 0) return results;
     const { blocks, clear } = this.#occupancy(children);
-    // Routed hoppers give off no power, so this holds for all requests
-    const powered = poweredCells(blocks.values());
+    // Channel floors and walls can conduct power to later routes.
+    let powered = poweredCells(blocks.values());
     const pushTargetOf = (b: { pos: Vec3; block: BlockSpec } | undefined): Vec3 | undefined => {
       if (!b || !["minecraft:hopper", "minecraft:dropper", "minecraft:dispenser"].includes(b.block.id)) return undefined;
       const f = b.block.props["facing"];
@@ -1416,6 +1419,31 @@ export class ComponentBuilder {
       if (req.opts.via === "water") {
         if (req.kind !== "route") throw new Error("Water channels need one source and one receiver. Use route().");
         const start = starts[0]!;
+        const capacity = hopperItemsPerHour(this.env);
+        const demand = req.opts.minPerHour ?? 0;
+        const port = (end: RouteEnd) => {
+          if (isVec3(end)) return undefined;
+          return end.instance ? end.instance.template.portView.get(end.port) : this.#ports.get(end.port);
+        };
+        const from = port(req.from[0]!);
+        const to = port(req.to[0]!);
+        if ((from && (from.kind !== "items" || from.cells.length !== 1)) || (to && to.kind !== "items") ||
+            (from?.item && to?.item && from.item !== to.item)) {
+          results.push({ req, label, error: "WaterRoute: use one loose-item output cell and a compatible item input.", at: start });
+          continue;
+        }
+        if (!Number.isSafeInteger(m) || m < 0) {
+          results.push({ req, label, error: "WaterRoute: use a nonnegative integer margin.", at: start });
+          continue;
+        }
+        if (!Number.isFinite(capacity) || capacity <= 0) {
+          results.push({ req, label, error: "WaterRoute: check hopperAmount and hopperTransferTicks. The hopper needs a positive transfer rate.", at: start });
+          continue;
+        }
+        if (!Number.isFinite(demand) || demand < 0 || demand > capacity) {
+          results.push({ req, label, error: `WaterRoute: one hopper can transfer ${capacity}/h. Set minPerHour between 0 and ${capacity} (requested ${demand}/h).`, at: start });
+          continue;
+        }
         const solid = {
           floor: makeBlock(chooseMaterial(M.floor, this.ctx.materials)).withRole(M.floor.role),
           wall: makeBlock(chooseMaterial(M.wall, this.ctx.materials)).withRole(M.wall.role),
@@ -1423,14 +1451,23 @@ export class ComponentBuilder {
         const sign = chooseMaterial(M.streamSign, this.ctx.materials);
         let best: WaterChannel | undefined;
         for (const target of targets) {
-          const candidate = planWaterChannel(world, start, target, solid, sign);
+          const enabled = blocks.get(key(target))?.block.props["enabled"];
+          if (enabled === false || enabled === "false") continue;
+          // Each candidate gets its own margin. The box also constrains walls and inlet clearance.
+          const channelWorld: RoutingWorld = {
+            ...world,
+            min: start.map((v, i) => Math.max(Math.min(v, target[i]!) - m - 1, box?.min[i] ?? -Infinity)) as unknown as Vec3,
+            max: start.map((v, i) => Math.min(Math.max(v, target[i]!) + m + 1, box?.max[i] ?? Infinity)) as unknown as Vec3,
+          };
+          const candidate = planWaterChannel(channelWorld, start, target, solid, sign);
           if (candidate && (!best || candidate.blocks.length < best.blocks.length)) best = candidate;
         }
         if (best) {
           for (const b of best.blocks) blocks.set(key(b.pos), b);
           for (const p of best.clear) clear.add(key(p));
+          powered = poweredCells(blocks.values());
           results.push({ req, label, channel: best, starts: [start] });
-        } else results.push({ req, label, error: "WaterRoute: need a clear level channel from a loose-item source to the cell above an unlocked hopper.", at: start });
+        } else results.push({ req, label, error: "WaterRoute: no level or downhill channel found. Check the inlet, unlocked hopper, materials and clearance. Allow room for walls and straight joints.", at: start });
         continue;
       }
       const feeds = (starts as Vec3[]).map((p) => add(p, [0, 1, 0]));
@@ -1640,8 +1677,8 @@ export class ComponentBuilder {
         rotation: 0,
         template: {
           typeName: label,
-          status: "game-tested",
-          params: r.channel ? {} : { hoppers: hoppers.length },
+          status: r.channel ? "unverified" : "game-tested",
+          params: r.channel ? { length: r.channel.length, bends: r.channel.bends, drops: r.channel.drops, signs: r.channel.signs } : { hoppers: hoppers.length },
           blocks: r.channel?.blocks ?? hoppers.map((h) => ({ pos: h.pos, block: makeBlock("hopper", { facing: h.facing, enabled: true }) })),
           clear: r.channel?.clear ?? [],
           ports,
@@ -1794,7 +1831,7 @@ export class ComponentBuilder {
         const routed = this.#routeAll(placedChildren(placements)).filter((r) => !r.unplaced);
         if (routed.some((r) => !r.hoppers && !r.channel)) return undefined;
         const hoppers = routed.flatMap((r) => r.hoppers ?? []);
-        const cells = routed.flatMap((r) => r.channel?.blocks.map((b) => b.pos) ?? []);
+        const cells = routed.flatMap((r) => r.channel ? [...r.channel.blocks.map((b) => b.pos), ...r.channel.clear] : []);
         return { hoppers: hoppers.length, cells: [...hoppers.map((h) => h.pos), ...cells] };
       },
     });
