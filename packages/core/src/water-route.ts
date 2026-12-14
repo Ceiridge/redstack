@@ -9,6 +9,8 @@ export interface WaterChannel {
   blocks: { pos: Vec3; block: BlockSpec }[];
   clear: Vec3[];
   receiver: Vec3;
+  /** Priority taps in flow order, before the final receiver. */
+  taps: readonly Vec3[];
   bends: number;
   drops: number;
   signs: number;
@@ -28,6 +30,7 @@ interface Cell {
   readonly kind: "source" | "flow" | "sign" | "step";
   /** Horizontal distance since the last source or step. A sign is dry. */
   readonly run: number;
+  readonly passed: number;
   readonly cost: number;
   readonly dir?: HorizontalDir;
   readonly parent?: Cell;
@@ -42,9 +45,13 @@ function touchesEarlierRun(cur: Cell, next: Vec3): boolean {
 }
 
 /** Each neighbour must be available for either the lane or its wall, even at a bend. */
-function clearance(world: RoutingWorld, start: Vec3, receiver: Vec3) {
+function clearance(world: RoutingWorld, start: Vec3, receivers: readonly Vec3[]) {
   const cache = new Map<string, boolean>();
-  const outlet = world.pushTarget(receiver);
+  const outlets = new Set(receivers.flatMap((p) => {
+    const target = world.pushTarget(p);
+    return target ? [key(target)] : [];
+  }));
+  const floors = new Set(receivers.map(key));
   const free = (p: Vec3) => p.every((v, i) => v >= world.min[i]! && v <= world.max[i]!) &&
     !world.occupied(p) && !world.blockAt(p);
   return (pos: Vec3): boolean => {
@@ -55,9 +62,9 @@ function clearance(world: RoutingWorld, start: Vec3, receiver: Vec3) {
     const above = add(pos, up);
     const feeder = world.pushTarget(above);
     // A powered floor next to the hopper can lock it. Keep its outlet open too.
-    const beside = floor[1] === receiver[1] && Math.abs(floor[0] - receiver[0]) + Math.abs(floor[2] - receiver[2]) === 1;
+    const beside = sides.some((d) => floors.has(key(add(floor, DIR_VECTORS[d]))));
     const fits = free(pos) && sides.every((d) => free(add(pos, DIR_VECTORS[d]))) &&
-      (eq(floor, receiver) || (free(floor) && !(outlet && eq(outlet, floor)) && !(beside && world.powered?.(floor)))) &&
+      (floors.has(key(floor)) || (free(floor) && !outlets.has(key(floor)) && !(beside && world.powered?.(floor)))) &&
       (eq(pos, start) || !feeder || !eq(feeder, pos)) && world.blockAt(above) !== "minecraft:water";
     cache.set(k, fits);
     return fits;
@@ -69,22 +76,42 @@ function clearance(world: RoutingWorld, start: Vec3, receiver: Vec3) {
  * the shortest way to a cell may leave too little water to reach the next straight.
  * Pruning equivalent states ignores old footprints, so the search is heuristic.
  */
-function search(start: Vec3, goal: Vec3, fits: (p: Vec3) => boolean): Cell[] | undefined {
+function search(start: Vec3, goal: Vec3, taps: readonly Vec3[], fits: (p: Vec3) => boolean): Cell[] | undefined {
   const open = new Map<number, Cell[]>();
   const best = new Map<string, number>();
-  const state = (n: Cell) => `${key(n.pos)}:${n.dir}:${n.kind}:${n.run}`;
+  const waypoints = taps.map((p) => add(p, up));
+  const order = new Map(waypoints.map((p, i) => [key(p), i]));
+  // Include all later legs. Otherwise reaching a tap makes a good path look
+  // more expensive than every possible detour on the preceding leg.
+  const remaining = new Array<number>(waypoints.length + 1);
+  remaining[waypoints.length] = 0;
+  for (let i = waypoints.length - 1; i >= 0; i--) {
+    const p = waypoints[i]!;
+    const next = waypoints[i + 1] ?? goal;
+    remaining[i] = remaining[i + 1]! + Math.abs(next[0] - p[0]) + Math.abs(next[2] - p[2]);
+  }
+  const state = (n: Cell) => `${key(n.pos)}:${n.dir}:${n.kind}:${n.run}:${n.passed}`;
   // Each remaining step adds at most seven cells. A dry joint adds nine
   // (sign, source and seven flowing cells). Include only unavoidable signs.
   const estimate = (n: Cell) => {
-    const dx = Math.abs(goal[0] - n.pos[0]);
-    const dz = Math.abs(goal[2] - n.pos[2]);
+    const target = waypoints[n.passed] ?? goal;
+    const dx = Math.abs(target[0] - n.pos[0]);
+    const dz = Math.abs(target[2] - n.pos[2]);
     const available = reach - n.run + reach * (n.pos[1] - goal[1]);
-    const joints = Math.max(0, Math.ceil((dx + dz - available) / (reach + 2)));
+    const distance = dx + dz + remaining[n.passed]!;
+    const joints = Math.max(0, Math.ceil((distance - available) / (reach + 2)));
     const perpendicular = n.dir && (DIR_VECTORS[n.dir][0] === 0 ? dx : dz);
-    return 8 * (dx + dz) + joints + ((dx && dz) || perpendicular ? 2 : 0);
+    return 8 * distance + joints + ((dx && dz) || perpendicular ? 2 : 0);
   };
   let rank = Infinity;
   const offer = (n: Cell) => {
+    if (n.pos[1] < (waypoints[n.passed] ?? goal)[1]) return;
+    const tap = order.get(key(n.pos));
+    if (tap !== undefined) {
+      // Shallow water can trap overflow in the bowl of a full hopper.
+      if (tap !== n.passed || n.kind !== "flow" || n.run > 3) return;
+      n = { ...n, passed: n.passed + 1 };
+    }
     const id = state(n);
     if ((best.get(id) ?? Infinity) <= n.cost) return;
     best.set(id, n.cost);
@@ -94,7 +121,7 @@ function search(start: Vec3, goal: Vec3, fits: (p: Vec3) => boolean): Cell[] | u
     bucket.push(n);
     open.set(priority, bucket);
   };
-  offer({ pos: start, kind: "source", run: 0, cost: 0 });
+  offer({ pos: start, kind: "source", run: 0, cost: 0, passed: 0 });
   let budget = searchBudget;
   while (open.size && budget-- > 0) {
     while (!open.has(rank)) rank++;
@@ -103,7 +130,7 @@ function search(start: Vec3, goal: Vec3, fits: (p: Vec3) => boolean): Cell[] | u
     if (!bucket.length) open.delete(rank);
     if (cur.cost !== best.get(state(cur))) continue;
     if (eq(cur.pos, goal)) {
-      if (cur.kind !== "flow") continue;
+      if (cur.kind !== "flow" || cur.passed !== taps.length) continue;
       const path: Cell[] = [];
       for (let n: Cell | undefined = cur; n; n = n.parent) path.push(n);
       return path.reverse();
@@ -114,7 +141,7 @@ function search(start: Vec3, goal: Vec3, fits: (p: Vec3) => boolean): Cell[] | u
       const pos = add(cur.pos, DIR_VECTORS[dir]);
       if (!fits(pos) || touchesEarlierRun(cur, pos)) continue;
       const cost = cur.cost + 8 + (turn ? 2 : 0);
-      const next = { pos, cost, dir, parent: cur };
+      const next = { pos, cost, dir, parent: cur, passed: cur.passed };
       if (cur.kind === "sign") {
         offer({ ...next, kind: "source", run: 0 });
         continue;
@@ -133,7 +160,7 @@ function search(start: Vec3, goal: Vec3, fits: (p: Vec3) => boolean): Cell[] | u
   }
 }
 
-function build(path: Cell[], receiver: Vec3, floor: BlockSpec, wall: BlockSpec, sign: string): WaterChannel {
+function build(path: Cell[], receiver: Vec3, taps: readonly Vec3[], floor: BlockSpec, wall: BlockSpec, sign: string): WaterChannel {
   const lane = new Map<string, Vec3>();
   const blocks = new Map<string, WaterChannel["blocks"][number]>();
   const clear: Vec3[] = [];
@@ -147,7 +174,7 @@ function build(path: Cell[], receiver: Vec3, floor: BlockSpec, wall: BlockSpec, 
       lane.set(key(lip), lip);
     }
     const below = add(pos, down);
-    if (!eq(below, receiver)) blocks.set(key(below), { pos: below, block: kind === "sign" ? B.of("packed_ice") : floor });
+    if (!eq(below, receiver) && !taps.some((t) => eq(t, below))) blocks.set(key(below), { pos: below, block: kind === "sign" ? B.of("packed_ice") : floor });
   }
   // The floor just before a step also closes the back of the lower run.
   for (const pos of lane.values()) {
@@ -167,7 +194,7 @@ function build(path: Cell[], receiver: Vec3, floor: BlockSpec, wall: BlockSpec, 
     } else if (kind !== "source") clear.push(pos);
   }
   for (const { pos, kind } of path) if (kind === "source") blocks.set(key(pos), { pos, block: B.water() });
-  return { receiver, blocks: [...blocks.values()], clear, bends, drops, signs, length: path.length };
+  return { receiver, taps, blocks: [...blocks.values()], clear, bends, drops, signs, length: path.length };
 }
 
 function foreignFeed(world: RoutingWorld, receiver: Vec3): boolean {
@@ -178,8 +205,8 @@ function foreignFeed(world: RoutingWorld, receiver: Vec3): boolean {
   });
 }
 
-/** Route loose items from above to one unlocked hopper. The box includes the walls and floor. */
-export function planWaterChannel(world: RoutingWorld, start: Vec3, receiver: Vec3, solid: ChannelBlocks, sign = M.streamSign.default): WaterChannel | undefined {
+/** Route loose items past ordered overflow taps to a final hopper. The box includes the walls and floor. */
+export function planWaterChannel(world: RoutingWorld, start: Vec3, receiver: Vec3, solid: ChannelBlocks, sign = M.streamSign.default, taps: readonly Vec3[] = []): WaterChannel | undefined {
   const floor = typeof solid === "string" ? B.of(solid) : solid.floor;
   const wall = typeof solid === "string" ? B.of(solid) : solid.wall;
   const wood = /^minecraft:([a-z_]+)_wall_sign$/.exec(namespaced(sign))?.[1];
@@ -191,8 +218,16 @@ export function planWaterChannel(world: RoutingWorld, start: Vec3, receiver: Vec
   const goal = add(receiver, up);
   if (![...start, ...receiver].every(Number.isSafeInteger) || start[1] < goal[1]) return;
   if (start[0] === goal[0] && start[2] === goal[2]) return;
-  if (receiver[1] < world.min[1] || Math.abs(start[0] - goal[0]) + Math.abs(start[2] - goal[2]) >= searchBudget) return;
-  if (world.blockAt(receiver) !== "minecraft:hopper" || world.powered?.(receiver) || foreignFeed(world, receiver)) return;
+  const receivers = [...taps, receiver];
+  if (new Set(receivers.map(key)).size !== receivers.length) return;
+  let distance = 0;
+  for (const [i, p] of receivers.entries()) {
+    const previous = receivers[i - 1] ?? start;
+    distance += Math.abs(previous[0] - p[0]) + Math.abs(previous[2] - p[2]);
+    if (distance >= searchBudget) return;
+    if (!p.every(Number.isSafeInteger) || p[1] < world.min[1] || p[1] > (receivers[i - 1]?.[1] ?? start[1] - 1)) return;
+    if (world.blockAt(p) !== "minecraft:hopper" || world.powered?.(p) || foreignFeed(world, p)) return;
+  }
   const above = add(start, up);
   const feeder = world.blockAt(above);
   if (feeder) {
@@ -200,11 +235,11 @@ export function planWaterChannel(world: RoutingWorld, start: Vec3, receiver: Vec
     if (feeder !== "minecraft:dropper" || !target || !eq(target, start)) return;
   }
   if (!feeder && above[1] > world.max[1]) return;
-  const fits = clearance(world, start, receiver);
+  const fits = clearance(world, start, receivers);
   if (!fits(goal) || !fits(start)) return;
-  const path = search(start, goal, fits);
+  const path = search(start, goal, taps, fits);
   if (!path) return;
-  const channel = build(path, receiver, floor, wall, sign);
+  const channel = build(path, receiver, taps, floor, wall, sign);
   if (!feeder) channel.clear.push(above);
   return channel;
 }

@@ -37,7 +37,32 @@ The route ends at the hopper. Check the downstream path separately.
 `minPerHour` defaults to zero. It checks the requested load against `hopperItemsPerHour(c.env)`.
 One vanilla hopper transfers 9,000 items/h. The route uses this limit as an **estimate**.
 It assumes that items reach the source and the receiver can drain.
-The flow model handles upstream supply and downstream limits. For several taps use `DeepWaterDistributor`.
+The flow model handles upstream supply and downstream limits.
+
+### Overflow and lifts
+
+```ts
+c.distribute(c.port("loose"), [first.port("in"), second.port("in"), last.port("in")], { via: "water" });
+```
+
+Give each tap one hopper. List them in flow order.
+The first taps sit under the first three flowing cells after a source or step.
+This keeps overflow out of the shallow hopper bowls. The last tap can sit in shallow water.
+The taps take items in order. They do not split the load evenly.
+The model budgets one hopper for the whole route. For higher loads see `DeepWaterDistributor`.
+
+To reach a higher inventory, import `routeUp` from `@redstack/stdlib`.
+
+```ts
+const chest = c.add(Chest).at([12, 4, 0]);
+routeUp(c, c.port("loose"), chest.port("in"), {
+  height: 5, via: "water", item: "minecraft:cobblestone", minPerHour: 1200,
+});
+```
+
+The helper docks a `DropperElevator` below the chest. The water flows to a short hopper line at its base.
+For a hopper feed, omit `via`. Use `rotation` to turn the lift in quarter turns.
+The helper checks `minPerHour` against both the hopper rate and the lift estimate of `72_000 / (8 * height)`.
 
 ## Geometry and search limits
 
@@ -58,12 +83,11 @@ Existing blocks and reserved cells exclude the lane and its shell. The router bu
 The search keeps the cheapest arrival for each position, direction and water state.
 Two such arrivals can have different footprints. The search also stops after 50,000 queue removals per candidate.
 These limits can exclude a valid route. If routing fails, check the endpoints and leave more room for straight runs.
-The generated `WaterRoute` reports its horizontal cell count (`length`), `bends`, `drops` and `signs` in `template.params`.
+The generated `WaterRoute` reports `length`, `bends`, `drops`, `signs` and `receivers` in `template.params`.
 
 ## Checks and measurements
 
-**Fabric measurements pending.** The earlier tests above measured different builds.
-The following counts come from `redstack compare` and include the obstacles and receiver.
+The following counts come from `redstack compare`. They include obstacles and receivers.
 Pulse fixtures have no continuous production rate or sale value.
 
 | Fixture | Bends | Drops | Signs | Blocks | Box (x × y × z) |
@@ -71,6 +95,17 @@ Pulse fixtures have no continuous production rate or sale value.
 | `water-detour` | 4 | 0 | 3 | 103 | 23 × 4 × 9 |
 | `water-downhill` | 0 | 2 | 0 | 73 | 23 × 6 × 3 |
 | `water-mixed` | 4 | 2 | 1 | 125 | 23 × 6 × 9 |
+| `water-overflow` | 0 | 0 | 0 | 30 | 10 × 4 × 3 |
+| `water-lift` | 1 | 0 | 1 | 78 | 15 × 7 × 6 |
+
+Fabric 26.3 delivered 128 of 128 items in all three runs of each fixture.
+The overflow test left room for 16 items in each of the first two hoppers.
+Both filled to 320. The final chest received the other 96 items.
+The lift delivered all 128 items to the raised chest. No loose items remained in any pulse test.
+
+Under continuous load the mixed route delivered 8,984.2 ± 0 items/h in three runs.
+The model predicted 9,000/h. See [feed calibration](../experiments/water-streams.md#feed-calibration).
+The original level route still passed. The composter produced 357.3 ± 6.1 bone meal/h in three runs.
 
 The [core tests](../../packages/core/src/water-route.test.ts) trace the built lane through four rotations.
 The [bench tests](../../examples/src/water-routing-bench.test.ts) check the block registry and the load model.
@@ -78,12 +113,10 @@ The [bench tests](../../examples/src/water-routing-bench.test.ts) check the bloc
 ```sh
 pnpm build
 node --test packages/core/dist/water-route.test.js packages/core/dist/routing.test.js examples/dist/water-routing-bench.test.js
-pnpm redstack compare examples/dist/water-routing-bench.js#detour examples/dist/water-routing-bench.js#downhill examples/dist/water-routing-bench.js#mixed
-node --env-file=.env apps/cli/dist/main.js test examples/dist/water-routing-bench.js water-detour water-downhill water-mixed water-mixed-load
+pnpm redstack compare examples/dist/water-routing-bench.js#detour examples/dist/water-routing-bench.js#downhill examples/dist/water-routing-bench.js#mixed examples/dist/water-routing-bench.js#overflow examples/dist/water-routing-bench.js#raised
+node --env-file=.env apps/cli/dist/main.js test examples/dist/water-routing-bench.js water-detour water-downhill water-mixed water-mixed-load water-overflow water-lift
 pnpm test:game water-route water-composter
 ```
 
-Each [pulse test](../../examples/src/water-routing-bench.ts) needs all 128 items in the chest in each of three runs.
-No loose items or stuck hoppers can remain.
-`water-mixed-load` feeds ten items every 80 ticks on vanilla settings. It allows items in transit.
-It compares chest throughput with the model after 800 warm-up ticks. Report the mean and sample spread over three runs.
+The [load test](../../examples/src/water-routing-bench.ts) feeds an average of ten items per 80 ticks on vanilla settings.
+It allows items in transit. It compares chest throughput with the model after 800 warm-up ticks.

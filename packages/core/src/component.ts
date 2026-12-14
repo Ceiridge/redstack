@@ -982,10 +982,12 @@ export class ComponentBuilder {
    * Feeds several inputs from one output with a branching hopper network:
    * a branch hopper sits below a network hopper and pulls from it, so items
    * split between the branches (see `route`). For supply lines, e.g. bone
-   * meal to dispensers.
+   * meal to dispensers. With via: "water", pass one single-hopper port per tap
+   * in priority order. A full tap lets loose items continue to the next one.
    */
-  distribute(from: RouteEnd, to: readonly RouteEnd[], opts: Omit<RouteOptions, "via" | "minPerHour"> = {}): void {
+  distribute(from: RouteEnd, to: readonly RouteEnd[], opts: RouteOptions = {}): void {
     if (to.length === 0) throw new Error(`${this.name}: distribute needs at least one target.`);
+    if (opts.minPerHour !== undefined && opts.via !== "water") throw new Error("minPerHour needs via: 'water'.");
     this.#routes.push({ kind: "distribute", from: [from], to, opts });
   }
 
@@ -1417,7 +1419,8 @@ export class ComponentBuilder {
         max,
       };
       if (req.opts.via === "water") {
-        if (req.kind !== "route") throw new Error("Water channels need one source and one receiver. Use route().");
+        const distribute = req.kind === "distribute";
+        const taps = distribute ? targets.slice(0, -1) : [];
         const start = starts[0]!;
         const capacity = hopperItemsPerHour(this.env);
         const demand = req.opts.minPerHour ?? 0;
@@ -1426,10 +1429,11 @@ export class ComponentBuilder {
           return end.instance ? end.instance.template.portView.get(end.port) : this.#ports.get(end.port);
         };
         const from = port(req.from[0]!);
-        const to = port(req.to[0]!);
-        if ((from && (from.kind !== "items" || from.cells.length !== 1)) || (to && to.kind !== "items") ||
-            (from?.item && to?.item && from.item !== to.item)) {
-          results.push({ req, label, error: "WaterRoute: use one loose-item output cell and a compatible item input.", at: start });
+        const destinations = req.to.map(port);
+        const items = new Set([from, ...destinations].map((p) => p?.item).filter(Boolean));
+        if ((from && (from.kind !== "items" || from.cells.length !== 1)) || items.size > 1 ||
+            destinations.some((to) => to && (to.kind !== "items" || (distribute && to.cells.length !== 1)))) {
+          results.push({ req, label, error: "WaterRoute: use one loose-item output cell and compatible item inputs. Give distribute one hopper per input.", at: start });
           continue;
         }
         if (!Number.isSafeInteger(m) || m < 0) {
@@ -1450,16 +1454,16 @@ export class ComponentBuilder {
         };
         const sign = chooseMaterial(M.streamSign, this.ctx.materials);
         let best: WaterChannel | undefined;
-        for (const target of targets) {
-          const enabled = blocks.get(key(target))?.block.props["enabled"];
-          if (enabled === false || enabled === "false") continue;
+        const enabledTap = (p: Vec3) => String(blocks.get(key(p))?.block.props["enabled"]) !== "false";
+        for (const target of targets.slice(taps.length)) {
+          if (!enabledTap(target) || !taps.every(enabledTap)) continue;
           // Each candidate gets its own margin. The box also constrains walls and inlet clearance.
           const channelWorld: RoutingWorld = {
             ...world,
-            min: start.map((v, i) => Math.max(Math.min(v, target[i]!) - m - 1, box?.min[i] ?? -Infinity)) as unknown as Vec3,
-            max: start.map((v, i) => Math.min(Math.max(v, target[i]!) + m + 1, box?.max[i] ?? Infinity)) as unknown as Vec3,
+            min: start.map((v, i) => Math.max((distribute ? lo[i]! : Math.min(v, target[i]!)) - m - 1, box?.min[i] ?? -Infinity)) as unknown as Vec3,
+            max: start.map((v, i) => Math.min((distribute ? hi[i]! : Math.max(v, target[i]!)) + m + 1, box?.max[i] ?? Infinity)) as unknown as Vec3,
           };
-          const candidate = planWaterChannel(channelWorld, start, target, solid, sign);
+          const candidate = planWaterChannel(channelWorld, start, target, solid, sign, taps);
           if (candidate && (!best || candidate.blocks.length < best.blocks.length)) best = candidate;
         }
         if (best) {
@@ -1664,7 +1668,7 @@ export class ComponentBuilder {
       this.#counters.set(label, n);
       const id = req.opts.id ?? `${label}#${n}`;
       const hoppers = r.hoppers ?? [];
-      const exits = r.channel ? [r.channel.receiver] : hoppers.map(hopperTarget).filter((t) => !hoppers.some((h) => key(h.pos) === key(t)));
+      const exits = r.channel ? [...r.channel.taps, r.channel.receiver] : hoppers.map(hopperTarget).filter((t) => !hoppers.some((h) => key(h.pos) === key(t)));
       const inPort: PortDef = { name: "in", direction: "in", kind: "items", cells: r.starts, description: r.channel ? "Loose items from above" : "routed hoppers" };
       const outPort: PortDef = { name: "out", direction: "out", kind: "items", cells: exits };
       const ports = new Map([
@@ -1678,7 +1682,7 @@ export class ComponentBuilder {
         template: {
           typeName: label,
           status: r.channel ? "unverified" : "game-tested",
-          params: r.channel ? { length: r.channel.length, bends: r.channel.bends, drops: r.channel.drops, signs: r.channel.signs } : { hoppers: hoppers.length },
+          params: r.channel ? { length: r.channel.length, bends: r.channel.bends, drops: r.channel.drops, signs: r.channel.signs, receivers: exits.length } : { hoppers: hoppers.length },
           blocks: r.channel?.blocks ?? hoppers.map((h) => ({ pos: h.pos, block: makeBlock("hopper", { facing: h.facing, enabled: true }) })),
           clear: r.channel?.clear ?? [],
           ports,
@@ -1688,7 +1692,7 @@ export class ComponentBuilder {
           connections: [],
           rates: [
             { type: "passes", from: "in", to: "out", maxPerHour: hopperItemsPerHour(this.ctx.env),
-              basis: r.channel ? "estimate" : "game-mechanic", note: r.channel ? "Single receiving hopper; assumes loose items reach the inlet." : "solved hopper route; as fast as one hopper" },
+              basis: r.channel ? "estimate" : "game-mechanic", note: r.channel ? "Budget one hopper for the stream. Taps take priority in flow order." : "solved hopper route; as fast as one hopper" },
           ],
           materials: r.channel ? [M.floor, M.wall, M.streamSign].map((slot) => ({ slot, id: chooseMaterial(slot, this.ctx.materials) })) : [],
           notes: req.opts.internal ? [] : r.channel ? ["Feed loose items into the first water source from above."] : [`${hoppers.length} hopper(s) placed by the router`],

@@ -33,6 +33,7 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `ItemFilter` | game-tested | classic hopper sorter: took all coal from a mixed line, not one cobblestone |
 | `WhitelistFilter` | game-tested | The primed filter sent 1,024 seeds to `out` and all 401 foreign items to `junk` on Fabric. With `selfFill`, the first 320 items must all be the target item. The filter keeps 319. [Experiment](experiments/pumpkin-carving.md) |
 | `DropperElevator` | game-tested | A comparator starts the lift on demand. A vertical pulse drives each dropper in turn. Fabric and Horizon delivered 25 boxes in five bursts. [Tests](experiments/carving-hub-v2.md#box-lift) |
+| `routeUp(c, from, to, options)` | helper | Dock a `DropperElevator` below a storage input. Set `height` and `item`. Choose a hopper feed or [water channel](designs/water-routing.md). |
 | `SmelterArray` | game-tested | 4 furnaces: 1,440 stone/h after the warm-up (= model) |
 | `BatchHopper` | game-tested | Buffers items that stack to 64. Two 23-item batches passed; the next 22 items stayed in the buffer. [Charcoal consumption with sparse kelp](experiments/kelp-packing.md) |
 | `Crafter` | game-tested | fires only on a full grid, so the recipe cannot be pre-empted: planks → 1,127 chests/h, zero buttons, plates or sticks |
@@ -124,6 +125,7 @@ One redstack core delivered 16,631 ± 318 raw kelp/h to a player. Two cores deli
 | `short-hopper-lock` (info) | a hopper locked by a pulse shorter than its move cooldown (`hopperTransferTicks`): it keeps most of its speed and may not hold back a single item | the kelp tower's stock hoppers, on purpose |
 | `hopper-locked` | Steady power stops a hopper from pushing or pulling. Another hopper can still pull from it. | The [tuning wire](experiments/carving-hub-v2.md#two-blocked-routes) locked two pumpkin drains through its supports. |
 | `hopper-filter-lock` | After a whitelist filter fills, its first comparator keeps nearby hoppers locked. The second comparator switches the drain on purpose. | The [box supply](experiments/carving-hub-v2.md#two-blocked-routes) stopped at `(3,-2,-3)` only after the filter filled. |
+| `filter-piston-power` | The filter can power the cell above a piston. The piston can stay extended after the signal drops. | The [seed loader](experiments/carving-hub-v2.md#recovery-after-a-reload) stopped packing boxes after a chunk reload. |
 | `blocked-hopper` | A hopper faces a block that cannot take items. No hopper below can drain it. On a `passes` route the check also finds gaps. | A wall can end a route. An output port can stay open. |
 | `undrained-inventory` | A hopper fills a chest or barrel on a `passes` route without a working drain. Either half of a double chest can drain both. | The [stacked chest trial](experiments/carving-hub-v2.md#two-blocked-routes) lacked a transfer hopper. |
 | `inaccessible-inventory` | Full blocks cover every face of an operator inventory or an isolated chest or barrel. | Glass can leave the lid free but prevent a click. |

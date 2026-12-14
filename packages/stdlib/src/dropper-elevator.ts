@@ -1,4 +1,7 @@
-import { B, M, type Vec3, component, hopperItemsPerHour } from "@redstack/core";
+import { B, M, type ComponentBuilder, type PortRef, type Rotation, type RouteEnd, type Vec3, component, hopperItemsPerHour } from "@redstack/core";
+import { HopperLine } from "./logistics.js";
+
+const liftLimit = (height: number, hopperRate: number) => Math.min(hopperRate, 72_000 / (height * 8));
 
 /** A vertical observer line carries the pulse. A second line reads it into each dropper. */
 export const DropperElevator = component(
@@ -22,6 +25,22 @@ export const DropperElevator = component(
     c.block(M.support).below(c.block(B.repeater(1).signalTowards("west")).at([-1, 0, -2]));
     c.input("in", [0, 0, 0], { item });
     c.output("out", [0, height, 0], { item });
-    c.passes("in", "out", Math.min(hopperItemsPerHour(c.env), 72_000 / (height * 8)) * contents, "estimate", "one box per wave");
+    c.passes("in", "out", liftLimit(height, hopperItemsPerHour(c.env)) * contents, "estimate", "one box per wave");
   },
 );
+
+/** Dock a lift below an elevated inventory. The router supplies its base from a port or loose-item cell. */
+export function routeUp(c: ComponentBuilder, from: RouteEnd, to: PortRef, options: {
+  height: number; item: string; rotation?: Rotation; via?: "hoppers" | "water"; margin?: number; minPerHour?: number;
+}) {
+  const { height, item, rotation = 0, via = "hoppers", margin, minPerHour = 0 } = options;
+  const limit = liftLimit(height, hopperItemsPerHour(c.env));
+  if (!Number.isFinite(minPerHour) || minPerHour < 0 || minPerHour > limit) {
+    throw new Error(`routeUp: estimated lift capacity ${limit}/h. Use a shorter lift or another lane for ${minPerHour}/h.`);
+  }
+  const lift = c.add(DropperElevator, { height, item }).rotated(rotation).attach("out", to);
+  // The wall at the end of a water run needs one cell between the tap and the tower.
+  const receiver = via === "water" ? c.add(HopperLine, { length: 2 }).rotated(rotation).attach("out", lift.port("in")) : lift;
+  c.route(from, receiver.port("in"), { via, ...(margin !== undefined ? { margin } : {}), ...(via === "water" ? { minPerHour } : {}) });
+  return lift;
+}

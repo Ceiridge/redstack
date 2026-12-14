@@ -146,6 +146,30 @@ describe("water path search", () => {
 });
 
 describe("water route interfaces", () => {
+  it("keeps all deep taps on a long stream across dry joints", () => {
+    const r = assembly("long", (c) => {
+      const taps = [2, 11, 20, 29, 34].map((x) => c.block(B.hopper()).at([x, -1, 0]).pos);
+      c.distribute(start, taps, { via: "water" });
+    }).resolve();
+    const channel = r.instances.get("WaterRoute#1")!;
+    assert.equal(channel.template.params["signs"], 3);
+    assert.equal(channel.template.params["bends"], 0);
+    assert.equal(channel.ports.get("out")!.absCells.length, 5);
+  });
+
+  it("uses every overflow tap in order and refuses duplicate, shallow or locked taps", () => {
+    const route = (x: number, enabled = true) => assembly("taps", (c) => {
+      if (x !== 7) c.block(B.hopper().with({ enabled })).at([x, -1, 0]);
+      c.block(B.hopper()).at([7, -1, 0]);
+      c.distribute(start, [[x, -1, 0], [7, -1, 0]], { via: "water", margin: 0 });
+    }).resolve();
+    const ok = route(2);
+    assert.deepEqual(ok.instances.get("WaterRoute#1")?.ports.get("out")?.absCells, [[2, -1, 0], [7, -1, 0]]);
+    for (const blocked of [route(7), route(4), route(2, false)]) {
+      assert.equal(blocked.diagnostics[0]?.code, "route-failed");
+      assert.ok(!blocked.instances.has("WaterRoute#1"));
+    }
+  });
   function intake(above: BlockSpec | undefined, hopper = B.hopper()) {
     return assembly("inlet", (c) => {
       if (above) c.block(above).at([0, 1, 0]);
