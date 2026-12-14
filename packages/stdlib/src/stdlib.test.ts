@@ -34,10 +34,18 @@ import {
 } from "./index.js";
 
 describe("carving controls", () => {
-  it("keeps the full box away from the comparator and closes the sides of the gap", () => {
+  it("keeps the full box away from the comparator and collects through both low ledges", () => {
     const r = assembly("sealed", (c) => c.add(FastShulkerLoader, { sealed: true, reference: "minecraft:cake" }).at([0, 0, 0])).resolve();
-    for (const cell of ["1,0,0", "1,-1,0", "-1,-1,0", "0,-1,1", "0,-1,-1"]) {
+    for (const cell of ["1,0,0", "1,-1,0", "0,-1,-1"]) {
       assert.equal(r.blocks.get(cell)?.block.role, "support", cell);
+    }
+    for (const [x, z] of [[-1, 0], [0, 1]] as const) {
+      const ledge = r.blocks.get(`${x},-1,${z}`)!.block;
+      assert.equal(ledge.id, "minecraft:smooth_stone_slab");
+      assert.equal(ledge.props.type, "bottom");
+      const pickup = r.blocks.get(`${x},-2,${z}`)!.block;
+      assert.equal(pickup.id, "minecraft:hopper");
+      assert.equal(pickup.props.facing, x === -1 ? "east" : "south");
     }
     assert.equal(r.blocks.get("0,-2,0")?.block.id, "minecraft:hopper");
     assert.equal(r.blocks.get("2,0,-2")?.block.props.bites, 0);

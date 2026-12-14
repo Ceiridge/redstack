@@ -244,7 +244,8 @@ Work, in this order:
 - [x] Link the Operate steps to block notes in both carving designs. Show the settled blocks and count only construction materials.
 - [x] Fit the ring into 11 × 14 × 11 at 520 blocks. Fill both seed filters from a starter chest. The 960 stacks now need seven minutes between rounds.
 - [x] Run [four shifts](experiments/carving-hub-v2.md#four-shifts) on one build and repeat on the settled file. Test every drain and return boxes with the filter active.
-- [x] Move the filter lock away from the loader piston. The hub now uses 518 blocks. The station uses 210.
+- [x] Move the filter lock away from the loader piston.
+- [x] [Catch full boxes below both feed hoppers](experiments/carving-hub-v2.md#a-full-box-through-the-corner). The hub uses 519 blocks. The filtered station uses 211.
 
 The aim: farm schematics so good that they can be published to acclaim. Two qualities count besides profit:
 

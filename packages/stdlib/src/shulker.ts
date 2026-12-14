@@ -254,7 +254,15 @@ export const FastShulkerLoader = component(
       // The broken box springs out sideways: in kelp-factory-v2-2 a full box hopped south out of the gap and lay
       // on the wall of the stream below. Close the gap's open sides (north and east are the circuit's blocks).
     } else c.block(B.hopper().outputTo("south")).at([0, -2, 0]);
-    if (drop || sealed) for (const p of [[0, -1, 1], [-1, -1, 0]] as const) c.block(solid()).at(p);
+    if (drop) {
+      for (const p of [[0, -1, 1], [-1, -1, 0]] as const) c.block(solid()).at(p);
+    } else if (sealed) {
+      // A full block under a feed hopper catches the edge of a descending box.
+      // The piston can then eject it through the corner (hub2-swaps). Collect
+      // through bottom slabs. The south ledge already has the output below it.
+      for (const feed of [west, south]) c.block(B.of("smooth_stone_slab", { type: "bottom", waterlogged: false })).below(feed);
+      c.block(B.hopper().outputTo("east")).at([-1, -2, 0]);
+    }
 
     // Full detection: box − reference(14)
     const read = sealed ? 2 : 1;

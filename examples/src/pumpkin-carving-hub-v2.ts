@@ -368,6 +368,28 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
   });
 }
 
+/** Exercise the entire seed return path before a loose box can despawn. */
+export function hubSwaps() {
+  const base = hubTest("boxes");
+  const at = groupCells(base.assembly, "seedsBox")[0]!;
+  const count = 48;
+  return scenario(base.assembly, {
+    name: "hub2-swaps", durationTicks: 160, sampleEveryTicks: 160, warmupTicks: 0, repeats: 3,
+    world: base.world, requires: base.requires,
+    actions: [...base.actions, { type: "wait", ticks: 1500 }, ...Array.from({ length: count }, () => [
+      { type: "insert" as const, at, item: seeds, count: capacity },
+      { type: "wait" as const, ticks: 55 },
+    ]).flat()],
+    measure: { containers: base.measure.containers, items: [box, seeds], groups: { output: groupCells(base.assembly, "delivered") } },
+    expectations: [
+      { type: "stock-range", item: box, min: 110, max: 110, at: "end" },
+      { type: "stock-range", item: `${box}@output`, min: count, max: count, at: "end" },
+      { type: "stock-range", item: `${seeds}@output`, min: count * capacity, max: count * capacity, at: "end" },
+      { type: "no-ground-items" },
+    ],
+  });
+}
+
 /** Short two-shift acceptance suite. The release also checks the long, serviced day. */
 export function hubCycles() {
   const r = hubV2.resolve();
@@ -416,7 +438,7 @@ export function hubCycles() {
 export const releaseScenarios = [
   "hub2-day", "hub2-shift", "hub2-first", "hub2-intake-960", "hub2-drain", "hub2-operator",
   "hub2-hour", "hub2-stop", "hub2-output-full", "hub2-idle", "hub2-stuck", "hub2-storm",
-  "hub2-paused", "hub2-strays", "hub2-boxes", "hub2-chunk-reload", "hub2-server-restart",
+  "hub2-paused", "hub2-strays", "hub2-boxes", "hub2-swaps", "hub2-chunk-reload", "hub2-server-restart",
 ] as const;
 
 export default hubV2;

@@ -38,7 +38,7 @@ import { distributorScenario } from "./deep-water-distributor.js";
 import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
 import { waterComposterScenario } from "./water-composter.js";
 import { carvingStationScenario } from "./pumpkin-carving-station.js";
-import { elevatorBench, helixCorner, helixIntake, hubCycles, hubTest } from "./pumpkin-carving-hub-v2.js";
+import { elevatorBench, helixCorner, helixIntake, hubCycles, hubSwaps, hubTest } from "./pumpkin-carving-hub-v2.js";
 import { classicFilterRate, whitelistFullSpeed, whitelistRestart } from "./whitelist-scenarios.js";
 import { compactMossScenario, compactMossReserveScenario, compactMossRestartScenario, compactMossStoppedScenario } from "./compact-moss.js";
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
@@ -706,6 +706,7 @@ export const scenarios: Record<string, () => Scenario> = {
   "hub2-elevator": elevatorBench,
   ...Object.fromEntries(Object.entries(hubCycles()).map(([mode, make]) => [`hub2-cycle-${mode}`, make])),
   "hub2-boxes": () => hubTest("boxes"),
+  "hub2-swaps": hubSwaps,
   "hub2-output-full": () => hubTest("full"),
   "hub2-run": () => hubTest("run"),
   "hub2-hour": () => hubTest("hour"),

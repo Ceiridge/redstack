@@ -34,7 +34,7 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `PlayerPickup` | game-tested | the AFK player as an item sink, counted in tests |
 | `free()` + layout search | game-tested | two kelp cores and four chests placed by the search: 34,500 kelp/h measured, model 33,500 |
 | `ShulkerLoader` | game-tested | fires only on a completely full box (subtract comparator against a reference); 3 boxes, nothing lost, 9,000 items/h |
-| `FastShulkerLoader` | game-tested | piston on top pushes the full box down, the dispenser places from the side, so two hoppers fill each box: 18,000 items/h, box swap under 10 ticks. `drop`: the full box falls through a gap; `fallTo: 1` leaves the cell under the gap to the caller (a stream) |
+| `FastShulkerLoader` | game-tested | Two hoppers fill the box at 18,000 items/h. The piston pushes down. The dispenser places from the side. `sealed` adds [collectors under low ledges](experiments/carving-hub-v2.md#a-full-box-through-the-corner). With `drop` the full box falls through a gap instead. `fallTo: 1` leaves the next cell for a stream. |
 | `ShulkerUnloader` | game-tested | breaks the box only when it just became empty (observer + locked repeater); 8,700 items/h |
 | `ItemFilter` | game-tested | classic hopper sorter: took all coal from a mixed line, not one cobblestone |
 | `WhitelistFilter` | game-tested | The primed filter sent 1,024 seeds to `out` and all 401 foreign items to `junk` on Fabric. With `selfFill`, the first 320 items must all be the target item. The filter keeps 319. [Experiment](experiments/pumpkin-carving.md) |

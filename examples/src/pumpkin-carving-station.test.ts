@@ -6,8 +6,8 @@ import { carvingStation, carvingStationChests, carvingStationScenario, catcherSt
 
 describe("carving station probes", () => {
   for (const [storage, station, total, carved, seeds, catchers] of [
-    ["filtered", carvingStation, 46, 13, 24, 1],
-    ["shulkers", catcherStation, 48, 18, 21, 2],
+    ["filtered", carvingStation, 47, 13, 25, 1],
+    ["shulkers", catcherStation, 49, 18, 22, 2],
     ["chests", carvingStationChests, 24, 7, 15, 0],
   ] as const) {
     it(`${storage}: separates output, purity and stray inventories`, () => {
@@ -19,6 +19,7 @@ describe("carving station probes", () => {
       assert.equal(path("seeds").size, seeds);
       assert.equal(path("catchers").size, catchers);
       assert.equal(path("seedBoxes").size, storage === "chests" ? 0 : 3);
+      if (storage !== "chests") assert.ok(path("seeds").has(storage === "filtered" ? "1,-7,-1" : "1,-6,-1"));
       for (const p of path("seedBoxes")) assert.ok(path("seeds").has(p) && counted.has(p));
       for (const p of path("seeds")) assert.ok(!path("carved").has(p) && !path("catchers").has(p));
       for (const [p, b] of r.blocks) {

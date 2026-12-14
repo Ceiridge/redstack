@@ -314,3 +314,87 @@ Fabric measured 0.339 ms/tick on the source build and 0.305 ms/tick on the settl
 All 17 scenarios passed on the exported hub. Each test used the same file at data version 4790.
 The [station release](../CLI.md#publish-the-carving-builds) passed all eight scenarios on its exported file.
 In 72,001 ticks the station averaged 4,500 carved pumpkins/h and 18,000 seeds/h at 0.288 ms/tick.
+
+## A full box through the corner
+
+The next strict replay lost one box between ticks 174,029 and 180,030.
+All 15,750 carvings were present. The output chest lacked exactly 1,728 seeds.
+The file differed from the previous one at ten positions in the sensor circuit.
+The box counter alone could not show where the box went.
+
+**Hypothesis:** a full box can escape the sealed loader before it enters the lift.
+On the same file I left the player idle and filled the working seed box every 55 ticks.
+Four batches of 48 reached the chest. The fifth delivered 47.
+Fabric found the missing box on the catch floor at `(1,-9,2)`.
+The original shift lasted long enough for a dropped box to disappear.
+
+I recorded the position of the item on each tick with a repeating command block.
+The first trace followed a cactus outside the test area. I limited the selector to nine blocks around the loader.
+An ordinary swap took two samples before pickup. On swap 63 the box escaped again.
+
+| Sample | x | y relative to the hub | z |
+|---|---:|---:|---:|
+| 1 | 0.241 | −4.760 | −0.833 |
+| 2 | 0.167 | −5.000 | −0.926 |
+| 3 | 0.113 | −5.030 | −1.172 |
+| 4 | −0.118 | −5.049 | −1.280 |
+| Last | −1.209 | −9.000 | −1.525 |
+
+The piston drove the box onto the ledge under a feed hopper.
+The item crossed the corner of the solid wall before the next empty box arrived.
+The dispenser delay cannot prevent this failure.
+I replaced the two ledges with bottom slabs. The output hopper already covers one slab.
+One more hopper under the second slab points into the center collector.
+The [upgrade](../designs/pumpkin-carving-hub-v2.md#upgrade-the-seed-loader) fits without moving either feed.
+
+I filled the working box from a barrel with 27 stacks of seeds per swap.
+Each swap had a fresh empty box in the dispenser. I let the lift drain after 40 swaps and emptied the chest.
+In 25 batches the chest received 40 ± 0 boxes per batch. All 1,000 reached the chest.
+The new `hub2-swaps` scenario uses the actual empty box supply and checks all 110 boxes.
+It also checks the contents of the 48 full boxes in each run.
+
+| `redstack compare station hub` | Blocks | Hand steps | Build cost | Modeled profit/h |
+|---|---:|---:|---:|---:|
+| Filtered station | 211 | 5 | 123,608 | 644,143 |
+| Hub | 519 | 0 | 379,073 | 644,143 |
+
+Two other tests stopped during the 8,400-tick intake wait.
+The old timeout allowed 38.4 seconds. At 7 ms/tick the server needs 58.8 seconds.
+The runner now checks game time every 30 seconds on long sprints.
+It stops on stalled game time or after real time plus 30 seconds.
+The game ticks and stock limits stay the same.
+
+### Strict replay with low ledges
+
+Fabric passed all 18 hub tests and all eight filtered station tests at data version 4790.
+Each of the three `hub2-swaps` runs delivered 48 full boxes with 82,944 seeds.
+The [four shifts](#four-shifts) again delivered 44, 46, 46 and 45 full boxes.
+Each shift accounted for all 110 boxes. In 1,008,001 production ticks the player carved 63,000 pumpkins and produced 252,000 seeds.
+The separate 256-stack run delivered 44 boxes. The two recovery tests also passed.
+Both builds produced 4,500 carved pumpkins/h and 18,000 seeds/h to the nearest item.
+
+The [release reports](../CLI.md#publish-the-carving-builds) identify the files by SHA-256:
+
+| Published file | SHA-256 |
+|---|---|
+| `pumpkin-carving-hub-v2.litematic` | `5df28556821ed23171596bb9dcbfb8acccacd3c7f230f47e3cc207792de36228` |
+| `pumpkin-carving-station-filtered.litematic` | `9331a532a845398035ab90c0189f194a9ac9f1015a7ae6aecba694a689751194` |
+
+## Restoring the older catcher station
+
+The 189-block station from `87b2818` uses a different clock for spare shears.
+Its settled file saved both repeaters powered and the wall torch off.
+Strict placement skips the block update that starts the clock.
+
+I tested the file with a player at `(0,0,0)` facing east.
+Without an update the counter stopped at 240 carvings. Switching the lever twice gave the same result.
+A spare on the plate let the player reach 478 carvings in each of two runs.
+It did not restart the clock.
+
+I put a temporary stone block at `(-1,0,3)` beside the repeater and removed it.
+Both runs then reached 752 carvings in 12,001 ticks.
+The [filtered station](../CLI.md#publish-the-carving-builds) starts with its pause lever on. It needs no temporary block.
+
+The restored file matches all 189 block positions of the surviving deepslate copy.
+The differences are 59 palette substitutions and eight explicit comparator outputs.
+Only the old station uses the short file name `pumpkin-carving-station.litematic` outside the release directories.

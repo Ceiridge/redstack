@@ -10,7 +10,7 @@ for the built version. The original targets and alternatives follow the review.
 | R1 | Three Fabric runs from (−2,0,0). All three chests opened. Throws and the pause lever worked. One lamp shows the output limit. |
 | R2 | The starter chest feeds both seed filters. No internal container needs calibration. |
 | R3 | Five frames. Three steps link to ten block notes in the viewer. Aim beside the frame to open the output chest. |
-| R4 | 518 blocks in 11 × 14 × 11 cells. The new ring saves 550 cells over the previous ring. |
+| R4 | 519 blocks in 11 × 14 × 11 cells. The new ring saves 550 cells over the previous ring. |
 | R5 | The feeder stops at box 51. The lift retained a box behind a full chest. The idle and pause tests detected no delivery. |
 | R6 | In four shifts the player carved 63,000 pumpkins. The chest received 145 full seed boxes and 36 full carved pumpkin boxes. |
 | R7 | Both stations and both hubs use `CarvingCore`. The seed loader [resumes after a reload or restart](../experiments/carving-hub-v2.md#recovery-after-a-reload). |
@@ -44,6 +44,14 @@ Keep unrelated items out of the carving gap. The product hopper learns its item 
 The bottom of the box clock sits at y = −8. The open water lift ends at y = 5.
 Double chests carry stock across the sensor wiring. The mirrored box lift leaves space for the west intake.
 The previous ring needed only five minutes between rounds. The lower ring needs seven minutes for the same stock.
+
+### Upgrade the seed loader
+
+The 518-block hub and the 210-block filtered station share the [same corner](../experiments/carving-hub-v2.md#a-full-box-through-the-corner).
+Use the carving position as `(0,0,0)`. Stop the machine first.
+Put a hopper at `(1,-7,-1)` facing west into the center hopper.
+Replace the solid blocks at `(1,-6,-1)` and `(0,-6,-2)` with bottom slabs.
+Keep the space directly below the working box empty.
 
 ## Original design survey
 
