@@ -8,26 +8,44 @@ for the built version. The original targets and alternatives follow the review.
 | Requirement | Result |
 |---|---|
 | R1 | Three Fabric runs from (−2,0,0). Both chests opened. Throws and the pause lever worked. One lamp shows the output limit. |
-| R2 | No container needs hand filling for calibration. The first 320 carvings must be free of foreign items. Keep the six cakes whole. |
-| R3 | Four frames and three notes. Aim beside the frame to open the output chest. |
-| R4 | **Missed.** 556 blocks, 12 × 18 × 13. The helix sits above the player. The loaders and the lift input sit below. |
+| R2 | No calibration inventory to fill inside the build. Prime both seed filters from the player spot. The first pumpkin shields the product hopper. |
+| R3 | Four frames. Three steps link to ten block notes in the viewer. Aim beside the frame to open the output chest. |
+| R4 | **Partial.** 520 blocks, 12 × 17 × 11. The level ring saves 564 cells over the spiral. The width and height exceed the targets by one and three blocks. |
 | R5 | The feeder stops at box 51. The lift retained a box behind a full chest. The idle and pause tests detected no delivery. |
-| R6 | The hour test counts both products in transit and in storage. Twelve full boxes reached the chest. |
+| R6 | In 3½ hours the player carved 15,750 pumpkins. The chest received 36 full seed boxes and eight full carved pumpkin boxes. |
 | R7 | Both stations and both hubs use `CarvingCore`. |
 
-### Operating limits
+### Operate
 
-1. Stand two blocks west of the carving cell. Throw pumpkins west. Allow five minutes between rounds of 352, 352 and 256 stacks.
-2. Throw 110 empty boxes down the north slot on the first fill. Put 54 shears in the upper chest.
-3. Switch the lever off. Move two blocks east. Select shears, put 32 pumpkins in the offhand and fill every slot.
-   Leave room for seeds and carved pumpkins in two partial stacks. Face east and hold use.
-4. Keep foreign items away during the first 320 carvings. Each filter learns from its input and retains 319 items.
-5. Refill shears before they run out. Empty the north chest and return the empty boxes. Switch the lever on before leaving.
-   If the lamp stopped the feeder, empty the chest and put pumpkins back in the offhand to restart.
+The numbers match the buttons in the HTML viewer. Keep all six cakes whole and all five gates open.
+Build the water column with source blocks. Leave the lever on until you are ready.
 
-The 960 stacks supply 13.65 hours of carving. They do not set the unattended time.
-At 238 uses each, 54 shears last about 2.85 hours. The lamp threshold is about 3.9 hours of steady output.
-The loader dispensers need empty boxes before the active boxes break.
+1. **Stock (1–4).** Enter between the lanterns. Stand on copper. Throw 256 stacks of pumpkins west for one shift.
+   For a full store, use 352, 352 and 256 stacks instead. Allow five minutes between rounds.
+   Throw 110 empty shulker boxes down the north slot. Put 54 new shears in the upper chest.
+   Wait ten seconds and add 14 more.
+2. **Carve (5–8).** On the first start only, stand on the glass two blocks east of the copper tile.
+   Place one pumpkin against the back wall. Leave it whole.
+   Throw 12 stacks of seeds at the top of the piston face. Wait three minutes.
+   Select shears. Hold 32 pumpkins in the offhand. Keep a partial stack of each product and fill all other slots.
+   Switch the lever off. Stand on the glass, aim east below the piston and hold use without sneaking.
+3. **Collect (9–10).** After 3½ hours, release use and switch the lever on to pause spare shears.
+   Empty the upper north chest. Return the empty boxes through the slot below. Refill the shears.
+   If the lamp came on, put 32 pumpkins back in the offhand before restarting.
+
+The 960 stacks supply 13.65 hours of carving. The 3½-hour shift leaves a margin for shears and output space.
+Keep unrelated items out of the carving gap. The product hopper learns its item from the first pumpkins.
+
+### Space trade-off
+
+The bottom of the box clock sits at y = −8. The water lift cap sits at y = 8.
+Lowering the ring one more block puts two drain hoppers in the tuning line.
+The west intake and the eastern box feed set the width. The current build meets the block budget.
+The 11 × 14 × 11 envelope remains a design target, not a proven lower bound.
+
+## Original design survey
+
+The following sections record the alternatives and estimates before construction.
 
 ## Why v1 fails the bar
 

@@ -105,16 +105,18 @@ export const SculkPair = component(
     c.add(SculkListener, { hears, source: "east", tuning: feed }).at([1, 0, 0]).rotated(1);
     if (tuning === "dust") {
       if (vibrationFrequency(hears) !== 6) throw new Error("SculkPair: the shared dust line needs frequency 6.");
-      // Ten dusts from a single redstone block. A's last dust is the deafen cross on X below.
-      c.block(B.of("redstone_block")).at([3, 2, 5]);
+      // Share the first five dusts. Keep the cell two above the piston free of powered dust.
+      c.block(B.of("redstone_block")).at([0, 2, 2]);
+      for (const [x, z] of [[1, 2], [1, 1], [1, 0], [2, 0], [3, 0]] as const) {
+        c.block(M.window).below(c.block(B.of("redstone_wire")).at([x, 2, z]));
+      }
       for (const x of [1, 2]) dust([x, 2, -2]);
-      for (let z = -2; z <= 4; z++) dust([3, 2, z]);
+      for (const z of [-2, -1, 1, 2]) dust([3, 2, z]);
       // Read the second line through a comparator to isolate B from the deafen signal.
       c.block(M.support).below(c.block(B.comparator().signalTowards("north")).at([2, 0, 1]));
-      for (const x of [2, 1, 0, -1]) dust([x, 0, 2]);
-      dust([-1, 1, 3]);
-      dust([-1, 1, 4]);
-      for (let x = -1; x <= 2; x++) dust([x, 2, 5]);
+      dust([3, 1, 3]);
+      dust([2, 0, 3]);
+      dust([2, 0, 2]);
     }
     const bulb = c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([1, 0, -1]);
 

@@ -24,7 +24,7 @@ export const CarvingCore = component(
       exits: filtered ? { product: "none", dropsWest: "north", dropsDown: "none" } : {},
     }).at([0, 0, 0]);
     const ears = c.add(SculkPair, { hears: "shear", tuning }).attach("out", player.port("trigger"));
-    const pumpkins = c.add(PulseFeeder, { item: "minecraft:pumpkin", chest: stockChest, sharedInput: console }).attach("out", player.port("offhand"));
+    const pumpkins = c.add(PulseFeeder, { item: "minecraft:pumpkin", chest: stockChest, sharedInput: console, pulsesPerHour: PUMPKINS_PER_HOUR }).attach("out", player.port("offhand"));
     c.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
     // The pumpkin dropper closes the north side of the spare's drop cell.
     const chute = c.add(SettleChute, {

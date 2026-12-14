@@ -113,16 +113,18 @@ The first aim at the center did not register a chest open. The test checks the `
 after each click. It uses a command to put the shears in the chest. It does not automate GUI transfers.
 The fake player then throws pumpkins west and boxes down to the north and uses the lever from the same cell.
 
-## Final checks
+## Spiral checks
 
 | `redstack compare` | Blocks | Box | Hand steps | Build cost | Profit/h |
 |---|---:|---|---:|---:|---:|
 | v1 with the shared core | 680 | 12 × 19 × 23 | 6 | 443,357 | 644,143 |
 | First assembled v2 | 556 | 12 × 21 × 14 | 0 | 400,945 | 644,143 |
 | Lower v2 | 556 | 12 × 18 × 13 | 0 | 402,976 | 644,143 |
+| Level ring with entrance | 520 | 12 × 17 × 11 | 0 | 379,879 | 644,143 |
 
-These are model and price sheet figures. The lower build uses 46% less space than v1.
-It exceeds the target by 36 blocks and 1,114 cells.
+These are model and price sheet figures. Hand steps count containers to set up, excluding frames.
+The lower spiral used 46% less space than v1. The ring saves another 564 cells and meets the block budget.
+It exceeds the target volume by 550 cells.
 
 | Fabric test | Observation |
 |---|---|
@@ -137,5 +139,67 @@ It exceeds the target by 36 blocks and 1,114 cells.
 The hour includes loose items inside the machine and products in boxes.
 The output chest received ten seed boxes and two carved pumpkin boxes.
 Items in partial boxes and the filter reserves are not yet available to sell.
-The first 320 carvings must be free of foreign items. The self-filling filter cannot identify a wrong item during startup.
+The spiral needed clean input for its first 320 carvings. See the seed filter procedure below for the ring.
 The export kept all four frames after 200 ticks. No block disappeared.
+
+## Level ring and first start
+
+**Can the water turn without losing height?** A square bench used eight blocks per side.
+An ice block under a dry joint lets items slide onto the next source. The last hopper caught all 64 pumpkins.
+The first version used signs. Open gates also stop water and leave a clear path for items.
+The full build has 27 taps, 27 barrels and 30 drain hoppers. The drains also store pumpkins.
+`hub2-intake-960` counted all 61,440 pumpkins after three rounds. This tests intake, not 13.65 hours of continuous use.
+
+**Can the tuning lines share more dust?** The first shortened line crossed two blocks above the piston.
+The probe showed a piston head and a strength of six on the tuning line. The player produced nothing.
+Moving the feed away from the piston restored 4,507 carved pumpkins/h over 6,001 ticks.
+Both branches now share five dusts. The lift clock also turns one block earlier.
+`hub2-elevator` delivered all 25 boxes in five bursts with the shorter clock.
+
+**Can both seed filters reject a stray before the first cut?** Throwing seeds into an empty carving gap failed.
+In one run 256 seeds entered the product hopper. A whole pumpkin closes the gap.
+Five stacks twice worked in a bench run but did not reliably fill both filters in the player test.
+The first test also stopped the player after five ticks with a 20-tick click interval.
+The new test gives the player 22 ticks to place a pumpkin and aims higher.
+
+`hub2-first` throws 12 stacks from the glass at the top of the piston face. After three minutes, both filters held 319 seeds.
+All 768 seeds were in containers. All 30 carved pumpkins injected on the carpet went to the reject chest in each of three runs.
+This tests the known stray path. It does not identify arbitrary items thrown into the empty product hopper.
+
+**Can one chest supply a full shift?** The first run stopped at 3,721.5 carved pumpkins/h averaged over 3½ hours.
+The test wrote the top-up into occupied slots. Two isolated fills put 54 shears into the chest and waited 200 ticks.
+Writing 14 more into the half at z = 1 failed the 68-shears check. The half at z = 2 passed.
+Players can use the empty slots in the shared chest. Its hopper and dropper hold the extra 14 pairs.
+
+`hub2-shift` includes the first-start throws, 256 stacks of pumpkins, 110 empty boxes and the top-up.
+Fabric measured 4,500 carved pumpkins/h and 18,000 seeds/h over 252,001 ticks at 0.312 ms/tick.
+The final count was 15,750 carved pumpkins and 63,768 seeds, including 768 starter seeds.
+The output chest held 13,824 carved pumpkins and 62,208 seeds in 44 full boxes.
+No seed entered the reject chest. The separate `hub2-hour` test measured 4,499.94 and 17,999.75 per hour at 0.328 ms/tick.
+
+The release check passed all 13 hub scenarios and the schematic round trip at data version 4790.
+After 200 ticks the settled export retained all four frames and all 520 original cells. Water occupied 28 more cells.
+See [Operate](../designs/pumpkin-carving-hub-v2.md#operate) for the corresponding viewer buttons.
+
+## Strict placement of the exported file
+
+The first settled file passed the block count and frame checks. It produced nothing in the hour test under strict placement.
+The shorter 6,001-tick replay produced 1,958.4 carved pumpkins/h. The product hopper held 198 items instead of 319.
+
+**Hypothesis:** `powered=true` is not enough for a comparator. The file also needs its numeric `OutputSignal`.
+Setting only the sensor reference at (5,1,1) to six left the short result at 1,958.4/h.
+Setting only the output interlock reference at (−2,1,−2) to 14 gave 4,492.8/h.
+Setting all powered references gave 4,507.2/h. The trials did not isolate every update that occurred during placement.
+
+`--settle` now reads the actual strength of every comparator from Fabric. Import keeps it as block entity data.
+Players who build by hand get this strength from the circuit. They do not have to set it.
+The [file tests](../CLI.md#publish-the-carving-builds) read the blocks and inventories from disk and check the frames.
+They retain the design's player actions, flow model and measurement groups.
+
+| Strict replay, data version 4790 | Ticks | Carved pumpkins/h | Seeds/h | Server ms/tick |
+|---|---:|---:|---:|---:|
+| `hub-export` | 252,001 | 4,500 | 18,000 | 0.302 |
+| `station-export` | 72,001 | 4,500 | 18,000 | 0.296 |
+
+The hub accounted for all 110 boxes. The 44 in the output chest held 62,208 seeds and 13,824 carved pumpkins.
+The hourly rates count production, including the items still in the filters and loaders.

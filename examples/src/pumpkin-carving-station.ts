@@ -109,12 +109,29 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered
 
   const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
   if (storage === "filtered") {
-    f.note("Setup: 11 stacks per barrel. Filter slot 1: 63 seeds or 63 carved pumpkins under the piston. Other slots: full cobblestone stacks.");
-    f.accept("build-by-hand", [[1, 1, -2], [5, 1, 2], [1, -2, 0], [2, -2, 0], [3, -1, 0]],
-      "The setup note covers both barrels and all three filters. The viewer lists every slot under hand steps.");
+    const barrels: Vec3[] = [[1, 1, -2], [5, 1, 2]];
+    const filters: Vec3[] = [[1, -2, 0], [2, -2, 0], [3, -1, 0]];
+    f.operate("Set up once", "Keep the cakes whole. Fill both tuning barrels and all three filters before carving.", [
+      ...barrels.map((at, i) => ({ at, label: `Barrel ${i + 1}`, note: "Put 11 full stacks of cobblestone here for signal 6." })),
+      ...filters.map((at, i) => ({ at, label: i === 2 ? "Carved" : `Seeds ${i + 1}`,
+        note: `Slot 1: 63 ${i === 2 ? "carved pumpkins" : "pumpkin seeds"}. Slots 2–5: 64 cobblestone each.` })),
+    ], { setupOnly: true });
+    f.operate("Stock the station", "Fill the top chests. Put empty boxes in both loaders. Restock every 3½ hours.", [
+      { at: [-1, 3, 0], label: "Pumpkins", note: "Fill this double chest and the four west of it. Total: 270 stacks." },
+      { at: [-1, 3, 2], label: "Shears", note: "Fill this double chest and the single chest beside it. Total: 81 shears." },
+      { at: [0, -3, 0], label: "Seed loader", note: "Add 54 empty shulker boxes." },
+      { at: [4, -2, 0], label: "Carved loader", note: "Add 27 empty shulker boxes." },
+    ]);
+    f.operate("Carve and collect", "Switch the lever off. Stand on the glass, face east and hold use without sneaking.", [
+      { at: [1, 0, 1], label: "Pause", note: "Switch on before leaving to stop spare shears." },
+      { at: [0, -1, 0], label: "Inventory", note: "Select shears. Hold 32 pumpkins offhand. Keep partial stacks of seeds and carved pumpkins. Fill all other slots." },
+      { at: [0, -7, -3], label: "Seeds", note: "Take the full seed boxes out here." },
+      { at: [4, -7, -2], label: "Carved", note: "Take the full carved pumpkin boxes out here." },
+    ]);
+  } else {
+    f.note("Shears in slot 1, 32 pumpkins offhand. Fill all slots. Lever off, face east and hold use without sneaking.");
+    f.note(storage === "chests" ? "Empty the towers every 45 minutes." : "Every 3.5 h: refill pumpkins and shears above. Return empty boxes to both loaders. Lever on pauses spares.");
   }
-  f.note("Shears in slot 1, 32 pumpkins offhand. Fill all slots. Lever off, face east and hold use without sneaking.");
-  f.note(storage === "chests" ? "Empty the towers every 45 minutes." : "Every 3.5 h: refill pumpkins and shears above. Return empty boxes to both loaders. Lever on pauses spares.");
   f.delivers("minecraft:carved_pumpkin", PUMPKINS_PER_HOUR, "measured", "docs/experiments/pumpkin-carving.md: 4,500/h for 3 h 50 min with shulker storage, until the pumpkin stock ran out");
   f.delivers("minecraft:pumpkin_seeds", 4 * PUMPKINS_PER_HOUR, "game-mechanic", "4 per carving, all collected in the test");
   f.needs("minecraft:pumpkin", PUMPKINS_PER_HOUR, "game-mechanic", "one per carving");

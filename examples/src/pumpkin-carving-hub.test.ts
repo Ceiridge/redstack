@@ -3,15 +3,40 @@ import { describe, it } from "node:test";
 import { runChecks } from "@redstack/core";
 import { registry } from "@redstack/nucleation";
 import { mechanicsFor } from "@redstack/mechanics";
-import { analyzeFlow } from "@redstack/flow";
+import { analyzeFlow, requiredInputs } from "@redstack/flow";
+import { toVizModel } from "@redstack/viz";
+import { carvingStation } from "./pumpkin-carving-station.js";
 import { DEFAULT_CELLS, PUMPKINS_PER_HOUR, carvingHub, pumpkinCarvingHub, stockStacks, stockTaps } from "./pumpkin-carving-hub.js";
 import { hubV2 } from "./pumpkin-carving-hub-v2.js";
+
+describe("carving guides", () => {
+  for (const design of [hubV2, carvingStation]) {
+    it(`${design.name}: every link reaches a marked block and every setup container has instructions`, () => {
+      const a = design.resolve();
+      const model = toVizModel(a);
+      assert.equal(model.guide?.length, 3);
+      const links = model.guide!.flatMap((step) => step.links);
+      const positions = new Set(links.map((link) => link.at.join()));
+      for (const { at, label } of links) {
+        assert.ok(a.blocks.has(at.join()), label);
+        assert.ok(model.notePins?.some((pin) => [pin.at, ...(pin.also ?? [])].some((p) => p.join() === at.join())), label);
+      }
+      for (const b of a.blocks.values()) {
+        if (b.block.items?.length || b.block.id === "minecraft:lever") assert.ok(positions.has(b.pos.join()), b.pos.join());
+      }
+      for (const frame of a.frames ?? []) assert.ok(frame.labels.some((p) => positions.has(p.join())), frame.item);
+      const flow = analyzeFlow(a);
+      assert.deepEqual(flow.bottlenecks, []);
+      assert.equal(requiredInputs(flow)["minecraft:pumpkin"], PUMPKINS_PER_HOUR);
+    });
+  }
+});
 
 describe("carving hub v2", () => {
   const hub = hubV2.resolve();
   it("uses survival block states for calibration and needs no inventory setup", () => {
     const findings = runChecks(hub, { registry, mechanics: mechanicsFor("26.3") });
-    assert.deepEqual(findings.filter((d) => d.severity === "error" || ["build-by-hand", "unconnected-port", "label-no-face"].includes(d.code)), []);
+    assert.deepEqual(findings.filter((d) => d.severity !== "info"), []);
     assert.equal([...hub.blocks.values()].filter((b) => b.block.items?.length || b.block.data).length, 0);
     assert.ok([...hub.blocks.values()].filter((b) => b.block.id === "minecraft:cake").every((b) => b.block.props.bites === 0));
     assert.equal([...hub.blocks.values()].find((b) => b.block.id === "minecraft:lever")?.block.props.powered, true);
@@ -31,7 +56,11 @@ describe("carving hub v2", () => {
 
   it("puts a tap over every stock barrel and routes both products into storage", () => {
     const barrels = [...hub.blocks.values()].filter((b) => b.block.id === "minecraft:barrel");
-    assert.equal(barrels.length * (27 + 5), 960);
+    const stock = [...hub.blocks.values()].filter((b) => b.instanceId === "Helix#1");
+    const hoppers = stock.filter((b) => b.block.id === "minecraft:hopper");
+    assert.ok(barrels.length * 27 + hoppers.length * 5 >= 960);
+    assert.ok(stock.filter((b) => b.block.id.endsWith("_fence_gate")).every((b) => b.block.props.open));
+    assert.ok(hub.blocks.size <= 520);
     for (const { pos: [x, y, z] } of barrels) {
       for (const dy of [-1, 1]) assert.equal(hub.blocks.get(`${x},${y + dy},${z}`)?.block.id, "minecraft:hopper");
     }

@@ -6,7 +6,7 @@
  * straight down (docs/experiments/pumpkin-carving.md, 2026-12-13).
  */
 
-import { B, M, component } from "@redstack/core";
+import { B, M, component, hopperItemsPerHour } from "@redstack/core";
 
 /** Game ticks between two drops while the chute's plate stays empty: 4 + 4 × (2 repeaters at delay 4) */
 export const SETTLE_CHUTE_REFIRE_TICKS = 36;
@@ -106,9 +106,9 @@ export const PulseFeeder = component(
     name: "PulseFeeder",
     description: "Dropper fed from a double chest: drops one item per pulse into the cell below.",
     status: "game-tested",
-    params: { item: "minecraft:pumpkin", chest: true, sharedInput: false },
+    params: { item: "minecraft:pumpkin", chest: true, sharedInput: false, pulsesPerHour: Infinity },
   },
-  (c, { item, chest, sharedInput }) => {
+  (c, { item, chest, sharedInput, pulsesPerHour }) => {
     const dropper = c.block(B.dropper().outputTo("down")).at([0, 0, 0]);
     const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
     if (chest) {
@@ -122,7 +122,10 @@ export const PulseFeeder = component(
     const fire = sharedInput ? c.block(M.support).nextTo(dropper, "north") : dropper;
     c.input("fire", fire, { kind: "signal", description: "one item per rising edge" });
     c.input("stock", hopper, { item, optional: true, description: "more stock: a hopper pointing into the feeding hopper" });
-    c.passes("stock", "out", 72_000 / 8, "game-mechanic", "through the feeding hopper, one item per pulse");
-    c.output("out", dropper.down, { item, external: true, rate: { perHour: 72_000 / 8, basis: "game-mechanic", note: "at most one hopper's rate" } });
+    const perHour = Math.min(hopperItemsPerHour(c.env), pulsesPerHour);
+    // A connected store already supplies the input. Only the local chest is an external source.
+    c.passes("stock", "out", perHour, "game-mechanic", "through the feeding hopper, one item per pulse");
+    if (chest) c.output("out", dropper.down, { item, external: true, rate: { perHour, basis: "game-mechanic", note: "one item per pulse" } });
+    else c.output("out", dropper.down, { item });
   },
 );

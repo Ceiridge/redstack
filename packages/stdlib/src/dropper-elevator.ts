@@ -15,11 +15,11 @@ export const DropperElevator = component(
       c.block(B.observer().watching(y ? "down" : "north")).at([-2, y, 0]);
     }
     // Repeat only while the bottom dropper holds items. Two simultaneous arrivals must not latch it.
-    const dust: Vec3[] = [[0, 0, -3], [-1, 0, -3], [-2, 0, -3], [-2, 0, -2], [-2, 0, -1]];
+    const dust: Vec3[] = [[0, 0, -2], [-2, 0, -2], [-2, 0, -1]];
     for (const p of dust) c.block(M.support).below(c.block(B.of("redstone_wire")).at(p));
     c.block(M.support).below(c.block(B.comparator("subtract").signalTowards("north")).at([0, 0, -1]));
     c.block(M.support).below(c.block(B.repeater(2).signalTowards("east")).at([-1, 0, -1]));
-    c.block(M.support).below(c.block(B.repeater(1).signalTowards("north")).at([0, 0, -2]));
+    c.block(M.support).below(c.block(B.repeater(1).signalTowards("west")).at([-1, 0, -2]));
     c.input("in", [0, 0, 0], { item });
     c.output("out", [0, height, 0], { item });
     c.passes("in", "out", Math.min(hopperItemsPerHour(c.env), 72_000 / (height * 8)) * contents, "estimate", "one box per wave");
