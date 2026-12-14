@@ -19,7 +19,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type Assembly, type Diagnostic, PALETTES, type ResolveOptions, type ResolvedAssembly, formatDiagnostic, runChecks } from "@redstack/core";
+import { type Assembly, type Diagnostic, PALETTES, type ResolveOptions, type ResolvedAssembly, formatDiagnostic, manualFields, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import { nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
 import { type Scenario, type TestReport, reportDiagnostics } from "@redstack/testing";
@@ -121,7 +121,7 @@ export function schematicSummary(a: ResolvedAssembly): SchematicSummary {
     blocks: blocks.length,
     size: [0, 1, 2].map((i) => (blocks.length ? max[i]! - min[i]! + 1 : 0)) as unknown as [number, number, number],
     ids,
-    handSteps: blocks.filter((b) => b.block.items?.length || Object.keys(b.block.data ?? {}).length).length,
+    handSteps: blocks.filter((b) => b.block.items?.length || manualFields(b.block).length).length,
   };
 }
 

@@ -128,6 +128,17 @@ describe("block entities on import", () => {
     assert.equal(r.blocks.get("0,0,0")?.block.items?.length ?? 0, 0);
     assert.equal(r.blocks.get("1,0,0")?.block.items?.[0]?.count, 4);
   });
+  it("retains comparator output across strict pastes without requiring manual setup", () => {
+    const original = assembly("reference", (f) => {
+      f.block(B.comparator().with({ powered: true }).withData({ OutputSignal: "14" })).at([0, 0, 0]);
+    }).resolve();
+    const { bytes } = nucleationWriter.write(original, { format: "litematic" });
+    const snapshot = schematicComponent({ name: "Snapshot", bytes, format: "litematic" });
+    const r = assembly("copy", (f) => void f.add(snapshot)).resolve();
+    assert.equal(r.blocks.get("0,0,0")?.block.data?.["OutputSignal"], "14");
+    assert.deepEqual(runChecks(r).filter((d) => d.code === "build-by-hand"), []);
+  });
+
   it("come back as contents and fields after a litematic round trip", () => {
     const a = assembly("be", (f) => {
       f.block(B.hopper().containing(["minecraft:stone", 18], ["minecraft:stick", 4])).at([0, 0, 0]);

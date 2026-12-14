@@ -177,7 +177,7 @@ export const nucleationReader: SchematicReader = {
 };
 
 /** Fields of a block entity that describe its position or transient state, not the design */
-const TRANSIENT_FIELDS = new Set(["x", "y", "z", "id", "keepPacked", "TransferCooldown", "crafting_ticks_remaining", "triggered", "BurnTime", "CookTime", "CookTimeTotal", "cooking_time_spent", "cooking_total_time", "lit_time_remaining", "lit_total_time", "RecipesUsed", "OutputSignal"]);
+const TRANSIENT_FIELDS = new Set(["x", "y", "z", "id", "Id", "Pos", "keepPacked", "TransferCooldown", "crafting_ticks_remaining", "triggered", "BurnTime", "CookTime", "CookTimeTotal", "cooking_time_spent", "cooking_total_time", "lit_time_remaining", "lit_total_time", "RecipesUsed"]);
 /** Fields the game reads as int arrays; Nucleation prints them as plain lists */
 const INT_ARRAY_FIELDS = new Set(["disabled_slots"]);
 

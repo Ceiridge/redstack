@@ -121,7 +121,7 @@ async function settled(a: ResolvedAssembly, context?: ResolvedAssembly): Promise
     const keep = same ? { ...(before.block.items ? { items: before.block.items } : {}), ...(before.block.data ? { data: before.block.data } : {}) } : {};
     const props: Record<string, string | number | boolean> = { ...st.props };
     if (same) for (const p of ["extended", "triggered", "crafting"]) if (p in before.block.props) props[p] = before.block.props[p]!;
-    const block = { id: st.id, props, ...keep };
+    const block = { id: st.id, props, ...keep, ...(st.data && { data: { ...keep.data, ...st.data } }) };
     if (!before) added++;
     else if (formatBlock(before.block) !== formatBlock(block)) changed++;
     blocks.set(k, { pos, block, instanceId: before?.instanceId ?? a.name });

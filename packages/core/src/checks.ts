@@ -3,6 +3,7 @@
  */
 
 import type { ResolvedAssembly } from "./assembly.js";
+import { manualFields } from "./blocks.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { DIR_VECTORS, type Dir, type Rotation, type Vec3, add, key, rotateVec } from "./geometry.js";
 import { type BlockRegistry, accepts } from "./registry.js";
@@ -493,7 +494,7 @@ export function checkBuildByHand(a: ResolvedAssembly): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const b of a.blocks.values()) {
     const items = b.block.items ?? [];
-    const data = Object.keys(b.block.data ?? {});
+    const data = manualFields(b.block);
     if ((!items.length && !data.length) || noted.has(key(b.pos))) continue;
     const what = [
       ...(items.length ? [`items ${items.map((x) => `${x.count} × ${x.id.replace("minecraft:", "")} in slot ${x.slot}`).join(", ")}`] : []),

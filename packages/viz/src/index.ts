@@ -8,7 +8,7 @@
  * hard-coded list.
  */
 
-import { type BlockInfo, type BlockRegistry, type DatasheetEntry, type Diagnostic, type ResolvedAssembly, type Vec3, add, formatBlock, rotateVec } from "@redstack/core";
+import { type BlockInfo, type BlockRegistry, type DatasheetEntry, type Diagnostic, type ResolvedAssembly, type Vec3, add, formatBlock, manualFields, rotateVec } from "@redstack/core";
 import { type FlowAnalysis, requiredInputs } from "@redstack/flow";
 import { type BlockStyle, type RenderOptions, type Shape, renderSvg } from "./render.js";
 
@@ -291,7 +291,7 @@ function buildInfo(a: ResolvedAssembly): NonNullable<VizModel["build"]> {
   for (const b of a.blocks.values()) {
     grow(b.pos);
     blocks++;
-    if (b.block.items?.length || Object.keys(b.block.data ?? {}).length) handSteps++;
+    if (b.block.items?.length || manualFields(b.block).length) handSteps++;
     for (const [item, n] of itemsFor(b.block.id, b.block.props)) counts.set(item, (counts.get(item) ?? 0) + n);
   }
   // Item frames: hung by hand, one item in each

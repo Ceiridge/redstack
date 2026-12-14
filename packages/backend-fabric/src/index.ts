@@ -40,6 +40,12 @@ import {
 import { readRegionBlocks } from "./nbt.js";
 import { Rcon } from "./rcon.js";
 
+interface SettledBlock {
+  id: string;
+  props: Record<string, string>;
+  data?: Record<string, string>;
+}
+
 export { Rcon } from "./rcon.js";
 export { parseNbt, readRegionBlocks } from "./nbt.js";
 
@@ -249,7 +255,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
    * dust connections and power, repeater and torch states, flowing water levels, as the game settles them.
    * Air comes back as undefined. Reads the region files with `worldDir`, otherwise needs Carpet (`/info block`).
    */
-  async settle(a: ResolvedAssembly, ticks = 200): Promise<Map<string, { id: string; props: Record<string, string> } | undefined>> {
+  async settle(a: ResolvedAssembly, ticks = 200): Promise<Map<string, SettledBlock | undefined>> {
     // No random ticks: kelp and cane would grow during the settling
     const s = scenario(a, { durationTicks: 1, world: { gamerules: { random_tick_speed: 0 } } });
     const rcon = await Rcon.connect(this.#opts.host, this.#opts.port, this.#opts.password);
@@ -297,7 +303,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
         for (const kv of (m[2] ?? "").split(", ").filter(Boolean)) { const [pk, pv] = kv.split("="); props[pk!] = pv!.toLowerCase(); }
         return { id: m[1]!, props };
       };
-      const out = new Map<string, { id: string; props: Record<string, string> } | undefined>();
+      const out = new Map<string, SettledBlock | undefined>();
       if (this.#opts.worldDir) {
         const get = await fromRegion([...cells.values()]);
         for (const [k, p] of cells) out.set(k, get(p));
@@ -314,6 +320,15 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
           const get = await fromRegion(broken.map((b) => b.pos));
           for (const b of broken) out.set(key(b.pos), get(b.pos));
         } else for (const b of broken) out.set(key(b.pos), await read(b.pos));
+      }
+      // Strict placement skips neighbour updates. A powered comparator with no
+      // block entity reads as zero until its input changes, even against a cake.
+      for (const [k, block] of out) {
+        if (block?.id !== "minecraft:comparator") continue;
+        const reply = await server.command(`data get block ${w(cells.get(k)!).join(" ")} OutputSignal`);
+        const signal = /block data: (1[0-5]|[0-9])\s*$/.exec(reply)?.[1];
+        if (!signal) throw new Error(`settle: cannot read comparator output at (${k}): ${reply}`);
+        block.data = { OutputSignal: signal };
       }
       return out;
     } finally {

@@ -249,6 +249,11 @@ export function itemsSnbt(items: readonly ItemSlot[]): string {
   return `{Items:[${items.map((i) => `{Slot:${i.slot}b,id:"${i.id}",count:${i.count}}`).join(",")}]}`;
 }
 
+/** Fields a player must set by hand. A comparator computes its own strength when built. */
+export function manualFields(spec: BlockSpec): string[] {
+  return Object.keys(spec.data ?? {}).filter((k) => !(spec.id === "minecraft:comparator" && k === "OutputSignal"));
+}
+
 /** All block-entity data of a block as SNBT (contents and further fields), or "" if it has none. */
 export function blockEntitySnbt(spec: BlockSpec): string {
   const fields: string[] = [];

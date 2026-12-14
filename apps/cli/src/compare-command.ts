@@ -8,7 +8,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { type ResolvedAssembly, extentReport } from "@redstack/core";
+import { type ResolvedAssembly, extentReport, manualFields } from "@redstack/core";
 import { type Quote, evaluatePlan } from "@redstack/economy";
 import { type FlowAnalysis, analyzeFlow } from "@redstack/flow";
 import { StaticPriceSource } from "@redstack/market-static";
@@ -74,7 +74,7 @@ export function buildFigures(assembly: ResolvedAssembly, flow: FlowAnalysis = an
     outputs: process.outputsPerHour,
     inputs: process.inputsPerHour,
     blocks: assembly.blocks.size,
-    handSteps: [...assembly.blocks.values()].filter((b) => b.block.items?.length || Object.keys(b.block.data ?? {}).length).length,
+    handSteps: [...assembly.blocks.values()].filter((b) => b.block.items?.length || manualFields(b.block).length).length,
     box: [0, 1, 2].map((i) => extent.max[i]! - extent.min[i]! + 1) as unknown as [number, number, number],
     volume: extent.volume,
     unattendedHours: Math.min(Infinity, ...flow.sinks.map((x) => x.hoursToFull)),
