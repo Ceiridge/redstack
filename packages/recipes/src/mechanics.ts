@@ -20,8 +20,19 @@ const mc = (id: string) => (id.includes(":") ? id : `minecraft:${id}`);
 
 const COPPER_STAGES = ["", "exposed_", "weathered_", "oxidized_"] as const;
 
-export function mechanics(tags: ReadonlyMap<string, readonly string[]>, items: ReadonlySet<string>): Conversion[] {
+export function mechanics(tags: ReadonlyMap<string, readonly string[]>, items: ReadonlySet<string>, mud: readonly string[] = []): Conversion[] {
   const out: Conversion[] = [];
+  if (mud.length) {
+    if (mud.some(i => typeof i !== "string" || !items.has(i))) throw new Error("Check convertible_to_mud: expected direct block item IDs.");
+    out.push({ id: "mechanic:wet_dirt", kind: "wetting", inputs: [
+      { options: mud, count: 1 }, { options: ["minecraft:potion{water}"], count: 1 }],
+      outputs: { "minecraft:mud": 1, "minecraft:glass_bottle": 1 }, automatic: false, basis: "game-mechanic",
+      note: "PotionItem.useOn: place dirt, apply a water bottle to the top or side and break the mud by hand." });
+  }
+  if (items.has(mc("rooted_dirt"))) out.push({ id: "mechanic:hoe_rooted_dirt", kind: "tilling",
+    inputs: [{ options: [mc("rooted_dirt")], count: 1 }, { options: [mc("iron_hoe")], count: 1 / itemFacts("iron_hoe").maxDamage }],
+    outputs: { "minecraft:dirt": 1, "minecraft:hanging_roots": 1 }, automatic: false, mixed: true, basis: "game-mechanic",
+    note: "HoeItem: till rooted dirt with an unenchanted iron hoe. Break the dirt by hand." });
   // Composting: the first item into an empty composter always adds a layer, then 6 more chance rolls, then 1 bone meal
   for (const [item, p] of Object.entries(compostChances)) {
     out.push({
@@ -79,6 +90,13 @@ export function mechanics(tags: ReadonlyMap<string, readonly string[]>, items: R
       const next = mc(base === "copper_block" ? `${stage}copper` : `${stage}${base}`);
       if (!items.has(next)) break;
       out.push({ id: `mechanic:oxidise/${next.replace(/^minecraft:/, "")}`, kind: "oxidation", inputs: [{ options: [from], count: 1 }], outputs: { [next]: 1 }, automatic: true, basis: "game-mechanic", note: "Placed blocks age by random ticks; takes hours per stage" });
+      if (["copper_block", "cut_copper"].includes(base)) {
+        out.push({ id: `mechanic:scrape/${next.slice(10)}`, kind: "scraping", inputs: [
+          { options: [next], count: 1 }, { options: [mc("iron_axe")], count: 1 / itemFacts("iron_axe").maxDamage },
+          { options: [mc("iron_pickaxe")], count: 1 / itemFacts("iron_pickaxe").maxDamage }],
+          outputs: { [from]: 1 }, automatic: false, basis: "game-mechanic",
+          note: "AxeItem: scrape one oxidation stage and mine the block. Use unenchanted iron tools." });
+      }
       from = next;
     }
   }

@@ -33,6 +33,8 @@ export * from "./zip.js";
 export * from "./mechanics.js";
 export * from "./trades.js";
 export * from "./sources.js";
+export * from "./events.js";
+export * from "./patterns.js";
 export * from "./entity-loot.js";
 export * from "./grids.js";
 
@@ -321,7 +323,8 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
     for (const i of c.inputs) for (const o of i.options) items.add(o);
     for (const o of Object.keys(c.outputs)) items.add(o);
   }
-  conversions.push(...mechanics(tags, items));
+  const mud = files.get("data/minecraft/tags/block/convertible_to_mud.json");
+  conversions.push(...mechanics(tags, items, mud ? (JSON.parse(mud) as { values: string[] }).values : []));
   for (const c of conversions) for (const slot of c.inputs) for (const item of slot.options) items.add(item);
   for (const fuel of FUELS) items.add(fuel.item);
   conversions.sort((a, b) => a.id.localeCompare(b.id));
@@ -335,6 +338,7 @@ export function loadGameData(jarPath: string): GameData {
   const zip = readFileSync(jarPath);
   const files = zipTexts(zip, [
     "data/minecraft/recipe/", "data/minecraft/tags/item/", "data/minecraft/villager_trade/",
+    "data/minecraft/tags/block/convertible_to_mud.json",
     `${lootPrefix}gameplay/piglin_bartering.json`, `${lootPrefix}blocks/`, `${lootPrefix}harvest/`, `${lootPrefix}entities/`, "version.json",
   ]);
   if (![...files.keys()].some((k) => k.startsWith("data/minecraft/recipe/"))) {

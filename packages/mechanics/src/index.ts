@@ -21,6 +21,7 @@ import type {
 } from "./types.js";
 
 export type * from "./types.js";
+export * from "./raids.js";
 
 /** Block-state property values as given to a block, e.g. { extended: true, facing: "north" } */
 export type StateProps = Readonly<Record<string, string | number | boolean>>;

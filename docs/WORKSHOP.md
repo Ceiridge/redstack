@@ -108,7 +108,10 @@ The model limits accounts and mob caps. A site can also limit server time with `
 ## Check the limits
 
 `pnpm redstack market coverage --all` reads the JAR and checks one material per supported craft line.
-Minecraft 26.3 gives 2,604 conversions and 1,202 standard craft grids.
+Minecraft 26.3 gives 2,612 conversions and 1,202 standard craft grids.
+Manual conversions include wetting dirt, tilling rooted dirt and scraping
+solid copper blocks. The mud recipe reads `convertible_to_mud` from the JAR
+and returns the empty bottle. These steps require manual work.
 The compact line and seeded row together passed 1,022 static checks.
 The report lists skipped recipe types and trades. A static pass does not measure throughput.
 

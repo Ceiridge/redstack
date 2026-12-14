@@ -10,6 +10,8 @@ export interface FarmSource {
   basis: "estimate" | "game-mechanic" | "measured";
   evidence: string;
   unit: string;
+  /** Block to cut. A harvest interaction does not imply a removable block. */
+  harvestBlock?: string;
   requirements: readonly string[];
   /** Manual picks, breaks or placements required by this harvest method.
    * Absence does not prove that an automatic design exists. */
@@ -381,7 +383,7 @@ export function farmSources(game: GameData): FarmSource[] {
       if (state) requirements.push(`Count drops from ${rule.block} at ${state}.`);
       sources.push({
         id: `source:${rule.id ?? rule.block}${natural ? "" : "/bonemeal"}`,
-        name: `${rule.name}${natural ? "" : " (bone meal)"}`, unit: rule.unit,
+        name: `${rule.name}${natural ? "" : " (bone meal)"}`, unit: rule.unit, harvestBlock: rule.pick ? undefined : rule.block,
         playerActionsPerHour: cycles * (Number(!!rule.pick) + Number(!!rule.replant) + Number(rule.block === "clay")),
         inputsPerHour, outputsPerHour, basis: natural ? "game-mechanic" : "estimate",
         evidence: `Java ${game.version}: ${cycle.why}. ${pace}. Loot: ${[...new Set(tables)].join(", ")}.`,
