@@ -1,4 +1,5 @@
 import { B, M, type ComponentBuilder, type Vec3, component, hopperItemsPerHour } from "@redstack/core";
+import { itemFacts } from "@redstack/mechanics";
 import { TorchClock, torchClockPeriod } from "./redstone.js";
 import { crafterSetup, referenceSetup } from "./hand-setup.js";
 import { itemsForSignal } from "./shulker.js";
@@ -333,6 +334,63 @@ function patternPeriod(c: ComponentBuilder, recipe: Recipe, feeds: readonly Craf
   return torchClockPeriod(1.1 * Math.max(...feeds.map((f) => f.perCraft * ticksPerItem), (recipe.count ?? 1) * ticksPerItem, 12));
 }
 
+/** Read a hopper and pass signal 2 or higher. The block below the second
+ * dust can drive a wall torch without adding another layer above the feed. */
+function threshold(c: ComponentBuilder, hopper: Vec3, k: number, subtract = false) {
+  const at = (n: number): Vec3 => {
+    const [dx, , dz] = turn([0, 0, -n], k);
+    return [hopper[0] + dx, hopper[1], hopper[2] + dz];
+  };
+  c.block(M.support).below(c.block(B.comparator(subtract ? "subtract" : "compare").signalTowards(turnDir("north", k))).at(at(1)));
+  supportedDust(c, at(2));
+  supportedDust(c, at(3));
+}
+
+/** Put both feeds and the delivery detector in the same three columns.
+ * The alarm powers the clock's hold input, rather than gating its output. */
+export const FoldedCrafter = component({ name: "FoldedCrafter", status: "game-tested", params: { recipe: {
+  pattern: ["GGG", "GAG", "GGG"], key: { G: "minecraft:gold_ingot", A: "minecraft:apple" }, result: "minecraft:golden_apple",
+} as Recipe } }, (c, { recipe }) => {
+  const feeds = patternCrafterFeeds(recipe, 2);
+  if (feeds[0]!.item === feeds[1]!.item) throw new Error("Use two distinct ingredients for a folded grid.");
+  const period = patternPeriod(c, recipe, feeds);
+  const out = placeSeededCrafter(c, recipe, 0);
+  c.output("out0", out.down, { item: recipe.result });
+  for (const [i, feed] of feeds.entries()) {
+    const x = i ? 1 : -1;
+    const hopper = c.block(B.hopper().outputTo(i ? "west" : "east")).at([x, 0, 0]);
+    c.input(`feed${i}`, hopper, { item: feed.item });
+    threshold(c, [x, 0, 0], 0);
+    c.block(B.of("redstone_wall_torch", { facing: "north", lit: true })).at([x, -1, -4]);
+  }
+  const single = itemFacts(recipe.result).maxStackSize === 1;
+  threshold(c, [0, -2, 0], 0, single);
+  if (single) {
+    c.block(M.support).below(c.block(B.comparator("compare").signalTowards("west")).at([1, -2, -1]));
+    const ref = c.block(B.of("water_cauldron", { level: 3 })).at([2, -2, -1]);
+    c.note("Fill this cauldron with one water bucket. Its signal ignores one item in transit. Leave it full.", ref);
+  }
+  c.block(M.support).below(c.block(B.repeater(1).signalTowards("north")).at([0, -2, -4]));
+  // The repeater strongly powers the center support under the alarm bus.
+  for (const x of [-1, 0, 1]) supportedDust(c, [x, -1, -5]);
+  for (const p of [[-2, 0, -5], [-2, 1, -6]] as const) supportedDust(c, p);
+  c.block(M.support).below(c.block(B.repeater(1).signalTowards("east")).at([-1, 1, -6]));
+  // Keep loop supports clear of the two alarm torches: a powered block
+  // above a torch would feed its own detector and cause burnout.
+  const clock = c.add(TorchClock, { period }).rotated(1).at([0, 1, -6]);
+  c.block(M.support).at([0, 1, -3]);
+  c.input("drive", [0, 1, -3], { kind: "signal", optional: true });
+  c.connect(clock.port("out"), c.port("drive"));
+  for (const z of [-2, -1]) c.block(M.support).below(c.block(B.repeater(1).signalTowards("south")).at([0, 1, z]));
+  c.block(M.support).at([0, 1, 0]);
+  c.crafts(feeds.map(({ item, perCraft }, i) => ({ from: `feed${i}`, item, perCraft })), "out0", {
+    output: recipe.result, outputPerCraft: recipe.count ?? 1, maxCraftsPerHour: 72_000 / period,
+  }, "game-mechanic", "One craft per clock period with both hoppers primed and room at delivery.");
+  c.contract({ startup: "Seed the grid and fill both chests before releasing the lever.", full: "hold",
+    mechanisms: ["crafter"], endpoints: { out0: { role: "probe", item: recipe.result } } });
+  c.note(`Clock period ${period} game ticks. Low stock or a backed-up output stops the clock.`);
+});
+
 /** One seeded grid. Each used feed has a threshold detector folded under its two dust cells. */
 const PatternCell = component({ name: "PatternCell", params: { recipe: pistonRecipe, faces: 4 } }, (c, { recipe, faces }) => {
   const feeds = patternCrafterFeeds(recipe, faces);
@@ -579,11 +637,8 @@ export const CrafterRow = component(
  */
 function outputAlarms(c: ComponentBuilder, xs: readonly number[], toX: number) {
   for (const x of xs) {
-    c.block(B.comparator("compare").signalTowards("south")).at([x, -2, 1]);
-    c.block(M.support).at([x, -3, 1]);
+    threshold(c, [x, -2, 0], 2);
     c.accept("possible-crosstalk", [x, -2, 1], "the comparator reads the output hopper behind it; it powers nothing but the threshold dust");
-    supportedDust(c, [x, -2, 2]);
-    supportedDust(c, [x, -2, 3]);
     c.block(B.repeater(1).signalTowards("south")).at([x, -2, 4]);
     c.block(M.support).at([x, -3, 4]);
   }

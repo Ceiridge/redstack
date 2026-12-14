@@ -91,7 +91,7 @@ it("ranks by net profit per enclosing volume and limits service by the first emp
       "--density", "--top", "--market", "market.csv", "--json"], dir));
     assert.equal(rows[0].name, "craft:golden_apple");
     assert.ok(rows[0].profitPerHour < rows[1].profitPerHour);
-    assert.equal(rows[0].profitPerVolume, 2408000 / (8 * 10 * 17));
+    assert.equal(rows[0].profitPerVolume, 2408000 / (7 * 6 * 9));
     assert.equal(rows[0].unattendedHours, 54 * 64 / 8000);
     assert.equal(rows[1].unattendedHours, 5);
     assert.equal(rows[2].profitPerVolume, undefined);

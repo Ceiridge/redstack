@@ -1,5 +1,34 @@
 # A seeded crafting line
 
+## Compact two-input study
+
+Beat the single golden apple line: 160 blocks, 8 × 10 × 17 including aisles,
+1,000/h modeled and 1,000.8/h after warm-up on Fabric. Keep the two 54-slot
+inputs, 54-slot delivery, one lever, saved seed and automatic recovery.
+
+| Axis | Baseline and source | Candidate |
+|---|---|---|
+| Feed | The [row](../../packages/stdlib/src/processing.ts) extends the inlets to clear the overhead bus. One vanilla hopper carries 9,000 items/h. | Opposed hoppers directly under the supply chests. Each hopper pulls only one item per cooldown, so comparator level 2 still requires a backlog. |
+| Timing | A [torch clock](../../packages/stdlib/src/redstone.ts) at 72 game ticks covers eight gold transfers at eight ticks each. | Keep that period. Stop the oscillator itself on either low input or a backed-up output. |
+| Detection | The existing row routes the output alarm around the perimeter. The [comparator rule](https://minecraft.wiki/w/Redstone_Comparator) gives signal 2 at 23 of 320 items. | Stack the output detector between and below the two parallel input detectors. Combine the three alarms before the clock. |
+| Access | Two aisles and a ladder underneath the row. | Put the accessible halves of all three chests on the same side. Descend three steps to one service point. |
+
+Compare the two geometries on the same recipe before replay. A shorter line
+must pass empty input, refill, pause, blocked delivery, restart and click tests.
+
+Nonstackable output is a second target. A shulker box uses two shells and
+one chest (26.3 `shulker_box` recipe). The general row rejects a stack size
+of one: a single item in transit already gives signal 3. Compare the folded
+line with and without a reference. Subtract a full water cauldron (3) at the
+output detector. Two occupied hopper slots give 6 and trip the existing
+two-dust threshold. The reference stays full. Each box still costs a slot.
+
+The CLI now folds single grids with two ingredients by default.
+Use `craft:golden_apple~row` to compare the original line.
+The [Fabric trials](../experiments/folded-crafter.md) cover three output stack sizes.
+
+## Shared rows
+
 The target is 9,000 name tags per hour from two grids. Each grid needs one paper and one iron nugget per craft.
 The [name tag experiments](../experiments/name-tag-factory.md) give the benchmark with copper nuggets.
 The 26.3 recipe also accepts iron nuggets.
@@ -18,7 +47,8 @@ The 26.3 recipe also accepts iron nuggets.
 Use one to four distinct ingredients with a stack size of 64.
 Use namespaced item IDs and a 3×3 grid. A dot or space marks an empty slot.
 The caller supplies a valid game recipe without remainders or special item data.
-The result must stack to 16 or 64. One craft can produce up to one stack.
+The result must stack to 16 or 64. For two inputs and one lane, `{ folded: true }` also accepts nonstackable results.
+One craft can produce up to one stack.
 
 The [example](../../examples/src/multi-craft.ts) also unpacks iron ingots into nuggets.
 For one ingredient the row uses a two-block pitch. Each chest feeds its grid from above.
@@ -48,7 +78,7 @@ The table gives flow estimates. See [Fabric measurements](../experiments/discove
 2. Before you enclose each crafter, put one item in each recipe slot. Disable the empty slots.
 3. Fill the labelled upper chests. For each tag grid allow 86 extra paper and 86 extra nuggets for startup.
 4. Release the lever. One low feed or backed-up output holds all lanes.
-5. Use the west ladder to reach the output chests. Empty them to resume.
+5. Use the west ladder or the folded line's steps to reach the output chests. Empty them to resume.
 6. To stop crafting, power the lever. The hoppers still load the grids and drain the last batch.
 
 ## Checks

@@ -68,7 +68,7 @@ export function multiCraftTrials(design: Assembly, recipe: Recipe): Record<strin
     ...production.actions, wait(prime + 40 * period),
   ];
   const backlog = [1, 2].map(y => add(last.cells[0]!, [0, y, 0]));
-  const threshold = Math.ceil(5 * stack / 14);
+  const threshold = Math.ceil(5 * stack * (stack === 1 ? 4 : 1) / 14);
   suite.full = () => ({
     ...quiet, name: `${a.name}-full`, actions: blocked,
     measure: { containers: [...out, ...backlog], groups: { backlog }, items: [item] },
@@ -84,7 +84,7 @@ export function multiCraftTrials(design: Assembly, recipe: Recipe): Record<strin
   // Each aisle has its own click positions. One click opens both halves of a double chest.
   chests.forEach(({ cells, spec }, i) => {
     const target = cells[1]!;
-    const entry = spec.role === "delivery" ? lower : upper;
+    const entry = spec.role === "delivery" ? lower : root.groups.supplyEntry?.[0] ?? upper;
     const afkSpot = operatorSpot(a, { entry, targets: [target] });
     const name = i ? `operator-${i + 1}` : "operator";
     suite[name] = () => scenario(a, {

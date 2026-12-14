@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { DIR_VECTORS, type Dir, type Vec3, add, interfaces, key, operatorSpot, runChecks } from "@redstack/core";
+import { DIR_VECTORS, type Dir, type Vec3, add, extentReport, interfaces, key, operatorSpot, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import { mechanicsFor } from "@redstack/mechanics";
 import { registry } from "@redstack/nucleation";
@@ -9,6 +9,31 @@ import { PatternCrafter, type Recipe, multiCraftLine } from "./index.js";
 const tags: Recipe = {
   pattern: [".N.", "P..", "..."], key: { N: "minecraft:iron_nugget", P: "minecraft:paper" }, result: "minecraft:name_tag",
 };
+
+it("folds a single grid around three accessible double chests and isolates the hold circuit", () => {
+  const apples: Recipe = {
+    pattern: ["GGG", "GAG", "GGG"], key: { G: "minecraft:gold_ingot", A: "minecraft:apple" }, result: "minecraft:golden_apple",
+  };
+  const boxes: Recipe = {
+    pattern: ["S..", "C..", "S.."], key: { S: "minecraft:shulker_shell", C: "minecraft:chest" }, result: "minecraft:shulker_box",
+  };
+  for (const [recipe, rate, capacity] of [[apples, 1000, 3456], [tags, 4500, 3456], [boxes, 3600, 54]] as const) {
+    const a = multiCraftLine("fold", recipe, { folded: true }).resolve();
+    assert.ok(a.blocks.size <= 80 && extentReport(a).volume <= 378);
+    assert.deepEqual(runChecks(a, { registry, mechanics: mechanicsFor(a.env.minecraft) }).filter(d => d.severity !== "info"), []);
+    const flow = analyzeFlow(a);
+    assert.equal(flow.storedPerHour[recipe.result], rate);
+    assert.equal(flow.sinks[0]!.capacityItems, capacity);
+    const parts = interfaces(a);
+    const bins = parts.flatMap(p => p.endpoints).filter(e => e.spec.role === "supply" || e.spec.role === "delivery");
+    assert.equal(bins.length, 3);
+    const entry = parts.find(p => p.id === a.name)!.groups.lowerEntry![0]!;
+    assert.deepEqual(operatorSpot(a, { entry, targets: bins.map(e => e.cells[1]!) }), entry);
+    for (const x of [-1, 1]) assert.ok(!a.blocks.has(`${x},0,-4`), "no feedback block above the detector torch");
+    assert.equal(a.blocks.get("-1,1,-6")!.block.props.facing, "west", "read the alarm from the rear");
+  }
+  assert.throws(() => multiCraftLine("fold", tags, { folded: true, lanes: 2 }), /one lane/);
+});
 
 it("throttles one-to-nine unpacking to the output hoppers and counts every chest", () => {
   const nuggets: Recipe = {

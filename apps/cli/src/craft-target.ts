@@ -27,7 +27,7 @@ export function jobTarget(game: GameData, p: Process) {
   if (!items || new Set(items).size > 4 || items.some(i => itemFacts(i).maxStackSize !== 64)) return;
   const [output, count] = Object.entries(c.outputs)[0]!;
   const stack = itemFacts(output).maxStackSize;
-  if (![16, 64].includes(stack) || count > stack) return;
+  if (stack === 1 && new Set(items).size !== 2 || count > stack) return;
   return `craft:${id.slice(10)}${c.inputs.some(s => s.options.length > 1) ? `@${items.map(i => i.slice(10)).join("+")}` : ""}`;
 }
 
@@ -76,7 +76,7 @@ export function auditCraftLines(game: GameData) {
 
 /** craft:recipe[@first+second][~lanes]. */
 export function craftTarget(target: string, data?: GameData) {
-  const match = /^craft:([a-z0-9_]+)(?:@([a-z0-9_]+(?:\+[a-z0-9_]+)*))?(?:~([1-4]))?$/.exec(target);
+  const match = /^craft:([a-z0-9_]+)(?:@([a-z0-9_]+(?:\+[a-z0-9_]+)*))?(?:~([1-4]|folded|row))?$/.exec(target);
   if (!match) throw new Error("Specify a recipe ID, e.g. craft:shears or craft:chest@oak_planks.");
   const game = data ?? loadGameData(findGameJar(process.env, process.cwd()));
   const id = `minecraft:${match[1]}`;
@@ -86,7 +86,10 @@ export function craftTarget(target: string, data?: GameData) {
   const { result, count = 1 } = recipe;
   const name = target.replace(/[:@+~]/g, "-");
   if (match[3] || c.inputs.length > 1 || count > slot.count) {
-    const design = multiCraftLine(name, recipe, { lanes: Number(match[3] ?? 1) });
+    const layout = match[3];
+    const lanes = layout === "folded" || layout === "row" ? 1 : Number(layout ?? 1);
+    const folded = layout === "folded" || layout !== "row" && lanes === 1 && new Set(Object.values(recipe.key)).size === 2;
+    const design = multiCraftLine(name, recipe, { lanes, folded });
     const scenarios = multiCraftTrials(design, recipe);
     return { default: design, scenarios, releaseScenarios: Object.keys(scenarios) };
   }

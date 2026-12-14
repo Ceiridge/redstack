@@ -40,6 +40,7 @@ See [planning from output targets](FARM-PLANNING.md).
 - [x] Generate [operator consoles](OPERATOR-CONSOLE.md) with a path and one standing position.
 - [x] Generate one-ingredient craft lines from the game grid. Test the exported line on Fabric.
 - [x] Generate [seeded rows](designs/multi-craft.md) for several ingredients and high output counts.
+- [x] Fold two feeds and three detectors around one grid. [Replay](experiments/folded-crafter.md) full and empty bins for all three stack sizes.
 - [x] Compare [harvest methods](DISCOVERY.md) with a built farm or a matching Fabric rate test.
 - [x] [Search one AFK site](SITE-SEARCH.md) with shared purchases and extra machines. Price small orders by remaining quantity.
 - [x] Check [pumpkin harvest](experiments/pumpkin-harvest.md) at two sizes and correct the growth model for repeated harvests.

@@ -12,6 +12,7 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `HopperLine` | game-tested | 9,000 items/h measured = model |
 | `farm`, `stockPlan`, `craftLine` | planning helpers | [Layout comparison](designs/production-planner.md). The planner checks installed storage and access before it ranks layouts. |
 | `multiCraftLine` | assembly helper | [Seeded rows](designs/multi-craft.md) with one to four lanes. Fabric tests cover name tags, iron nuggets and pumpkin seeds. |
+| `FoldedCrafter` | game-tested | Two ingredients on one grid. Both feeds and the delivery hopper can stop the clock. [Fabric trials](experiments/folded-crafter.md) cover golden apples, crimson signs and empty shulker boxes. |
 | `CaneSlice` | game-tested example | [Stationary cane](experiments/cane-harvest.md) uses mud and a hopper belt. A shared sweep loses partial growth. |
 | `PumpkinCell` | game-tested example | [Four-way pumpkin harvest](experiments/pumpkin-harvest.md) uses one observer per stem. Four stems delivered 56.22 ± 3.01 pumpkins/h on Fabric after the pause fix. |
 | `OperatorDrop`, `OperatorCounter`, `operatorConsole` | game-tested layouts | [Two layouts](OPERATOR-CONSOLE.md) passed strict Fabric replay. Each kept seven pies while paused. Three runs per layout each delivered four bone meal. |

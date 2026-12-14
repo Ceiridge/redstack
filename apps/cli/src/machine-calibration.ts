@@ -1,6 +1,7 @@
 import { runChecks } from "@redstack/core";
 import type { Process, Workshop } from "@redstack/economy";
 import type { GameData } from "@redstack/recipes";
+import { itemFacts } from "@redstack/mechanics";
 import { checkOptions } from "./assembly-io.js";
 import { buildFigures } from "./compare-command.js";
 import { craftTarget, jobTarget } from "./craft-target.js";
@@ -46,7 +47,7 @@ export function machineCalibration(game: GameData, workshop?: Workshop) {
     const id = `minecraft:${target.slice(6).split("@")[0]}`;
     const c = game.conversions.find(x => x.id === id)!;
     const seeded = c.inputs.length > 1 || Object.values(c.outputs)[0]! > c.inputs[0]!.count;
-    const width = seeded ? 4 : 1;
+    const width = seeded && itemFacts(Object.keys(c.outputs)[0]!).maxStackSize > 1 ? 4 : 1;
     return [width, lanes % width].flatMap((n, i) => {
       const count = i === 0 ? Math.floor(lanes / width) : 1;
       if (!count || !n) return [];

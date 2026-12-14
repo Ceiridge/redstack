@@ -18,7 +18,7 @@ import { KelpBonemealCore, PlayerPickup } from "./kelp.js";
 import { Chest, DoubleChest, HopperLine, SupplyChest } from "./logistics.js";
 import { OperatorCounter, OperatorDrop } from "./operator-console.js";
 import { AfkClicker } from "./player.js";
-import { BatchHopper, Crafter, CrafterRow, ItemFilter, PatternCrafter, SmelterArray } from "./processing.js";
+import { BatchHopper, Crafter, CrafterRow, FoldedCrafter, ItemFilter, PatternCrafter, SmelterArray } from "./processing.js";
 import { ComparatorClock, EdgeDetector, HopperClock, PulseCounter, PulseExtender, TorchClock } from "./redstone.js";
 import { SculkListener, SculkPair } from "./sculk.js";
 import { FastShulkerLoader, ShulkerLoader, ShulkerUnloader } from "./shulker.js";
@@ -91,6 +91,8 @@ const library = [
   entry(CompostCell, "processing", "The model assumes one compostable ingredient. Supply the composter from above.", "docs/experiments/moss-composting.md"),
   entry(Crafter, "processing", "Set the disabled slots. Connect an external clock to fire for a one-slot recipe."),
   entry(PatternCrafter, "processing", "Seed the grid. Supply one face per ingredient up to four. All feeds must back up."),
+  entry(FoldedCrafter, "processing", "Seed one grid for two ingredients. For nonstackable output keep the reference cauldron full.",
+    "docs/experiments/folded-crafter.md: Fabric delivered 1,000.8 golden apples/h with two guarded feeds."),
   entry(CrafterRow, "processing", "Seed every grid. One empty feed can stop the row. Use outputLock if storage can fill."),
   entry(SmelterArray, "processing", "Supply fuel and input separately. Allow warm-up time."),
   entry(SmokerBank, "processing", "Align kelp on the pane seam. Feed both fuel lines. Set exitTo from 4 to 7.", factory, kelpTiming),
