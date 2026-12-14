@@ -91,6 +91,10 @@ The chest received 178, 160 and 169 pumpkins. Server time averaged 0.136 ± 0.02
 The change to the starting position of the pistons addressed strict placement.
 The observed spread gives no reason to credit it with faster growth.
 
+Strict replay of the settled 4790 file delivered **51.00 ± 3.18 pumpkins/h** in three runs.
+The chest received 160, 162 and 142 pumpkins. Server time averaged 0.132 ± 0.017 ms/tick.
+Both means passed the 52.73/h model check. The release also passed the pause and burst tests.
+
 The CLI accepted `out/reports/pumpkin-harvest-growth-4.report.json` as a measured reference:
 
 ```sh
