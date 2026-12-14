@@ -19,4 +19,7 @@ export * from "./dropper-elevator.js";
 export * from "./storage.js";
 export * from "./bulk-stock.js";
 export * from "./packing.js";
+export * from "./farm.js";
+export * from "./craft-line.js";
 export * from "./smoker-pair.js";
+export * from "./catalog.js";

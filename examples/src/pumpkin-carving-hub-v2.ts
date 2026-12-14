@@ -1,6 +1,6 @@
 import { B, M, type Vec3, assembly, groupCells, operatorArea } from "@redstack/core";
 import { type Checks, operatingTests, operation, scenario, stockChecks, verify } from "@redstack/testing";
-import { CarvingCore, Chest, DropperElevator, Helix, PUMPKINS_PER_HOUR, bulkStock, carvingProducts, filledShulker, pack, stockLoads } from "@redstack/stdlib";
+import { CarvingCore, Chest, DropperElevator, Helix, PUMPKINS_PER_HOUR, bulkStock, carvingProducts, farm, type FarmPlan, filledShulker, pack, stockLoads } from "@redstack/stdlib";
 export { Helix } from "@redstack/stdlib";
 import { itemFacts } from "@redstack/mechanics";
 
@@ -33,19 +33,23 @@ export function elevatorBench() {
   });
 }
 
-const supplies = { stacks: 960, shift: 256, interval: 7, topUp: 32, boxes: 110, seedStacks: 10, tools: 14, hours: 3.5 };
-const fullStock = stockLoads(supplies.stacks);
+const fixed = { interval: 7, boxes: 110, seedStacks: 10 };
+const aims: Vec3[] = [[2.5, 0.7, 1.1], [-1.09, 1.65, -3.1], [-0.95, 3.45, 2.3]];
+function hubSupplies(plan: FarmPlan) {
+  const { first, topUp, shift } = plan.stock[pumpkin]!;
+  return { ...fixed, tools: plan.stock[shears]!.first - 54, stacks: first, topUp, shift, hours: plan.serviceHours, duration: plan.hours };
+}
 const start = { type: "use" as const, at: [-3, 0, 1] as Vec3, from: control };
 const returnBoxesAt: Vec3 = [-2, -1, -1];
-const boxes = () => Array.from({ length: supplies.boxes }, () => ({ type: "drop" as const, at: returnBoxesAt, item: box, count: 1 }));
+const boxes = () => Array.from({ length: fixed.boxes }, () => ({ type: "drop" as const, at: returnBoxesAt, item: box, count: 1 }));
 const firstStart = () => [
-  { type: "open-chest", lookAt: [2.5, 0.7, 1.1] },
-  { type: "insert", at: starter, item: seeds, count: supplies.seedStacks * 64 },
+  { type: "open-chest", lookAt: aims[0]! },
+  { type: "insert", at: starter, item: seeds, count: fixed.seedStacks * 64 },
 ] as const;
 const carve = { type: "hold-use", lookAt: [3, 0.5, 0.5], mainHand: shears,
   offHand: { item: pumpkin, count: 32 }, partial: [{ item: seeds, count: 1 }, { item: carved, count: 1 }] } as const;
 const stockActions = (loads: readonly number[]) => loads.flatMap((stacks, i) => [
-  { type: "wait" as const, ticks: i ? supplies.interval * 1200 : 100 },
+  { type: "wait" as const, ticks: i ? fixed.interval * 1200 : 100 },
   { type: "drop" as const, at: intake, item: pumpkin, count: stacks * 64 },
 ]);
 
@@ -58,8 +62,7 @@ export function helixIntake(rounds: 1 | 2 | 3) {
     durationTicks: 6100, warmupTicks: 0, sampleEveryTicks: 500,
     actions: stockActions(loads),
     name: `hub2-intake-${total}`,
-    measure: { containers: [...r.blocks.values()].filter((b) => /Helix|HopperRoute|PulseFeeder/.test(b.instanceId)
-      && /hopper|barrel|dropper|chest/.test(b.block.id)).map((b) => b.pos), items: [pumpkin] },
+    measure: { containers: ["bulkStock", "routeInventory", "feeder"].flatMap(name => groupCells(r, name)), items: [pumpkin] },
     expectations: [
       { type: "stock-range", item: pumpkin, min: total * 64, max: total * 64, at: "end" },
       { type: "no-ground-items" },
@@ -85,12 +88,28 @@ export function helixCorner() {
   });
 }
 
-export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
-  f.layout({ maxSize: [11, 14, 11], maxBlocks: 520, maxFrames: 5 });
+export const hubPlan = farm("pumpkin-carving-hub-v2", {
+  production: { [carved]: 4500, [seeds]: 18000 }, hours: 14, serviceHours: 3.5,
+  packing: "shulker", operator: "single-spot", palette: "deepslate",
+  limits: { size: [11, 14, 11], blocks: 520, frames: 5 },
+  machine: () => [{
+    name: "shared-return", products: carvingProducts, packing: "shulker", outputSlots: { [seeds]: 50, [carved]: 50 },
+    inputs: [{ item: pumpkin, slots: 960, perHour: PUMPKINS_PER_HOUR, batch: 32 },
+      { item: shears, slots: 68, perHour: PUMPKINS_PER_HOUR / itemFacts("shears").maxDamage, stack: 1, reserve: 1 }],
+    access: { entry: [-2, 0, 3], targets: [...aims.map(aim => ({ aim })), start.at] },
+    build: placeHub,
+  }],
+});
+export const hubV2 = hubPlan.design;
+const supplies = hubSupplies(hubPlan.plan);
+const fullStock = stockLoads(supplies.stacks);
+
+function placeHub(f: import("@redstack/core").Assembly, plan: FarmPlan) {
+  const stock = hubSupplies(plan);
   const core = f.add(CarvingCore, { storage: "filtered", stockChest: false, tuning: "dust", selfFill: true, console: true }).at([0, 0, 0]).internal();
-  bulkStock(f, core, { item: pumpkin, stacks: supplies.stacks, perHour: PUMPKINS_PER_HOUR, offset: [-3, 5, -5], port: "pumpkins" });
+  bulkStock(f, core, { item: pumpkin, stacks: stock.stacks, perHour: PUMPKINS_PER_HOUR, offset: [-3, 5, -5], port: "pumpkins" });
   f.add(Chest).attach("in", core.port("rest")).internal().group("rejects", "in");
-  pack(f, core, carvingProducts, { hours: supplies.hours, layout: "carving-console" });
+  pack(f, core, plan.products, { hours: stock.hours, layout: "carving-console" });
   f.block(M.floor).at([-1, -1, 0]);
   f.block(M.accent).at([-2, -1, 0]);
   // Walk in from the south beside the lever. The glass floor shows the intake below it.
@@ -111,7 +130,13 @@ export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
   f.label([-4, 1, 0], pumpkin);
   f.label([-2, 0, -2], box);
   f.label([[-1, 3, 1], [-1, 3, 2]], shears);
-  hubOperation(groupCells(area.core, "toolChests")).guide(f);
+  f.group("controlTile", control);
+  f.group("pumpkinDrop", intake);
+  f.group("boxReturn", returnBoxesAt);
+  f.contract({ startup: "Stock from the copper tile before releasing the pause lever.", full: "hold", mechanisms: ["player"],
+    endpoints: { controlTile: { role: "operator" },
+      pumpkinDrop: { role: "intake", item: pumpkin }, boxReturn: { role: "intake", item: box } } });
+  hubOperation(groupCells(area.core, "toolChests"), true, stock).guide(f);
   f.accept("possible-crosstalk", [-1, 2, 0], "The output interlock stops the feeder at 51 boxes (hub2-stop).");
   f.accept("possible-crosstalk", [1, -7, -3], "A lift pulse briefly locks the line. Full boxes stay in the hopper until it unlocks (hub2-shift).");
   f.accept("hopper-wall", [[-2, 2, -5], [-2, 4, -5], [-2, -2, -1], [-2, -2, -2], [-2, -2, -3]],
@@ -120,14 +145,15 @@ export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
     "Each open gate stays dry. The items slide straight across ice to the next source (hub2-intake-960).");
   f.delivers(carved, PUMPKINS_PER_HOUR, "measured", "hub2-hour on Fabric (docs/experiments/carving-hub-v2.md)");
   f.delivers(seeds, 4 * PUMPKINS_PER_HOUR, "game-mechanic", "four per carving");
-}, { palette: "deepslate" });
+}
 
 function tools(cells: readonly Vec3[], item: string) {
   return cells.map(at => ({ type: "insert" as const, at, item, count: 27, stack: 1 }));
 }
 
-export function hubOperation(cells: readonly Vec3[], day = true) {
+export function hubOperation(cells: readonly Vec3[], day = true, supplies = hubSupplies(hubPlan.plan)) {
   const { seedStacks, topUp, shift, interval, hours } = supplies;
+  const fullStock = stockLoads(supplies.stacks);
   const refill = cells.map(at => ({ type: "refill" as const, at, item: shears, slots: 27 }));
   const drop = (stacks: number) => ({ type: "drop" as const, at: intake, item: pumpkin, count: stacks * 64 });
   return operation({
@@ -141,7 +167,7 @@ export function hubOperation(cells: readonly Vec3[], day = true) {
       links: [
         { at: starter, label: "First start", note: `Open the chest beside the white carpet. Add ${seedStacks} stacks of seeds once. Allow 2½ minutes while you stock the hub.` },
         { at: [-2, -1, 0], label: "Stand here", note: "Enter between the lanterns. Keep all six cakes whole and all five gates open. Leave the lever on while stocking." },
-        { at: [-4, 1, 0], label: "Pumpkins", note: `Aim below the pumpkin frame. Throw ${shift} stacks for one shift. For ${4 * hours} hours, load ${fullStock.join(" + ")} stacks ${interval} minutes apart. Add ${topUp} stacks at each break.` },
+        { at: [-4, 1, 0], label: "Pumpkins", note: `Aim below the pumpkin frame. Throw ${shift} stacks for one shift. For ${supplies.duration} hours, load ${fullStock.join(" + ")} stacks ${interval} minutes apart. Add ${topUp} stacks at each break.` },
         { at: [-2, 0, -2], label: "Empty boxes", note: `Look down at the foot of the frame. Throw ${supplies.boxes} empty shulker boxes on first fill. Return each batch after emptying it.` },
         { at: cells[0]!, label: "Shears", note: `Add ${27 * cells.length} fresh shears. After 10 seconds, top up with ${supplies.tools} more. Keep another pair in your hand.` },
       ],
@@ -215,7 +241,7 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
   }
   if (mode === "idle") {
     // A pulse would eject the pumpkin or move the box out of the top dropper.
-    const top: Vec3 = [-1, 0, -4], feeder: Vec3 = [0, 2, 0];
+    const top = group("liftTop")[0]!, feeder = group("feedDropper")[0]!;
     return verify(r, {
       name: "hub2-idle", durationTicks: 6100, warmupTicks: 0, sampleEveryTicks: 1000,
       actions: [{ type: "wait", ticks: 200 }, { type: "insert", at: top, item: box, count: 1 }, { type: "insert", at: feeder, item: pumpkin, count: 1 }],
@@ -227,9 +253,7 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
     durationTicks: 1500, warmupTicks: 0, sampleEveryTicks: 500, repeats: 3,
     actions: [
       { type: "wait", ticks: 200 },
-      { type: "open-chest", lookAt: [2.5, 0.7, 1.1] },
-      { type: "open-chest", lookAt: [-1.09, 1.65, -3.1] },
-      { type: "open-chest", lookAt: [-0.95, 3.45, 2.3] },
+      ...aims.map(lookAt => ({ type: "open-chest" as const, lookAt })),
       { type: "insert", at: [-1, 3, 1], item: shears, count: 5, stack: 1 },
       ...Array.from({ length: 12 }, () => [
         { type: "throw" as const, lookAt: [-3, 0.4, 0.5] as Vec3, item: pumpkin, count: 64 },
