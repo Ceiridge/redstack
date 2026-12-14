@@ -1,7 +1,7 @@
-import { component } from "@redstack/core";
+import { component, mirrored } from "@redstack/core";
 import { itemFacts, timing } from "@redstack/mechanics";
 import { PulseFeeder, SettleChute } from "./chute.js";
-import { StrayCatcher } from "./item-transport.js";
+import { StrayCatcher, WhitelistFilter } from "./item-transport.js";
 import { AfkClicker } from "./player.js";
 import { CALIBRATED_SENSOR_ACTIVE_TICKS, SculkPair } from "./sculk.js";
 import { FastShulkerLoader, ShulkerLoader } from "./shulker.js";
@@ -15,21 +15,45 @@ export const CarvingCore = component(
   {
     name: "CarvingCore",
     status: "game-tested",
-    params: { storage: "shulkers" as "shulkers" | "chests", stockChest: true },
+    params: { storage: "shulkers" as "shulkers" | "chests" | "filtered", stockChest: true },
   },
   (c, { storage, stockChest }) => {
-    const player = c.add(AfkClicker, { clearTicks: CALIBRATED_SENSOR_ACTIVE_TICKS + timing.piston.extendTicks }).at([0, 0, 0]);
+    const filtered = storage === "filtered";
+    const player = c.add(AfkClicker, {
+      clearTicks: CALIBRATED_SENSOR_ACTIVE_TICKS + timing.piston.extendTicks,
+      exits: filtered ? { product: "none", dropsWest: "north", dropsDown: "none" } : {},
+    }).at([0, 0, 0]);
     const ears = c.add(SculkPair, { hears: "shear" }).attach("out", player.port("trigger"));
     const pumpkins = c.add(PulseFeeder, { item: "minecraft:pumpkin", chest: stockChest }).attach("out", player.port("offhand"));
     c.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
     // The pumpkin dropper closes the north side of the spare's drop cell.
     const chute = c.add(SettleChute, {
-      item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / itemFacts("shears").maxDamage, double: storage === "shulkers", north: false,
+      item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / itemFacts("shears").maxDamage, double: storage !== "chests", north: false, startPaused: filtered,
     }).attach("out", player.port("mainhand"));
     c.expose("pause", chute.port("pause"));
     c.expose("pumpkins", pumpkins.port("stock"));
     if (storage === "chests") {
       for (const port of ["product", "dropsWest", "dropsDown"]) c.expose(port, player.port(port));
+      return;
+    }
+
+    if (filtered) {
+      const filter = { path: false, reference: "minecraft:cake" };
+      const north = mirrored(WhitelistFilter);
+      const west = c.add(north, filter).rotated(2).attach("in", player.port("dropsWest"));
+      const down = c.add(WhitelistFilter, filter).attach("in", player.port("dropsDown"));
+      const product = c.add(north, { ...filter, item: "minecraft:carved_pumpkin" }).rotated(2).attach("in", player.port("product"));
+      const loader = { boxesReused: true, reference: "minecraft:cake" };
+      const seeds = c.add(FastShulkerLoader, { ...loader, sealed: true }).rotated(2).at([0, -5, -1]);
+      const carved = c.add(mirrored(ShulkerLoader), { ...loader, compact: true }).rotated(2).at([4, -5, 0]);
+      c.route(west.port("out"), seeds.port("inWest"));
+      c.route(down.port("out"), seeds.port("inSouth"));
+      c.route(product.port("out"), carved.port("in"));
+      c.expose("rest", player.port("dropsWestRest"));
+      for (const [name, part] of [["seeds", seeds], ["carved", carved]] as const) {
+        c.expose(`${name}Supply`, part.port("boxes"));
+        c.expose(name, part.port("out"));
+      }
       return;
     }
 

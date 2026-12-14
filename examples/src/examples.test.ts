@@ -113,17 +113,15 @@ describe("item frames at operator containers", () => {
       assert.ok((r.frames?.length ?? 0) > 0);
     });
   }
-  it("pumpkin carving station: pumpkins, shears, empty boxes, the reference droppers and catchers, the pause lever", () => {
+  it("pumpkin carving station: five operating labels, three setup and operating notes, paused on placement", () => {
     const r = carvingStation.resolve();
     const items = (r.frames ?? []).map((f) => f.item.replace("minecraft:", "")).sort();
-    assert.deepEqual(items, [
-      "carved_pumpkin", "carved_pumpkin", "carved_pumpkin", "cobblestone", "cobblestone", "cobblestone", "cobblestone", "pumpkin", "pumpkin", "pumpkin",
-      "pumpkin_seeds", "shears", "shears", "shears", "shulker_box", "shulker_box",
-    ]);
-    // The pause lever's frame hangs right beside the lever
-    const lever = [...r.blocks.values()].find((b) => b.block.id === "minecraft:lever")!.pos;
-    const frame = r.frames!.find((f) => f.labels.some((c) => c.join() === lever.join()))!;
-    assert.ok(Math.max(...frame.at.map((v, k) => Math.abs(v - lever[k]!))) <= 1);
+    assert.deepEqual(items, ["carved_pumpkin", "pumpkin", "pumpkin_seeds", "shears", "shulker_box"]);
+    assert.equal([...r.instances.values()].flatMap((i) => i.template.notes).length, 3);
+    assert.equal(r.blocks.get("1,0,1")?.block.props.powered, true);
+    assert.ok([...r.instances.values()].some((i) => i.template.viewpoints?.some((v) => v.kind === "player")));
+    assert.deepEqual([...r.blocks.values()].filter((b) => b.block.items?.length).map((b) => b.pos.join()).sort(),
+      ["1,-2,0", "1,1,-2", "2,-2,0", "3,-1,0", "5,1,2"]);
   });
 });
 

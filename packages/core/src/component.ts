@@ -516,6 +516,15 @@ export interface DockOptions {
   readonly cellIndex?: number;
 }
 
+/** The assembly supplies its own operator instructions. Keep player positions and all mechanical data. */
+function internalTemplate(t: ComponentTemplate): ComponentTemplate {
+  return {
+    ...t, labels: [], notes: [], locatedNotes: [],
+    viewpoints: (t.viewpoints ?? []).filter((v) => v.kind !== "operator"),
+    children: t.children.map((child) => ({ ...child, template: internalTemplate(child.template) })),
+  };
+}
+
 /** Handle to a child component. */
 export class Instance {
   readonly id: string;
@@ -523,6 +532,7 @@ export class Instance {
   readonly #parent: ComponentBuilder;
   /** @internal */ _placement: PlacementSpec = { kind: "none" };
   /** @internal */ _rotation: Rotation | undefined;
+  /** @internal */ _internal = false;
 
   constructor(parent: ComponentBuilder, id: string, template: ComponentTemplate) {
     this.#parent = parent;
@@ -542,6 +552,12 @@ export class Instance {
 
   at(pos: Vec3): this {
     this._placement = { kind: "at", pos };
+    return this;
+  }
+
+  /** Use the parent's notes, item frames and operator viewpoints instead of this part's own. */
+  internal(): this {
+    this._internal = true;
     return this;
   }
 
@@ -1223,7 +1239,7 @@ export class ComponentBuilder {
     const children: ChildTemplate[] = [];
     for (const inst of this.#children) {
       const p = placed.get(inst.id);
-      if (p) children.push({ id: inst.id, template: inst.template, origin: p.origin, rotation: p.rotation, placedBy: placedBy(inst._placement) });
+      if (p) children.push({ id: inst.id, template: inst._internal ? internalTemplate(inst.template) : inst.template, origin: p.origin, rotation: p.rotation, placedBy: placedBy(inst._placement) });
     }
 
     const wired = this.#solveWires(children, diagnostics);

@@ -46,9 +46,9 @@ export const SettleChute = component(
     name: "SettleChute",
     description: "Dropper, closed drop cell, raised pressure plate and a torch clock: keeps exactly one item on the plate and drops another every 36 game ticks while it is empty. Out: the plate.",
     status: "game-tested",
-    params: { item: "minecraft:shears", perHour: 19, double: false, north: true, pause: true },
+    params: { item: "minecraft:shears", perHour: 19, double: false, north: true, pause: true, startPaused: false },
   },
-  (c, { item, perHour, double, north, pause }) => {
+  (c, { item, perHour, double, north, pause, startPaused }) => {
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     // S0: carries the plate and stops the player's body before the plate's detection box
     const support = c.block(M.wall).below(plate);
@@ -62,8 +62,7 @@ export const SettleChute = component(
     const back = c.block(B.repeater(4).signalTowards("east")).nextTo(support, "west");
     c.block(M.support).below(back);
     if (pause) {
-      // Off in the schematic. Its other neighbours are free cells: a lever powers only the block it hangs on.
-      const lever = c.block(B.of("minecraft:lever", { face: "wall", facing: "east", powered: false })).nextTo(support, "east");
+      const lever = c.block(B.of("minecraft:lever", { face: "wall", facing: "east", powered: startPaused })).nextTo(support, "east");
       const name = item.replace(/^minecraft:/, "").replace(/_/g, " ");
       c.note(`${name[0]!.toUpperCase()}${name.slice(1)} pause: on = no spares drop. Off: the chute keeps one on the plate again.`, lever);
       c.label(lever, item);

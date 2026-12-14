@@ -9,8 +9,7 @@
  * Remove: a piston above P (3,1,0) pushes down into P. Pistons destroy carved pumpkins, and the hopper Hc under P
  * takes the drop in the same game tick. A drop that Hc takes 4 or more game ticks late (Hc full, or a server whose
  * hoppers pick up items late) is pushed out of P; the walls north and south of P send it west into the seed hoppers,
- * and a catcher hopper in each seed lane takes it out before it reaches a box (docs/experiments/pumpkin-carving.md,
- * 2026-12-13).
+ * and a filter in each seed lane keeps it out of the box. The default build also filters the hopper under P.
  *
  * Trigger: two calibrated sculk sensors, A (3,1,-1) and B (4,1,0), both next to the piston and 1.4 blocks from P.
  * - **Frequency:** A sensor reads the frequency it listens to from its back. A barrel with 10 stacks and a
@@ -48,12 +47,12 @@
  * Outputs: three hopper paths.
  * - Hc takes the carved pumpkins.
  * - H1 and the hopper H2 under it take the seeds: 18,000/h, at 9,000/h for each hopper.
- * - Each path fills a tower of two double chests (bottom first): 108 stacks, 46 minutes of seeds.
+ * - Two shulker loaders pack the outputs. The chest variant uses three towers instead.
  */
 
 import { B, type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly } from "@redstack/core";
 import { itemFacts } from "@redstack/mechanics";
-import { CarvingCore, ChestTower, DoubleChest, PUMPKINS_PER_HOUR, SupplyChest } from "@redstack/stdlib";
+import { CarvingCore, Chest, ChestTower, DoubleChest, PUMPKINS_PER_HOUR, SupplyChest } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
 export { PUMPKINS_PER_HOUR, TICKS_PER_PUMPKIN } from "@redstack/stdlib";
@@ -62,22 +61,33 @@ const SHEARS_USES = itemFacts("shears").maxDamage;
 
 /**
  * Where the output goes:
- * - `shulkers` (default): a fast shulker loader takes both seed paths (18,000/h), a second one the carved pumpkins;
+ * - `filtered` (default): three whitelist filters feed two loaders. `shulkers` keeps the old stray catchers.
+ *   A fast shulker loader takes both seed paths (18,000/h), a second one the carved pumpkins;
  *   full boxes collect in double chests (DonutSMP's /sell takes full boxes). The layout search places the loaders
  *   under the station, the router lays the hoppers.
  * - `chests`: three towers of two double chests, full after about 46 minutes.
  */
-export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers") {
+export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered" = "filtered") {
   return assembly("pumpkin-carving-station", (f) => {
   const core = f.add(CarvingCore, { storage }).at([0, 0, 0]);
   if (storage === "chests") {
     for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower, { item: output === "product" ? "minecraft:carved_pumpkin" : "minecraft:pumpkin_seeds" }).attach("in", core.port(output));
   } else {
+    if (storage === "filtered") {
+      core.internal();
+      f.add(Chest).internal().attach("in", core.port("rest"));
+      f.label([[0, -3, 0], [4, -2, 0]], "minecraft:shulker_box");
+      f.label([[-1, 3, 0], [-1, 3, -1]], "minecraft:pumpkin");
+      f.label([[-1, 3, 1], [-1, 3, 2]], "minecraft:shears");
+      f.viewpoint([-1, 3, 0], "operator");
+      f.viewpoint([-1, 3, 2], "operator");
+    }
     // Empty boxes as needed: one per 27 stacks. A full box fills one slot of the collecting double chest.
     const BOX = 27 * 64;
     // The collecting chests' frames show what the full boxes hold
     for (const [loader, perHour, double, item] of [["seeds", (4 * PUMPKINS_PER_HOUR) / BOX, true, "minecraft:pumpkin_seeds"], ["carved", PUMPKINS_PER_HOUR / BOX, false, "minecraft:carved_pumpkin"]] as const) {
-      f.add(SupplyChest, { item: "minecraft:shulker_box", perHour, double }).rotated(2).attach("out", core.port(`${loader}Supply`));
+      const supply = f.add(SupplyChest, { item: "minecraft:shulker_box", perHour, double }).rotated(2).attach("out", core.port(`${loader}Supply`));
+      if (storage === "filtered") supply.internal();
       f.add(DoubleChest, { stackSize: BOX, item }).rotated(2).attach("in", core.port(loader));
     }
     // Stock for about four hours, at the feeder chest's height on the west side, so the box does not grow. Chests
@@ -95,27 +105,16 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
     // Shears: 18.9 an hour, as the chute keeps exactly one spare and none despawns. The chute's double chest and one
     // more chest in row x = -2, passing east into the chute's hopper: 81 shears, 4.3 hours, longer than the pumpkins.
     stock(-2, 2, "single", "east");
-    // Item frames: one at each pair of double chests of the pumpkin stock (the north-west chest has no free face of
-    // its own) and one at the shears chest
-    for (const z of [-3, -1]) f.label([[-3, 3, z], [-3, 3, z + 1], [-2, 3, z], [-2, 3, z + 1]], "minecraft:pumpkin");
-    f.label([-2, 3, 2], "minecraft:shears");
-    f.note("Pumpkins: fill the double chest over the dropper and the four west of it (270 stacks, about 3.8 hours).", [-2, 3, 0]);
-    f.note("Shears: fill this chest and the double chest east of it (81 shears, about 4.3 hours).", [-2, 3, 2]);
   }
 
   const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
-  const stockNote = storage === "shulkers"
-    ? "Step 5 – About every 3.5 hours: refill pumpkins (270 stacks in the chest over the dropper and the four west of it), shears (81 in the chests by the plate) and empty shulker boxes (54 for the seeds, 27 for the carved pumpkins), and take the full boxes out of the two collecting double chests below. /sell takes full boxes."
-    : `Step 5 – Every 45 minutes: refill pumpkins (${Math.round(PUMPKINS_PER_HOUR / 64)} stacks an hour) and shears (${Math.ceil(shearsPerHour)} an hour), empty or sell the chest towers. Full towers stop the seeds first; pumpkins keep being carved.`;
-  f.note(storage === "shulkers"
-    ? "Step 1 – Dig: a room of 10 × 10 × 6 blocks (X × Y × Z); the shulker loaders sit up to 6 blocks below the floor you stand on."
-    : "Step 1 – Dig: a room of 8 × 9 × 6 blocks (X × Y × Z). The storage towers go 5 blocks below the floor you stand on; keep a corridor along their north side to reach them.");
-  f.note(storage === "shulkers"
-    ? "Step 2 – Build with Litematica. Fill the two marked barrels exactly as their notes say (the comparators must give 6, the frequency of shearing), the shulker loaders' reference droppers and the two catcher hoppers in the seed lanes as their notes say. The copper bulb may be lit or not."
-    : "Step 2 – Build with Litematica. Fill the two marked barrels exactly as their notes say (the comparators must give 6, the frequency of shearing). The copper bulb may be lit or not.");
-  f.note("Step 3 – Inventory: shears in hotbar slot 1 (selected); about 32 pumpkins in the offhand, not a full stack, so an extra pumpkin from the feeder goes there; one slot with a few pumpkin seeds and one with a few carved pumpkins; every other slot a FULL stack of anything. Then a stray drop never takes the empty hand when the shears break, and a free slot never takes the spare shears early.");
-  f.note("Step 4 – Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click (the game window must keep focus). Do not sneak. A pair of shears drops onto the plate south of you by itself, and another every 2 seconds while the plate is empty: with a free inventory slot you collect them, so keep every slot full. Stopping for a while: switch the shears pause lever at your feet (south-east, on the plate's block) on, and off again before you carve.");
-  f.note(stockNote);
+  if (storage === "filtered") {
+    f.note("Setup: 11 stacks per barrel. Filter slot 1: 63 seeds or 63 carved pumpkins under the piston. Other slots: full cobblestone stacks.");
+    f.accept("build-by-hand", [[1, 1, -2], [5, 1, 2], [1, -2, 0], [2, -2, 0], [3, -1, 0]],
+      "The setup note covers both barrels and all three filters. The viewer lists every slot under hand steps.");
+  }
+  f.note("Shears in slot 1, 32 pumpkins offhand. Fill all slots. Lever off, face east and hold use without sneaking.");
+  f.note(storage === "chests" ? "Empty the towers every 45 minutes." : "Every 3.5 h: refill pumpkins and shears above. Return empty boxes to both loaders. Lever on pauses spares.");
   f.delivers("minecraft:carved_pumpkin", PUMPKINS_PER_HOUR, "measured", "docs/experiments/pumpkin-carving.md: 4,500/h for 3 h 50 min with shulker storage, until the pumpkin stock ran out");
   f.delivers("minecraft:pumpkin_seeds", 4 * PUMPKINS_PER_HOUR, "game-mechanic", "4 per carving, all collected in the test");
   f.needs("minecraft:pumpkin", PUMPKINS_PER_HOUR, "game-mechanic", "one per carving");
@@ -124,6 +123,7 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers
 }
 
 export const carvingStation = pumpkinCarvingStation();
+export const catcherStation = pumpkinCarvingStation("shulkers");
 /** The variant with chest towers: smaller, full after about 46 minutes */
 export const carvingStationChests = pumpkinCarvingStation("chests");
 
@@ -196,15 +196,15 @@ export function carvingPaths(r: ResolvedAssembly): { carved: Vec3[]; seeds: Vec3
   const blocks = [...r.blocks.values()].filter(container);
   const cells = (ids: Set<string>) => blocks.filter((b) => ids.has(b.instanceId)).map((b) => b.pos);
   const product = clicker.ports.get("product")!.absCells[0]!;
-  const hc: Vec3 = [product[0], product[1] + 1, product[2]];
+  const hc: Vec3 = [product[0], -1, product[2]];
   const own = blocks.filter((b) => b.instanceId === clicker.id && b.block.id === "minecraft:hopper").map((b) => b.pos);
   const seedParts = after(["dropsWest", "dropsDown"]);
   const loader = [...seedParts].find((id) => r.instances.get(id)?.template.typeName.startsWith("FastShulkerLoader"));
-  const catchers = blocks.filter((b) => r.instances.get(b.instanceId)?.template.typeName === "StrayCatcher").map((b) => b.pos);
+  const catchers = [...blocks.filter((b) => r.instances.get(b.instanceId)?.template.typeName === "StrayCatcher").map((b) => b.pos), ...cells(after(["dropsWestRest"]))];
   const boxSide = new Set([loader ?? "", ...[...seedParts].filter((id) => r.connections.some((c) => c.from.instanceId === loader && c.to.instanceId === id))]);
   const seedBoxes = blocks.filter((b) => boxSide.has(b.instanceId) && (/shulker_box$/.test(b.block.id) || b.block.id === "minecraft:chest")).map((b) => b.pos);
   return {
-    carved: [hc, ...cells(after(["product"]))],
+    carved: [...own.filter((p) => p.join() === hc.join()), ...cells(after(["product"]))],
     seeds: [...own.filter((p) => p.join() !== hc.join()), ...cells(seedParts)],
     catchers,
     seedBoxes,
@@ -243,10 +243,10 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
   const paths = carvingPaths(r);
   const guard: Vec3 = [2, 0, 0];
   const carved = "minecraft:carved_pumpkin", seeds = "minecraft:pumpkin_seeds";
-  // Strays collect in the catchers, on top of the one each holds from the start
+  const reserve = paths.catchers.reduce((sum, p) => sum + (r.blocks.get(p.join())?.block.items?.find((i) => i.id === carved)?.count ?? 0), 0);
   const strayChecks = test.straysPerHour
-    ? [{ type: "stock-range" as const, item: `${carved}@seedBoxes`, min: 0, max: 0 }, { type: "stock-range" as const, item: `${carved}@catchers`, min: paths.catchers.length + 30, max: 64 * paths.catchers.length, at: "end" as const }]
-    : [{ type: "stock-range" as const, item: `${carved}@seeds`, min: 0, max: 0 }, { type: "stock-range" as const, item: `${carved}@catchers`, min: paths.catchers.length, max: paths.catchers.length }];
+    ? [{ type: "stock-range" as const, item: `${carved}@seedBoxes`, min: 0, max: 0 }, { type: "stock-range" as const, item: `${carved}@catchers`, min: reserve + 30, max: reserve + 30 + Math.ceil(test.straysPerHour * durationTicks / 72_000), at: "end" as const }]
+    : [{ type: "stock-range" as const, item: `${carved}@seeds`, min: 0, max: 0 }, { type: "stock-range" as const, item: `${carved}@catchers`, min: reserve, max: reserve }];
   const spares = test.spares;
   const limits = standLimits(r);
   const standAt: Vec3 | undefined = spares ? [0.5, 0, spares.edge === "north" ? limits.z[0] : limits.z[1]] : undefined;
@@ -278,6 +278,8 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
       ...pumpkinChests.map((at) => ({ type: "insert" as const, at, item: "minecraft:pumpkin", count: 27 * 64 })),
       ...shearsChests.map((at) => ({ type: "insert" as const, at, item: shears, count: 27, stack: 1 })),
       ...chestsOf("SupplyChest").map((at) => ({ type: "insert" as const, at, item: "minecraft:shulker_box", count: 27, stack: 1 })),
+      ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:lever" && b.block.props.powered && belongs(b.instanceId, "SettleChute"))
+        .map(({ pos }) => ({ type: "use" as const, at: pos, from: [1, 0, 0] as Vec3 })),
       // Strays while the seed hoppers are empty: they pass on into the lanes at once
       ...(test.straysPerHour ? [{ type: "drop" as const, at: guard, item: carved, count: 30 }, { type: "wait" as const, ticks: 300 }] : []),
       hold(test.stuckStart ? "minecraft:shears[damage=230]" : test.storm ? shears : "minecraft:shears"),
@@ -309,6 +311,7 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
       ...(countShears ? [{ type: "rate-at-least" as const, item: "minecraft:shears", perHour: -shearsPerHour }] : []),
       // Every item in its own path, nothing on the ground but the spare on its plate and seeds on their way in
       { type: "stock-range", item: `${seeds}@carved`, min: 0, max: 0 },
+      { type: "stock-range", item: `${seeds}@catchers`, min: 0, max: 0 },
       ...strayChecks,
       { type: "no-ground-items", except: [chute, guard] },
     ],

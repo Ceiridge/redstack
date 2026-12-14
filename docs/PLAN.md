@@ -207,6 +207,7 @@ Work, in this order:
 ### Phase 8 – Schematics worth publishing
 
 - [x] Extract `CarvingCore` and close the seed loader gap. Fabric collected 96 of 96 boxes in two runs. [Tests](experiments/carving-hub-v2.md)
+- [x] Filter all three paths in the compact station. The 10 × 11 × 6 build has five frames and three notes. [Setup](experiments/carving-hub-v2.md#compact-station)
 - [ ] Carving hub v2: the dust, cake and corner tests pass. Build the 13.6-hour stock and one control spot. [Brief](designs/pumpkin-carving-hub-v2.md)
 
 The aim: farm schematics so good that they can be published to acclaim. Two qualities count besides profit:
