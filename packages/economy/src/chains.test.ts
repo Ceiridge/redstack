@@ -57,6 +57,15 @@ test("chains: buy cane and raw iron, smelt, craft paper and nuggets, craft name 
   assert.ok(tag.automatic);
 });
 
+test("chains: a limited order for returned fuel buckets caps the credited margin", () => {
+  const m = new Map(market).set("lava", { buy: 100, buyPerHour: 10 })
+    .set("bucket", { sell: [{ price: 50, perHour: 1, channel: "orders" }] });
+  const v = valueItems(all, [{ item: "lava", smelts: 100, remainder: "bucket" }], m, { mode: "top" });
+  const tag = tradeChains(v, byId, m, "top").find(c => c.product === "name_tag")!;
+  assert.deepEqual(tag.steps.find(s => s.makes === "iron_ingot")!.byproducts, [{ item: "bucket", count: 0.01 }]);
+  assert.ok(Math.abs(tag.perHour! - 900) < 1e-6);
+});
+
 test("chains: the limited order's flow caps the products per hour; single steps are left out by default", () => {
   const v = valueItems(all, fuels, market, { mode: "top" });
   const chains = tradeChains(v, byId, market, "top");

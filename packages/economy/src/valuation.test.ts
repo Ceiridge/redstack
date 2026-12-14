@@ -45,6 +45,19 @@ test("value of an input: sell the product and buy the rest", () => {
   assert.deepEqual(chain.map((s) => s.split(" ")[0]), ["crafting", "crafting", "sell"]);
 });
 
+test("the cheapest fuel can change when a blast furnace drops half a burn tick", () => {
+  const fuels = [{ item: "kelp_block", smelts: 20.005 }, { item: "coal", smelts: 8 }];
+  const m = new Map<string, ItemMarket>([
+    ["raw_iron", { buy: 1 }], ["iron_ingot", { sell: [{ channel: "shop", price: 4 }] }],
+    ["kelp_block", { buy: 20.002 }], ["coal", { buy: 8 }],
+  ]);
+  const fast = { ...smeltIron, kind: "blasting" };
+  const v = valueItems([fast], fuels, m, { mode: "bulk" });
+  assert.equal(v.fuel?.item, "kelp_block");
+  assert.equal(v.items.get("iron_ingot")?.cost, 2);
+  assert.equal(conversionMargins([fast], fuels, m, "bulk")[0]?.inputCost, 2);
+});
+
 test("bulk ignores limited orders, top takes them", () => {
   const m = new Map<string, ItemMarket>([["cactus", { sell: [{ price: 2, channel: "shop" }, { price: 5, channel: "orders", perHour: 1000 }] }]]);
   assert.equal(valueItems([], [], m, { mode: "bulk" }).items.get("cactus")!.value, 2);

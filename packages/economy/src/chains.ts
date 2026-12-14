@@ -44,7 +44,7 @@ export interface Chain {
   readonly automatic: boolean;
   /**
    * End products per hour the measured market flows carry: the scarcest bought item's supply and the
-   * product's limited demand. Infinity: nothing limits it; undefined: a flow is not measured.
+   * demand for the product and credited returns. Undefined: a flow is not measured.
    */
   readonly perHour?: number;
 }
@@ -90,8 +90,14 @@ export function tradeChains(
       });
       const inner = new Set(path).add(item);
       for (const i of inputs) expand(i.item, i.count * runs, inner);
-      if (c.smelts && v.fuel && v.fuelUnitsPerSmelt) {
-        expand(v.fuel.item, c.smelts * runs * v.fuelUnitsPerSmelt, inner);
+      const fuel = v.fuelFor(c.kind);
+      const returns = { ...c.outputs };
+      delete returns[makes];
+      if (c.smelts && fuel) {
+        const units = c.smelts * fuel.units;
+        expand(fuel.fuel.item, runs * units, inner);
+        const back = fuel.fuel.remainder;
+        if (back) returns[back] = (returns[back] ?? 0) + units;
       }
       // After its inputs: a step appears behind every step it needs
       const was = steps.get(c.id);
@@ -100,8 +106,8 @@ export function tradeChains(
         makes,
         runs: (was?.runs ?? 0) + runs,
         inputs,
-        byproducts: Object.entries(c.outputs).filter(([o]) => o !== makes).map(([o, n]) => ({ item: o, count: n })),
-        fuel: (c.smelts ?? 0) * (v.fuel?.costPerSmelt ?? 0),
+        byproducts: Object.entries(returns).map(([o, n]) => ({ item: o, count: n })),
+        fuel: (c.smelts ?? 0) * (fuel?.costPerSmelt ?? 0),
       });
     };
     expand(product, 1, new Set());
@@ -111,7 +117,16 @@ export function tradeChains(
       const supply = market.get(item)?.buyPerHour;
       perHour = supply === undefined || perHour === undefined ? undefined : Math.min(perHour, supply / n);
     }
-    if (tier.perHour !== undefined) perHour = tier.perHour === 0 || perHour === undefined ? undefined : Math.min(perHour, tier.perHour);
+    const sales = new Map([[product, 1]]);
+    for (const step of steps.values()) for (const { item, count } of step.byproducts) {
+      const credited = step.conversion.smelts && v.fuelFor(step.conversion.kind)?.fuel.remainder === item ||
+        (cost(item) ?? 0) > 0 && (v.items.get(item)?.value ?? 0) > 0;
+      if (credited) sales.set(item, (sales.get(item) ?? 0) + count * step.runs);
+    }
+    for (const [item, amount] of sales) {
+      const demand = sellTier(market.get(item), mode)?.perHour;
+      if (demand !== undefined) perHour = !demand || perHour === undefined ? undefined : Math.min(perHour, demand / amount);
+    }
     const list = [...steps.values()].map((s) => ({ ...s, unitCost: cost(s.makes)! }));
     out.push({
       product,

@@ -74,6 +74,28 @@ export interface Fuel {
   readonly remainder?: string;
 }
 
+/** Fast furnaces truncate the halved burn duration to a whole game tick. */
+export function smeltsPerFuel(f: Fuel, kind: string): number {
+  return kind === "smoking" || kind === "blasting" ? Math.floor(Math.round(f.smelts * 200) / 2) / 100 : f.smelts;
+}
+
+function fuelChoices(fuels: readonly Fuel[], price: (item: string) => number | undefined, credit: (item: string) => number | undefined) {
+  const best = (kind: string) => {
+    let choice: { fuel: Fuel; costPerSmelt: number; units: number } | undefined;
+    for (const fuel of fuels) {
+      const cost = price(fuel.item);
+      const capacity = smeltsPerFuel(fuel, kind);
+      if (cost === undefined || capacity <= 0) continue;
+      const back = fuel.remainder ? Math.min(cost, credit(fuel.remainder) ?? 0) : 0;
+      const costPerSmelt = (cost - back) / capacity;
+      if (!choice || costPerSmelt < choice.costPerSmelt) choice = { fuel, costPerSmelt, units: 1 / capacity };
+    }
+    return choice;
+  };
+  const regular = best("smelting"), fast = best("smoking");
+  return (kind: string) => kind === "smoking" || kind === "blasting" ? fast : regular;
+}
+
 export type SellMode = "bulk" | "top";
 
 export type Route =
@@ -112,6 +134,7 @@ export interface Valuation {
   readonly items: ReadonlyMap<string, ItemValue>;
   readonly fuel?: { readonly item: string; readonly costPerSmelt: number };
   readonly fuelUnitsPerSmelt?: number;
+  readonly fuelFor: ReturnType<typeof fuelChoices>;
   /** False if values still changed after maxRounds (a loop that gains every round) */
   readonly converged: boolean;
   readonly rounds: number;
@@ -245,17 +268,8 @@ export function valueItems(
     }
     return best;
   };
-  let fuel: { item: string; costPerSmelt: number } | undefined;
-  const updateFuel = () => {
-    fuel = undefined;
-    for (const f of fuels) {
-      const c = cost.get(f.item);
-      if (c === undefined) continue;
-      const back = f.remainder !== undefined ? Math.min(c, direct.get(f.remainder) ?? 0) : 0;
-      const perSmelt = (c - back) / f.smelts;
-      if (!fuel || perSmelt < fuel.costPerSmelt) fuel = { item: f.item, costPerSmelt: perSmelt };
-    }
-  };
+  const updateFuel = () => fuelChoices(fuels, i => cost.get(i), i => direct.get(i));
+  let fuelFor = updateFuel();
   /** What putting this item into a conversion gives up: its price, or more if it brings more elsewhere */
   const charge = (item: string, conversion: string): number | undefined => {
     const c = cost.get(item);
@@ -279,6 +293,7 @@ export function valueItems(
   const remainderCredit = (item: string) => Math.min(cost.get(item) ?? 0, value.get(item) ?? 0);
   const fuelCost = (c: Conversion): number | undefined => {
     if (!c.smelts) return 0;
+    const fuel = fuelFor(c.kind);
     return fuel ? fuel.costPerSmelt * c.smelts : undefined;
   };
 
@@ -288,7 +303,7 @@ export function valueItems(
   while (changed && rounds < maxRounds) {
     changed = false;
     rounds++;
-    updateFuel();
+    fuelFor = updateFuel();
     for (const c of used) {
       const f = fuelCost(c);
       const slots = c.inputs.map(slotCost);
@@ -382,7 +397,8 @@ export function valueItems(
       ...(alternative.has(item) ? { alternative: alternative.get(item)! } : {}),
     });
   }
-  return { items, ...(fuel ? { fuel, fuelUnitsPerSmelt: 1 / fuels.find(f => f.item === fuel!.item)!.smelts } : {}), converged: !changed, rounds, charge, outputValue };
+  const regular = fuelFor("smelting");
+  return { items, fuelFor, ...(regular ? { fuel: { item: regular.fuel.item, costPerSmelt: regular.costPerSmelt }, fuelUnitsPerSmelt: regular.units } : {}), converged: !changed, rounds, charge, outputValue };
 }
 
 export interface ConversionMargin {
@@ -415,18 +431,7 @@ export function conversionMargins(
   market: ReadonlyMap<string, ItemMarket>,
   mode: SellMode,
 ): ConversionMargin[] {
-  let fuel: Fuel | undefined;
-  let fuelPerSmelt = Infinity;
-  for (const f of fuels) {
-    const c = market.get(f.item)?.buy;
-    if (c === undefined) continue;
-    const back = f.remainder !== undefined ? Math.min(c, sellTier(market.get(f.remainder), mode)?.price ?? 0) : 0;
-    const per = (c - back) / f.smelts;
-    if (per < fuelPerSmelt) {
-      fuelPerSmelt = per;
-      fuel = f;
-    }
-  }
+  const fuelFor = fuelChoices(fuels, i => market.get(i)?.buy, i => sellTier(market.get(i), mode)?.price);
   const out: ConversionMargin[] = [];
   for (const c of conversions) {
     const inputs: { item: string; count: number; price: number }[] = [];
@@ -446,8 +451,10 @@ export function conversionMargins(
     if (!ok) continue;
     const outputs = { ...c.outputs };
     if (c.smelts) {
-      if (!fuel) continue;
-      const count = c.smelts / fuel.smelts;
+      const choice = fuelFor(c.kind);
+      if (!choice) continue;
+      const { fuel } = choice;
+      const count = c.smelts * choice.units;
       inputs.push({ item: fuel.item, count, price: market.get(fuel.item)!.buy! });
       if (fuel.remainder) outputs[fuel.remainder] = (outputs[fuel.remainder] ?? 0) + count;
     }
