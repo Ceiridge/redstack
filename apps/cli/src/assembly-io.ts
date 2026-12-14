@@ -41,10 +41,12 @@ export function viewer(resolved: ResolvedAssembly, model: ReturnType<typeof toVi
   const pack = defaultResourcePackPath();
   const items = [...new Set((resolved.frames ?? []).map((f) => f.item))];
   if (items.length && existsSync(pack)) model = { ...model, icons: itemIcons(readFileSync(pack), items) };
-  if (!with3d || !existsSync(pack)) return toHtml(model);
+  if (!with3d || !resolved.blocks.size) return toHtml(model);
+  const procedural = !existsSync(pack);
+  if (procedural) console.warn('Using built-in 3D block models. Run "pnpm assets" for Minecraft textures.');
   const three = loadThreeSources();
   if (!three) console.warn('three.js is not in the cache: the 3D tab will load it from jsDelivr. Run "pnpm assets" to embed it.');
-  return toHtml(model, { glb: meshGlb(resolved), ...(three ? { three } : {}) });
+  return toHtml(model, { glb: meshGlb(resolved, { procedural }), ...(three ? { three } : {}) });
 }
 
 /** A test report's result for the viewer's headline */

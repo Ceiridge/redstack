@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ResolvedAssembly } from "@redstack/core";
 import { MeshConfig, MeshResult, ResourcePack } from "nucleation";
 import { toNucleationSchematic } from "./schematic.js";
+import { readBytes, wasmBytes } from "./bytes.js";
 
 /**
  * 3D meshes need block models and textures: a resource pack. The vanilla
@@ -21,20 +22,22 @@ export function loadResourcePack(path = defaultResourcePackPath()): ResourcePack
   const cached = packs.get(path);
   if (cached) return cached;
   if (!existsSync(path)) throw new Error(`Resource pack not found: ${path}. Run "pnpm assets" first.`);
-  const pack = ResourcePack.fromBytes(Array.from(readFileSync(path)));
+  const pack = ResourcePack.fromBytes(wasmBytes(readFileSync(path)));
   packs.set(path, pack);
   return pack;
 }
 
 export interface MeshOptions {
   readonly resourcePack?: string;
+  /** Use the bundled approximations even when a Minecraft client is available. */
+  readonly procedural?: boolean;
   /** Biome used for tinting grass, leaves and water */
   readonly biome?: string;
 }
 
 /** A textured 3D model of the assembly's blocks as binary glTF (GLB). */
 export function meshGlb(assembly: ResolvedAssembly, options: MeshOptions = {}): Uint8Array {
-  const pack = loadResourcePack(options.resourcePack);
+  const pack = options.procedural ? ResourcePack.builtinProcedural() : loadResourcePack(options.resourcePack);
   // The viewer draws the frames with their icons and clips them by layer. Including
   // the entities here adds a second set of empty boards that survive the cut.
   const s = toNucleationSchematic({ ...assembly, frames: [] });
@@ -42,7 +45,7 @@ export function meshGlb(assembly: ResolvedAssembly, options: MeshOptions = {}): 
     const config = MeshConfig.create();
     if (options.biome) config.setBiome(options.biome);
     const mesh = MeshResult.create(s, pack, config);
-    return new Uint8Array(Buffer.from(mesh.glbDataB64(), "base64"));
+    return readBytes(mesh.toGlbBytes());
   } finally {
     s.clearContents();
   }

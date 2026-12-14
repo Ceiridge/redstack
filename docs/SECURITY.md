@@ -12,12 +12,12 @@ Many libraries in this space are small and maintained by individuals. Therefore:
 
 | Package | Version | Reason |
 |---|---|---|
-| nucleation | 0.12.3 | schematic export (0.12.4 was younger than 7 days at setup) |
+| nucleation | 0.14.1 | [Batch export, block comparison and 3D models](NUCLEATION.md) |
 | typescript | 6.0.3 | build (dev) |
 | @types/node | 22.20.5 | types (dev) |
 
 ## Git submodules
-- `vendor/nucleation` is pinned to the commit of tag `v0.12.3` (`81a57e3`), matching the npm version.
+- `vendor/nucleation` uses `v0.14.1` (`113d18211e561e1d0144a6bdf3ab14d0e95fd9f3`). The npm package uses the same commit.
 - `update = none`: not checked out on a normal clone. Only when needed (simulation build):
   `git -c submodule.vendor/nucleation.update=checkout submodule update --init vendor/nucleation`
 - Take new commits only after reviewing the diff.

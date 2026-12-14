@@ -21,6 +21,7 @@ import {
   framePosition,
 } from "@redstack/core";
 import { Schematic } from "nucleation";
+import { readBytes, wasmBytes } from "./bytes.js";
 
 /**
  * Version note: from data version 5006 (Minecraft 26.3 according to
@@ -40,10 +41,19 @@ export function toNucleationSchematic(assembly: ResolvedAssembly, meta: { author
   const s = Schematic.create(assembly.name);
   if (meta.author) s.setAuthor(meta.author);
   if (meta.description) s.setDescription(meta.description);
-  for (const b of assembly.blocks.values()) {
-    // Container contents ride along as block-entity NBT: minecraft:hopper[…]{Items:[…]}
-    const nbt = blockEntitySnbt(b.block);
-    s.setBlockFromString(b.pos[0], b.pos[1], b.pos[2], formatBlock(b.block) + nbt);
+  // prepareBlock accepts plain IDs only. Index the complete state and NBT so
+  // adjacent containers can have different contents, even with the same facing.
+  const palette = new Map<string, number>();
+  const positions: number[] = [], indices: number[] = [];
+  for (const { block, pos } of assembly.blocks.values()) {
+    const state = formatBlock(block) + blockEntitySnbt(block);
+    if (!palette.has(state)) palette.set(state, palette.size);
+    positions.push(...pos);
+    indices.push(palette.get(state)!);
+  }
+  if (s.setBlocksIndexed(positions, indices, JSON.stringify([...palette.keys()])) !== indices.length) {
+    s.clearContents();
+    throw new Error("Nucleation did not place every block.");
   }
   const frames = assembly.frames ?? [];
   if (frames.length) {
@@ -74,22 +84,27 @@ export function itemFrameSnbt(f: ItemFrame, blockPos: Vec3): string {
 
 /** The item frames of a schematic: the cell each hangs in, where it faces and its item (other entities are left out). */
 export function readItemFrames(bytes: Uint8Array, format: SchematicFormat): Array<{ at: Vec3; facing: HorizontalDir; item: string }> {
-  const schematic = parse(bytes, format);
+  const schematic = parseSchematic(bytes, format);
   try {
-    const out: Array<{ at: Vec3; facing: HorizontalDir; item: string }> = [];
-    for (const snbt of JSON.parse(schematic.getEntitiesSnbtJson()) as string[]) {
-      const fields = snbtFields(snbt);
-      if (fields.get("id")?.replace(/["']/g, "") !== "minecraft:item_frame") continue;
-      const pos = splitTopLevel(fields.get("Pos")!.slice(1, -1)).map((v) => Number.parseFloat(v));
-      const facing = BYTE_FACING.get(Number.parseInt(fields.get("Facing") ?? "", 10));
-      const item = snbtFields(fields.get("Item") ?? "{}").get("id")?.replace(/["']/g, "");
-      if (!facing || !item || pos.length !== 3) throw new Error(`Item frame without facing, item or position: ${snbt}`);
-      out.push({ at: pos.map(Math.floor) as unknown as Vec3, facing, item });
-    }
-    return out;
+    return schematicFrames(schematic);
   } finally {
     schematic.clearContents();
   }
+}
+
+/** @internal */
+export function schematicFrames(schematic: Schematic) {
+  const out: Array<{ at: Vec3; facing: HorizontalDir; item: string }> = [];
+  for (const snbt of JSON.parse(schematic.getEntitiesSnbtJson()) as string[]) {
+    const fields = snbtFields(snbt);
+    if (fields.get("id")?.replace(/["']/g, "") !== "minecraft:item_frame") continue;
+    const pos = splitTopLevel(fields.get("Pos")!.slice(1, -1)).map((v) => Number.parseFloat(v));
+    const facing = BYTE_FACING.get(Number.parseInt(fields.get("Facing") ?? "", 10));
+    const item = snbtFields(fields.get("Item") ?? "{}").get("id")?.replace(/["']/g, "");
+    if (!facing || !item || pos.length !== 3) throw new Error(`Item frame without facing, item or position: ${snbt}`);
+    out.push({ at: pos.map(Math.floor) as unknown as Vec3, facing, item });
+  }
+  return out;
 }
 
 export const nucleationWriter: SchematicWriter = {
@@ -100,14 +115,14 @@ export const nucleationWriter: SchematicWriter = {
       switch (options.format) {
         case "litematic": {
           if (options.targetDataVersion === undefined || options.targetDataVersion === nativeDataVersion()) {
-            return { bytes: b64ToBytes(s.toLitematicB64()), losses: [] };
+            return { bytes: readBytes(s.toLitematicBytes()), losses: [] };
           }
           const r = JSON.parse(s.toLitematicForVersionJson(options.targetDataVersion)) as { data_b64: string; loss: unknown[] };
           return { bytes: b64ToBytes(r.data_b64), losses: r.loss.map((l) => JSON.stringify(l)) };
         }
         case "schem":
           if (options.targetDataVersion !== undefined) throw new Error("schem export with a target version is not wired up yet.");
-          return { bytes: b64ToBytes(s.toSchematicB64()), losses: [] };
+          return { bytes: readBytes(s.toSchematicBytes()), losses: [] };
         case "nbt":
           throw new Error("Structure block export (.nbt) is not wired up yet.");
       }
@@ -124,8 +139,9 @@ export interface ReadBlock {
   readonly nbt?: string;
 }
 
-function parse(bytes: Uint8Array, format: SchematicFormat): Schematic {
-  const data = Array.from(bytes);
+/** @internal */
+export function parseSchematic(bytes: Uint8Array, format: SchematicFormat): Schematic {
+  const data = wasmBytes(bytes);
   if (format === "litematic") return Schematic.fromLitematic(data);
   if (format === "schem") return Schematic.fromSchematic(data);
   throw new Error(`Import of ${format} is not wired up yet.`);
@@ -133,7 +149,7 @@ function parse(bytes: Uint8Array, format: SchematicFormat): Schematic {
 
 /** Positions and velocities in the file's coordinate frame. Inventories and UUIDs are not copied. */
 export function readHopperMinecarts(bytes: Uint8Array, format: SchematicFormat): Array<{ at: Vec3; motion: Vec3 }> {
-  const schematic = parse(bytes, format);
+  const schematic = parseSchematic(bytes, format);
   try {
     const entities = JSON.parse(schematic.getEntitiesJson()) as Array<{
       id: string; position: Vec3; nbt: { Motion?: { List: { Double: number }[] } };
@@ -150,32 +166,37 @@ export function readHopperMinecarts(bytes: Uint8Array, format: SchematicFormat):
 export const nucleationReader: SchematicReader = {
   id: "nucleation",
   read(bytes, format) {
-    const s = parse(bytes, format);
+    const s = parseSchematic(bytes, format);
     try {
-      const list = JSON.parse(s.getNonAirBlocksJson()) as Array<{
-        x: number;
-        y: number;
-        z: number;
-        name: string;
-        properties: Record<string, string> | Array<[string, string]>;
-      }>;
-      const entities = new Map<string, string>();
-      for (const e of JSON.parse(s.getAllBlockEntitiesSnbtJson()) as Array<{ position: [number, number, number]; snbt: string }>) {
-        entities.set(e.position.join(","), e.snbt);
-      }
-      return list.map((b) => {
-        const nbt = entities.get([b.x, b.y, b.z].join(","));
-        return {
-          pos: [b.x, b.y, b.z] as const,
-          block: formatBlock({ id: b.name, props: Array.isArray(b.properties) ? Object.fromEntries(b.properties) : b.properties }),
-          ...(nbt ? { nbt } : {}),
-        };
-      });
+      return schematicBlocks(s);
     } finally {
       s.clearContents();
     }
   },
 };
+
+/** @internal */
+export function schematicBlocks(s: Schematic): ReadBlock[] {
+  const list = JSON.parse(s.getNonAirBlocksJson()) as Array<{
+    x: number;
+    y: number;
+    z: number;
+    name: string;
+    properties: Record<string, string> | Array<[string, string]>;
+  }>;
+  const entities = new Map<string, string>();
+  for (const e of JSON.parse(s.getAllBlockEntitiesSnbtJson()) as Array<{ position: [number, number, number]; snbt: string }>) {
+    entities.set(e.position.join(","), e.snbt);
+  }
+  return list.map((b) => {
+    const nbt = entities.get([b.x, b.y, b.z].join(","));
+    return {
+      pos: [b.x, b.y, b.z] as const,
+      block: formatBlock({ id: b.name, props: Array.isArray(b.properties) ? Object.fromEntries(b.properties) : b.properties }),
+      ...(nbt ? { nbt } : {}),
+    };
+  });
+}
 
 /** Fields of a block entity that describe its position or transient state, not the design */
 const TRANSIENT_FIELDS = new Set(["x", "y", "z", "id", "Id", "Pos", "keepPacked", "TransferCooldown", "crafting_ticks_remaining", "triggered", "BurnTime", "CookTime", "CookTimeTotal", "cooking_time_spent", "cooking_total_time", "lit_time_remaining", "lit_total_time", "RecipesUsed"]);

@@ -163,8 +163,8 @@ importers:
         specifier: workspace:*
         version: link:../core
       nucleation:
-        specifier: 0.12.3
-        version: 0.12.3
+        specifier: 0.14.1
+        version: 0.14.1
 
   packages/planning:
     dependencies:
@@ -225,8 +225,8 @@ packages:
   '@types/node@22.20.5':
     resolution: {integrity: sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA==}
 
-  nucleation@0.12.3:
-    resolution: {integrity: sha512-DAx6EKKi0udJZYAWFYHoVbdob0+gG3mYescYrubhzQ84rCWwspJf/tan9eV9A1qIKZLVNAYuF4I78AQxJxGD5w==}
+  nucleation@0.14.1:
+    resolution: {integrity: sha512-5RPCZj8xO212QDVmpTWdfDzaVY67VnaUpK83UeUtlnZxhQIFKnMPQFlOMd0PFBuKO/KJXYw/GS2j2k+iIrBzGA==}
     engines: {node: '>=18'}
 
   typescript@6.0.3:
@@ -243,7 +243,7 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  nucleation@0.12.3: {}
+  nucleation@0.14.1: {}
 
   typescript@6.0.3: {}
 

@@ -6,6 +6,7 @@ import { B, CLASS_TAGS, M, STONE_LIKE, WINDOW_LIKE, WOOD_LIKE, assembly, billOfM
 import {
   blockEntityFields,
   defaultResourcePackPath,
+  diffSchematics,
   meshGlb,
   nucleationReader,
   nucleationWriter,
@@ -25,6 +26,30 @@ const Probe = component({ name: "Probe" }, (c) => {
 });
 
 describe("schematic export", () => {
+  it("reports moves by default and finds a filter refill after opt-in alignment", () => {
+    const line = (x: number, n: number) => assembly("diff", f => {
+      for (let i = 0; i < 6; i++) f.block(B.stone()).at([x + i, -1, 0]);
+      f.block(B.hopper().outputTo("east").containing(["minecraft:stone", n])).at([x, 0, 0]);
+    }).resolve();
+    const file = (x: number, n: number) => ({ format: "litematic" as const, bytes: nucleationWriter.write(line(x, n), { format: "litematic" }).bytes });
+    const a = file(-4, 17), b = file(7, 18);
+    assert.equal(diffSchematics(a, b).counts.removed, 7);
+    const d = diffSchematics(a, b, true);
+    assert.deepEqual(d.offset, [11, 0, 0]);
+    assert.deepEqual(d.counts, { added: 0, removed: 0, changed: 0, dataOnly: 1 });
+    assert.deepEqual(d.changes[0]?.at, [7, 0, 0]);
+  });
+  it("keeps the contents of identical block states separate across a batch", () => {
+    const a = assembly("primed", f => {
+      for (const x of [-1, 0, 1]) f.block(B.hopper().outputTo("east").containing(["minecraft:stone", x === 0 ? 17 : 63])).at([x, 0, 0]);
+    }).resolve();
+    for (const format of ["litematic", "schem"] as const) {
+      const { bytes } = nucleationWriter.write(a, { format });
+      const bins = [...nucleationReader.read(bytes, format)].sort((a, b) => a.pos[0] - b.pos[0]);
+      assert.deepEqual(bins.map(b => blockEntityFields(b.nbt!).items[0]?.count), [63, 17, 63]);
+      assert.ok(bins.every(b => b.block.includes("facing=east")));
+    }
+  });
   it("replays file inventories and directions at negative coordinates without restoring the design's defaults", () => {
     const build = (x: number, stock: number) => assembly("stock", (a) => {
       a.block(B.hopper().outputTo(stock ? "east" : "west").containing(["minecraft:stone", stock || 1])).at([x, -1, 0]);
@@ -95,6 +120,13 @@ describe("block registry", () => {
     const bom = billOfMaterials(assembly("p", (f) => void f.add(Probe)).resolve());
     assert.deepEqual(bom.map((b) => b.id).sort(), ["minecraft:comparator", "minecraft:hopper", "minecraft:oak_fence"]);
   });
+});
+
+it("renders a nonempty GLB without Minecraft assets", () => {
+  const glb = Buffer.from(meshGlb(assembly("preview", f => f.add(Probe)).resolve(), { procedural: true }));
+  assert.equal(glb.toString("ascii", 0, 4), "glTF");
+  assert.equal(glb.readUInt32LE(8), glb.length);
+  assert.ok(JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12))).meshes.length);
 });
 
 describe("3D mesh", { skip: !existsSync(defaultResourcePackPath()) && "resource pack missing (pnpm assets)" }, () => {
