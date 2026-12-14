@@ -23,7 +23,7 @@
  * fuel lines, the chest that receives the full boxes, the hole for empty boxes.
  */
 
-import { B, DIR_VECTORS, type Assembly, type ComponentBuilder, type Dir, type Instance, M, type ResolvedAssembly, type Vec3, add, assembly, component, key, mirrored, operatorArea } from "@redstack/core";
+import { B, DIR_VECTORS, type Assembly, type ComponentBuilder, type Dir, type Instance, M, type ResolvedAssembly, type Vec3, add, assembly, component, groupCells, key, mirrored, operatorArea } from "@redstack/core";
 import { type Scenario, scenario } from "@redstack/testing";
 import { BubbleLift, Chest, DoubleChest, FastShulkerLoader, FlatStream, SMOKERS_PER_LINE, SmokerBank, SmokerPair, SmokerStack, SupplyChest, TorchClock, pairPathCells, pairStacksPerSmoker, stackStacksPerSmoker } from "@redstack/stdlib";
 
@@ -205,7 +205,7 @@ function packAndLift(f: ComponentBuilder, box: Vec3, top: number) {
   f.connect(loader.port("out"), stream.port("in"));
   f.connect(stream.port("out"), lift.port("in"));
   // A full box counts as the 1,728 blocks in it
-  f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).attach("in", lift.port("out"));
+  f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).attach("in", lift.port("out")).group("delivered", "in");
   f.note("Full boxes of dried kelp blocks arrive in this chest. /sell takes the boxes and gives them back empty.", [bx - 2, top + 1, bz + 4]);
   // Empty boxes: a hole in the floor, a glass shaft, a hopper over the chest over the loader's box hopper
   f.add(SupplyChest, { item: BOX, perHour: 0 }).attach("out", loader.port("boxes"));
@@ -288,6 +288,7 @@ function compactStation(f: ComponentBuilder, o: StationOptions): void {
   const boxLift = f.add(BubbleLift, { height: 1 - liftAt[1], item: BOX, entry: "joint", into: "north" }).at(liftAt).rotated(3);
   f.connect(stream.port("out"), boxLift.port("in"));
   const boxes = f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).at([5, 0, -6]);
+  boxes.group("delivered", "in");
   f.route(boxLift.port("out"), boxes.port("in"));
   f.keepClear([5, 1, -6]);
   f.note("Full boxes of dried kelp blocks arrive in the chest below this opening. /sell takes the boxes and gives them back empty: drop those into the box hole.", [5, 1, -6]);
@@ -344,7 +345,7 @@ export function kelpSmokerStation(o: StationOptions = {}): Assembly {
         f.route(caught.port("out"), loader.port(port));
       }
       f.add(SupplyChest, { item: BOX, perHour: 0, double: true }).attach("out", loader.port("boxes"));
-      f.add(DoubleChest, { stackSize: 27 * 64, item: BLOCK }).attach("in", loader.port("out"));
+      f.add(DoubleChest, { stackSize: 27 * 64, item: BLOCK }).attach("in", loader.port("out")).group("delivered", "in");
       f.note("Far end: full boxes collect in the double chest under the loader; keep the chest above it stocked with empty boxes.", [0, -5, cells + 3]);
     }
     f.delivers(BLOCK, perHour / 9, "game-mechanic", `${fig.smokers} smokers × 720 kelp/h (100 game ticks per item), 9 per block`);
@@ -520,7 +521,6 @@ export function boxLiftScenario(o: StationOptions, boxes = 6): Scenario {
   const r = withStandIns(kelpSmokerStation(o).resolve());
   const loader = [...r.instances.values()].find((i) => i.template.typeName.startsWith("FastShulkerLoader"))!;
   const fall = loader.ports.get("out")!.absCells[0]!;
-  const chest = [...r.blocks.values()].find((b) => b.block.id === "minecraft:chest" && /^Chest#/.test(b.instanceId))!.pos;
   return scenario(r, {
     name: `kelp-station-box-lift-${o.packing === "compact" ? "compact-" : ""}${stationFigures(o).smokers}`,
     requires: ["items", "block-updates"],
@@ -528,7 +528,7 @@ export function boxLiftScenario(o: StationOptions, boxes = 6): Scenario {
     warmupTicks: 0,
     sampleEveryTicks: 500,
     actions: Array.from({ length: boxes }, () => ({ type: "drop" as const, at: fall, item: BOX, count: 1 })),
-    measure: { containers: [chest], items: [BOX] },
+    measure: { containers: groupCells(r, "delivered"), items: [BOX] },
     expectations: [{ type: "stock-range", item: BOX, min: boxes, max: boxes, at: "end" }],
   });
 }
@@ -572,6 +572,8 @@ export function productionScenario(o: StationOptions, hours = 2): Scenario {
   const branches = fuelBranches(r);
   const boxChest = blocks.find((b) => b.block.id === "minecraft:chest" && /^SupplyChest#/.test(b.instanceId) && r.instances.get(b.instanceId)!.template.params["item"] === BOX)!.pos;
   const out = blocks.filter((b) => /^minecraft:(hopper|chest|shulker_box)$/.test(b.block.id) && !b.instanceId.startsWith(`${id}/SmokerStackLayer`) && !b.instanceId.startsWith(`${id}/`) || (b.block.id === "minecraft:hopper" && b.instanceId === id)).map((b) => b.pos);
+  const capacity = stationFigures(o).smokers * KELP_PER_SMOKER_HOUR / 9;
+  const boxes = capacity * hours / 1728;
   return scenario(r, {
     name: `kelp-station-production-${o.packing ?? "stack"}-${stationFigures(o).smokers}`,
     requires: ["items", "block-updates", "redstone"],
@@ -585,8 +587,12 @@ export function productionScenario(o: StationOptions, hours = 2): Scenario {
       // The compact station is saved with its clock held: switch it on
       ...(o.packing === "compact" ? [{ type: "use" as const, at: compactLever(r) }] : []),
     ],
-    measure: { containers: out, items: [BLOCK] },
-    expectations: [{ type: "rate-at-least", item: BLOCK, perHour: 0.95 * (stationFigures(o).smokers * KELP_PER_SMOKER_HOUR) / 9 }],
+    measure: { containers: out, items: [BLOCK, BOX], groups: { delivered: groupCells(r, "delivered") } },
+    expectations: [
+      { type: "rate-at-least", item: BLOCK, perHour: 0.95 * capacity },
+      { type: "full-boxes", item: `${BLOCK}@delivered`, box: `${BOX}@delivered`, itemsPerBox: 1728 },
+      { type: "stock-range", item: `${BOX}@delivered`, min: Math.floor(0.95 * boxes), max: Math.floor(boxes), at: "end" },
+    ],
   });
 }
 
