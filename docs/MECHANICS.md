@@ -94,7 +94,7 @@ JAVA_HOME="C:/Program Files/Java/jdk-25.0.2" pnpm mechanics:dump
 ```
 
 Requirements:
-- The test server is set up (`pnpm server setup`; `REDSTACK_SERVER_DIR`, default `../redstack-server`) and has been started once, so that the Fabric launcher has put Fabric Loader into `libraries/`.
+- The test server is set up (`pnpm run server setup`; `REDSTACK_SERVER_DIR`, default `../redstack-server`) and has been started once, so that the Fabric launcher has put Fabric Loader into `libraries/`.
 - `JAVA_HOME` points to a JDK 25. The script needs `javac` and `jar`; the server's JRE does not have them.
 
 The script does the following:
@@ -107,7 +107,7 @@ The script only reads from the test server's folder. A running test server is no
 ### A new game version
 
 Each version has its own data module, so a new version is added beside the old ones:
-1. Put the new server into the test server folder, as `pnpm server setup` does.
+1. Put the new server into the test server folder, as `pnpm run server setup` does.
 2. Change `minecraft` in `mods/mechanics-dump/src/main/resources/fabric.mod.json` if necessary.
 3. Run `pnpm mechanics:dump --version <v>`. If the game code changed, `javac` or the dump stops with an error that names the class or method. Fix `MechanicsDump.java` and run the script again.
 4. Review the diff against the previous version's module, then run `pnpm test`. The tests check the measured facts against the newest version.

@@ -114,6 +114,58 @@ for (const core of [a, b]) for (const side of ["West", "East"])
 
 `f.layout({ box: { min, max } })` makes a box a hard limit: the parts the search places, the cells they keep clear and the hoppers the router lays stay inside it, at the price of more hoppers if need be.
 
+Use `part.free({ mirror: true, below: anchor, near: anchor, maxDistance: 4 })` to try both handed versions.
+`below` compares origin heights. `near` limits the sum of the three coordinate differences in absolute value.
+The default distance is four. The node budget is shared across reflections, with at most 256 combinations.
+Use `layout({ maxSize: [11,14,11], maxBlocks: 520, maxFrames: 5 })` to check the finished assembly too.
+Size includes reserved cells and ports. Frame and decoration checks run after placement.
+`weights` can favor `footprint` or `height` as well as `volume` and `hoppers`.
+Use [variant search](OPTIMIZATION.md) for measured server load.
+
+### Operating areas and stock
+
+`operatorArea(f)` resolves the machinery and routes built so far. Use `occupy` for a new lift or shaft.
+`floor` fills only unoccupied cells. `light` adds a lantern with a support. Use `label` for the item frames.
+`operatorSpot` searches a connected, level aisle from `entry`. It checks standing space, pickup exclusions,
+reach, chest lids and sight lines through known full blocks. Use `{ aim: [x,y,z] }` for a specific click point.
+Test the clicks on Fabric: partial blocks such as hoppers can obstruct part of a face.
+
+Use `stockBank` for a rectangular bay. Give the maximum width and depth, the last hopper cell and the stack count.
+The bank uses chest halves or barrels with a common east-facing outlet. `bulkStock` uses the hub's fixed water
+ring for up to 960 stacks. Its trough shares a wall with the box inlet. `stockLoads(960)` gives `[352,352,256]`.
+For the [packing layouts and limits](designs/farm-systems.md), specify a service interval and the rate and
+stack size of each product. `planPacking` sizes hopper lanes and counts partial boxes separately per loader.
+`loadProduct` connects the lanes to the chosen loaders, supplies and storage. `pack` connects existing loaders
+to separate chests or the carving console. The console includes the return lift and the 51-box stop.
+
+### Flow and acceptance
+
+Use `supply` at an operator input and `receive` at the final containers. Pass both halves of a double chest.
+`splitFlow` pools its inputs and splits demand across primed taps. Only excess arrives at the overflow port.
+The equal split estimates steady operation. It does not predict which tap fills first.
+For several outlets of one recipe, assign each a `share` of the inputs. The sum cannot exceed one.
+`craftOverflow` sends unused ingredients to an outlet. A `delivers` entry records a headline rate separately.
+
+Use `group(name, cells)` on a component or `instance.group(parentName, localGroupOrPort)` in a parent.
+`groupCells(resolved, name)` returns the actual positions after placement. Groups survive rotation, reflection and
+`internal()`. Use `downstream` to follow a hopper path. Measure finished products separately from work in progress.
+
+`operation` in `@redstack/testing` builds the linked guide, loading list, startup actions and service cycle.
+The stock list counts inserted, dropped and thrown items. Add the player's inventory separately.
+`verify` takes independent acceptance checks. `operatingTests` generates cold start, steady production, idle,
+starvation and refill, stop and resume, full storage, contamination, operator, endurance, chunk reload and restart cases.
+See `hubOperation` and `hubCycles` in [the hub](../examples/src/pumpkin-carving-hub-v2.ts).
+Use `combined-stock` for a 1:1 conversion such as three cane to three paper. Missing readings fail even when
+the expected count is zero. A scenario without expectations reports `MEASURED` and cannot prove a release by itself.
+
+### Build an extension
+
+`extension(before, after, { axis: 0 })` computes an X slice. Omit `axis` to use the smallest changed box.
+It returns `slice`, `offset`, `replace`, `inventories`, `changed` and `verify`. Empty the listed containers before
+an `All` paste. `None` writes only into air. The helper replays the paste and compares block states and block data
+with the target. Use `verify(old, next, shift)` on later sizes before reusing a slice at a new offset.
+See the [name tag example](../examples/src/name-tag-hub-add-cell.ts).
+
 **Squeeze: the same parts in a smaller box.** `redstack squeeze <scenarios.js> <name> [name...]` moves whole parts closer together and keeps a move only while nothing breaks. It changes the design, not a schematic, and prints the changes for the source (`CompostCell#1: .at([12, -1, 6]) → .at([1, -1, 0])`, a layout `box`).
 
 - **What moves:** a part placed with `.at`, together with what is docked onto it (`to()`, `attach`, `offsetFrom`) and what a `connect` ties to it. Routes and wires are laid again after each move. For parts that the layout search places, squeeze gives the search a box with one face pulled in by a cell.

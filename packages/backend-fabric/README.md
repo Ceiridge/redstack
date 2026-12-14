@@ -6,12 +6,12 @@ Runs test scenarios on a real Minecraft server (Fabric + Carpet), controlled ove
 
 ```bash
 pnpm build
-pnpm server setup ../redstack-server --accept-eula   # downloads pinned, checksum-verified files
-pnpm server start ../redstack-server
+pnpm run server setup ../redstack-server --accept-eula   # downloads pinned, checksum-verified files
+pnpm run server start ../redstack-server
 cp ../redstack-server/.env .env                       # RCON settings for the CLI
 pnpm test:game                                        # all scenarios in examples/
 pnpm test:game hopper-line-throughput                 # a single one
-pnpm server stop ../redstack-server
+pnpm run server stop ../redstack-server
 ```
 
 `--accept-eula` records that you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
@@ -53,7 +53,7 @@ Use fixed shifts without `--converge` or `measure.collect`.
 pnpm test:game hub2-chunk-reload hub2-server-restart --server-dir ../redstack-server
 ```
 
-Use the local instance from `pnpm server start`. `--server-dir` or `REDSTACK_SERVER_DIR` enables the restart test.
+Use the local instance from `pnpm run server start`. `--server-dir` or `REDSTACK_SERVER_DIR` enables the restart test.
 The script checks the local settings and waits for the old process to exit.
 Without that directory the backend skips the restart test.
 

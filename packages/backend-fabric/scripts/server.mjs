@@ -137,7 +137,7 @@ async function restart() {
     throw new Error("The selected Fabric test directory does not match the local RCON settings.");
   }
   const pid = Number(readFileSync(join(dir, "server.pid"), "utf8"));
-  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Start the test instance with pnpm server start first.");
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Start the test instance with pnpm run server start first.");
   process.kill(pid, 0);
   await stop();
   for (let i = 0; i < 300; i++) {

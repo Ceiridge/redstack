@@ -23,6 +23,19 @@ Each level checks the next: measurements calibrate the components' rate models, 
 
 ## Phases
 
+### Farm automation
+
+- [x] Separate measurements from tests. Check for missing samples and compare the actual release fixtures.
+- [x] Export named cell groups for nested components and follow hopper paths.
+- [x] Model shared supplies, recipe shares and delivered outputs for the name tag hub, sugar cane shuttle and kelp factory.
+- [x] Generate standard [operating tests](CONCEPTS.md#flow-and-acceptance) with independent acceptance checks.
+- [x] Derive the hub guide, supply list, startup and service from an operating plan.
+- [x] Size stock banks, hopper lanes, loaders and box storage from demand.
+- [x] Search reflections, relative positions, footprint and height. Enforce size, block and frame limits.
+- [x] Generate operator floors around routes and check standing space, walking access and click targets.
+- [x] Derive expansion slices, select the paste mode and replay the block changes.
+- [x] [Search parameter grids](OPTIMIZATION.md) and compare measured delivery, space and tick time.
+
 Each phase has an exit criterion. A phase is done when it is met.
 
 ### Phase 0 – Evaluate Nucleation ✅
@@ -75,7 +88,7 @@ The router places transport between fixed components. Choosing the positions and
 **Exit:** for a price list the optimizer proposes a plan that respects account and mob cap limits.
 
 ### Phase 3 – Test environments ✅ (first backend)
-- [x] Fabric + Carpet server, pinned and checksum-verified, set up by script (`pnpm server setup`)
+- [x] Fabric + Carpet server, pinned and checksum-verified, set up by script (`pnpm run server setup`)
 - [x] RCON control, frozen game + `tick sprint`, sampling against actual game time
 - [x] Carpet fake player for random ticks, catch floor for lost items, backed-up hopper detection
 - [x] `redstack test`, JSON reports, comparison against the flow model
