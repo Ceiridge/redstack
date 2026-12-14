@@ -26,6 +26,9 @@ Open `out/cactus-farm.html` to explore the farm layer by layer. **Operate** show
 
 `pnpm assets` downloads the textures and 3D viewer. Skip it for the isometric plan alone.
 
+With the [local Fabric server](packages/backend-fabric/README.md) running, use `pnpm release:hub` or `pnpm release:station`.
+Redstack tests the exported file in Minecraft. It writes the [viewer and test reports](docs/CLI.md#publish-the-carving-builds) beside the schematic.
+
 ## Move a part. Let redstack reconnect it.
 
 In the [water composter](examples/src/water-composter.ts), change `receiver` to move the composter. The router builds the water channel to its new position.
@@ -49,7 +52,8 @@ The flow model predicts **351.9 bone meal/h**. Three Fabric runs measured **352 
 | Design a farm | [Components](docs/COMPONENTS.md) · [Routing and layout](docs/CONCEPTS.md) · [Examples](examples/src) |
 | Check a build or export a schematic | [Commands](docs/CLI.md) · [Fabric setup](packages/backend-fabric/README.md) |
 | Find out why a farm loses items | [Cactus collectors](docs/experiments/cactus.md) · [Water streams](docs/experiments/water-streams.md) |
-| Compare designs | [Build costs and profit](docs/ECONOMY.md) · [Benchmarks](docs/experiments/donut-benchmarks.md) |
+| Compare designs | [Rank variants and compare runs](docs/OPTIMIZATION.md) · [Build costs and profit](docs/ECONOMY.md) |
+| Plan transport and placement | [Water routes and lifts](docs/designs/water-routing.md) · [Server settings and AFK coverage](docs/SERVER-PROFILES.md) |
 | Build redstone logic | [Gates, buses and timing](docs/LOGIC.md) · [Game mechanics](docs/MECHANICS.md) |
 | Contribute | [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/PLAN.md) · [Guidelines](AGENTS.md) · [Security](docs/SECURITY.md) |
 

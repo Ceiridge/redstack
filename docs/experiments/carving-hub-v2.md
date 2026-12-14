@@ -312,3 +312,5 @@ Both `hub2-chunk-reload` and `hub2-server-restart` delivered 1,728 packed seeds 
 The tests accounted for 110 boxes at both boundaries. The 14-hour test repeated the four counts in each column above.
 Fabric measured 0.339 ms/tick on the source build and 0.305 ms/tick on the settled file.
 All 17 scenarios passed on the exported hub. Each test used the same file at data version 4790.
+The [station release](../CLI.md#publish-the-carving-builds) passed all eight scenarios on its exported file.
+In 72,001 ticks the station averaged 4,500 carved pumpkins/h and 18,000 seeds/h at 0.288 ms/tick.

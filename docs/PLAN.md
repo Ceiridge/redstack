@@ -37,6 +37,7 @@ Each phase has an exit criterion. A phase is done when it is met.
 - [x] Components placed by relations, typed ports (items, fluid, signal, bus), reserved cells
 - [x] Assemblies: docking via ports (`attach`), rows, connections
 - [x] Static checks
+- [x] Detect steady hopper locks, blocked outlets and missing drains. Check inventory access and [filter power near pistons](COMPONENTS.md).
 - [x] One concept: components nest; `to()` docking, `expose`, `line`/`fill`, `keepClear`, callable component types
 - [x] Materials with tags (vanilla and `#redstack:*`), overrides per assembly, checked against the block table
 - [x] Block-state validation against Minecraft's block data (via Nucleation)
@@ -52,7 +53,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Exact branch and bound (router in the loop) with improvement moves when the budget runs out; reports proven-optimal vs best-found
 - [x] Rigid groups: components docked onto a free one (`to`, `attach`, `offsetFrom`) move and turn with it, and the search sees their blocks
 - [ ] SAT/CP-SAT backend behind the same model for larger instances (dependency policy applies), and a proof of optimality for more than toy sizes
-- [ ] Extend the level water router to slopes and multiple taps. Add routes that use `DropperElevator`.
+- [x] Route [water](designs/water-routing.md) around obstacles and down steps. Feed multiple taps or dock a `DropperElevator` with `routeUp`.
 - [ ] Optimal Steiner trees for small collectors (exact search) instead of the greedy heuristic
 
 ### Phase 2 – Flow model ✅
@@ -87,10 +88,11 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Build mc-tick in CI and require the hopper and redstone scenarios to pass.
 - [ ] Run the test server in a container without network access. The Horizon pool already runs scenarios in parallel.
 - [x] Run multiple shifts on one Fabric build. Keep the player inventory and return empty boxes. Check the stock and production per shift.
-- [ ] Chunk reload and server restart as test actions. Check that the machine resumes with the same stock and filter settings.
-- [ ] Let `release` settle a build and run the scenarios against that exact file. The carving examples do this in [separate steps](CLI.md#publish-the-carving-builds).
+- [x] Test [chunk reload and server restart](experiments/carving-hub-v2.md#recovery-after-a-reload) on Fabric. Count packed output and stock after each shift.
+- [x] [Settle and replay](CLI.md#publish-the-carving-builds) the exported file with `release --settle`. Record the file hash.
 - [x] Run redstone testbenches on mc-tick with `traceSignals`. See the separate redpiler goal below.
-- [ ] Paper backend with server profiles
+- [x] Check [server profiles and AFK chunk coverage](SERVER-PROFILES.md) offline with `preflight`.
+- [ ] Measure profile assumptions on a Paper backend.
 
 **Exit reached:** a component test runs with one command, produces JSON and fails when the measurement deviates from the flow model.
 
@@ -102,7 +104,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Choose a 3D camera angle for repeatable screenshots. The README figure shows single- and multi-ingredient crafting rows.
 - [x] Colours and shapes from block facts instead of a hard-coded table
 - [x] Events from in-game tests in the viewer (`--report`: backed-up hoppers, lost items, failed expectations in place)
-- [ ] Compare two saved test reports in the viewer. Show changes in output, server time per tick and lost items. `compare` compares designs. `squeeze` checks rates against a baseline.
+- [x] Compare two [saved test reports](OPTIMIZATION.md) in the viewer and CLI. Show rates, server time per tick and ground items.
 
 **Exit reached:** on a deliberately broken farm (`examples/src/debugger-demo.ts`) every fault is visible immediately.
 
@@ -127,7 +129,7 @@ The router places transport between fixed components. Choosing the positions and
     - ice (items sliding on packed/blue ice; whether ice under a water stream helps is to be measured)
     - minecarts: chest/hopper minecarts for long distances and batches; a hopper minecart pulls 20 items/s from a container above (Java), unloading stays the bottleneck
     - dropper chains and bubble columns for going up
-  - [ ] Transport mode per route, chosen by the coder (`via`); the router lays it out within that mode's rules (water only level or downhill, a source every ≤ 8 blocks, transition gadgets such as stream → collector), and the flow model checks capacity ≥ flow. Picking the mode automatically stays an optional later step
+  - [x] Choose hopper or water transport with `via`. Check the route capacity with the flow model.
   - donut.build: its terms forbid scraping and its download endpoint blocks bots, so schematics are downloaded by hand and analysed with `redstack inspect` / `schematicComponent`; originals are not committed
 - [ ] Component docs written for AIs too: ports, rates, limits, known traps
 - [ ] Loop: write → stage 0 → stage 1 → test → repair
@@ -176,7 +178,7 @@ Work, in this order:
   periodic tile that the chosen harvester and collector can serve, found by exhaustive search over small tiles.
 
 ### Phase 6 – Discovery
-- [ ] Parameter search over variants (flow model pre-filters, the test server scores)
+- [x] [Rank named variants](OPTIMIZATION.md) with `search`. Filter by flow and footprint before measuring on the test server.
 - [ ] Mechanism catalogue: ways the game produces items, with references to the (unobfuscated since 26.1) source code
   - [x] Mechanics tables generated from the running game: per-block push reaction, conduction, vibration occlusion, physics; item stack sizes and durability; vibration frequencies; timing constants with their source in the game code (`@redstack/mechanics`, [MECHANICS.md](MECHANICS.md))
   - [ ] Use them in the checks and components that still hard-code these facts
@@ -215,6 +217,7 @@ Work, in this order:
 - [x] Link the Operate steps to block notes in both carving designs. Show the settled blocks and count only construction materials.
 - [x] Fit the ring into 11 × 14 × 11 at 520 blocks. Fill both seed filters from a starter chest. The 960 stacks now need seven minutes between rounds.
 - [x] Run [four shifts](experiments/carving-hub-v2.md#four-shifts) on one build and repeat on the settled file. Test every drain and return boxes with the filter active.
+- [x] Move the filter lock away from the loader piston. The hub now uses 518 blocks. The station uses 210.
 
 The aim: farm schematics so good that they can be published to acclaim. Two qualities count besides profit:
 
@@ -247,6 +250,6 @@ Work:
 
 ## Next steps
 1. Prices: keep importing the owner's `/orders` and `/worth` captures (`redstack market import`); a public price history is not needed
-2. Extend `route(…, { via: "water" })` beyond level point-to-point channels: downhill routes, more than one bend and multiple taps.
+2. Measure the capacity of generated water routes with several drains under continuous load.
 3. Mirrored variants as options in the layout search (`free({ mirror: true })`)
 4. Water-based collection and transport modes in the router, our own TNT-duper module
