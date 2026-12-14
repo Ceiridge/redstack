@@ -14,7 +14,7 @@ import { loadScenarios } from "./test-command.js";
 import { machineCalibration } from "./machine-calibration.js";
 import { buildFigures } from "./compare-command.js";
 import { checkedFarm, marketInputs, processors, rankFarms } from "./profit-command.js";
-import { moduleTarget } from "./targets.js";
+import { moduleTarget, targets } from "./targets.js";
 import type { Options } from "./help.js";
 
 const scale = (rates: ItemRates, factor: number) => Object.fromEntries(Object.entries(rates).map(([id, n]) => [id, n * factor]));
@@ -52,7 +52,11 @@ export function measuredReference(design: ResolvedAssembly, p: Process, trial: S
     || !verifiedPass(trial, "fabric-carpet", report)) {
     throw new Error("Run a fresh passing Fabric test of this exact module and trial.");
   }
-  if (trial.requires.includes("random-ticks") && trial.repeats < 3) throw new Error("Use at least three independent runs for random growth.");
+  if (trial.requires.includes("random-ticks")) {
+    if (trial.repeats < 3) throw new Error("Use at least three independent runs for random growth.");
+    const speed = trial.world.gamerules?.random_tick_speed ?? trial.assembly.env.randomTickSpeed;
+    if (Number(speed) !== VANILLA_26_3.randomTickSpeed) throw new Error("Measure growth at the discovery rate of 3 random ticks per section.");
+  }
   const outputsPerHour: Record<string, number> = {};
   for (const item of Object.keys(p.outputsPerHour)) {
     const observed = report.summary[item]?.mean;
@@ -80,7 +84,7 @@ export function suppliedSources(sources: FarmSource[], supplier: Process, maxUni
     return [{ ...s, id: `${supplier.id}+${s.id}`, unit: `one ${supplier.id} feeding ${Math.ceil(active)} crop unit(s)`,
       inputsPerHour, outputsPerHour: scale(s.outputsPerHour, active), basis: "estimate" as const,
       playerActionsPerHour: (s.playerActionsPerHour ?? 0) * active,
-      evidence: `${supplier.id} flow model: ${fmt(available)} ${item}/h. Use ${fmt(need * active)}/h. ${s.evidence}`,
+      evidence: `${supplier.id} ${supplier.source?.kind === "measured" ? "Fabric measurement" : "flow model"}: ${fmt(available)} ${item}/h. Use ${fmt(need * active)}/h. ${s.evidence}`,
       requirements: [...s.requirements, "Test the feed route and initial stock. Store any unused feed separately."],
       supply: { id: supplier.id, item, available, used: active * need, spare: available - active * need,
         cropUnits: Math.ceil(active), duty: active / Math.ceil(active) } }];
@@ -215,20 +219,23 @@ export async function discoverCommand(target: string, o: Options) {
   if (o.kills && (o.units || o.supply || target !== "all")) throw new Error("Use --kills alone for one observed mob site.");
   let sources = o.kills ? [killSource(game, o.kills)] : catalog.filter(s => target === "all" || s.id === target);
   if (!sources.length) throw new Error(`Unknown source ${target}. Run redstack discover list.`);
-  const supplier = o.supply ? await checkedFarm(moduleTarget(o.supply)) : undefined;
-  if (supplier) {
-    sources = suppliedSources(sources, supplier.process, study.units);
-    study.units = 1;
-  }
-  const built = o.against ? await checkedFarm(moduleTarget(o.against)) : supplier;
+  const supplierPath = o.supply && moduleTarget(o.supply);
+  const referencePath = o.against ? moduleTarget(o.against) : supplierPath;
+  const built = referencePath ? await checkedFarm(referencePath) : undefined;
   let measurement;
   if (o.report) {
-    if (!o.against || !built) throw new Error("Use --report with --against <module>.");
+    if (!referencePath || !built) throw new Error("Use --report with --against <module> or --supply <module>.");
     const report = readReport(o.report) as TestReport & { trial?: string; scenarioKey?: string };
-    const trials = await loadScenarios(moduleTarget(o.against).split("#")[0]!);
+    const suite = await targets("test", (o.against ?? o.supply!).split("#")[0]!, [], {});
+    const trials = await loadScenarios(suite.target);
     if (!report.trial || !Object.hasOwn(trials, report.trial)) throw new Error("Run redstack test on the reference module to record a matching trial.");
     built.process = measuredReference(built.design, built.process, trials[report.trial]!(), report);
     measurement = { report: o.report, trial: report.trial, summary: report.summary, ...reportMetrics(report) };
+  }
+  if (supplierPath) {
+    const supplier = supplierPath === referencePath && built ? built : await checkedFarm(supplierPath);
+    sources = suppliedSources(sources, supplier.process, study.units);
+    study.units = 1;
   }
   const processes = sources.map(s => hypothesis(s, study.recovery));
   if (built) processes.push(built.process);

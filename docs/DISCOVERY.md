@@ -36,7 +36,9 @@ The last four commands use the local `out/donut-market.csv` capture.
   `--hand-actions` sets an hourly budget for these tasks instead. Allow for travel between plants.
 - `--supply` uses one built bone meal farm. The crop can run only as fast as the farm delivers meal.
   The report gives the active fraction of each crop unit in `source.supply.duty`.
-  The supplier alone is the default reference. The model gives no credit for unused feed.
+  The supplier alone is the default reference. With `--report`, its measured output also limits the crop.
+  If you name a different `--against` build, the report applies to that build instead.
+  The model gives no credit for unused feed.
 - `--kills` takes the observed hourly rate for one site. The example uses a hypothetical rate.
   The [entity tables](ENTITY-LOOT.md) give mean drops per qualifying kill. They give no spawn rate.
 - `--against` uses the reference farm's own flow model. The comparison includes available processing for both sides.
@@ -63,11 +65,12 @@ Buying the pumpkin costs 96. Only home-grown pumpkins gain 15 each from processi
 The first study assumed wet farmland under every fruit. That put pumpkins first.
 The [Fabric probe](experiments/pumpkin-harvest.md) showed why the result did not hold.
 The soil turns to dirt before the observer fires. The working design uses four mud sites per stem.
-Four stems delivered 52 ± 7 pumpkins/h in three Fabric runs. The corrected model predicts 52.73.
+Four stems delivered 52 ± 7 pumpkins/h in the first three Fabric runs.
+After the pause fix they delivered 56.22 ± 3.01 in three more runs. The corrected model predicts 52.73.
 
 At 90% recovery the model gives 9,967 pumpkins/h from 840 mature stems.
 One crafter handles 2,000 pumpkins/h. It delivers 8,000 seeds/h.
-Five crafters would run at 99.7% load. The estimate is 956,812.50/h.
+The model puts five crafters at 99.7% load. The estimate is 956,812.50/h.
 The [shuttle](experiments/sugar-cane-shuttle.md) gives 1,137,780/h at the same prices. Keep the shuttle.
 
 Try a larger design budget:
@@ -81,7 +84,9 @@ pnpm redstack all craft:pumpkin_seeds~3
 The model needs at least 999 stems to beat the shuttle at 90% recovery.
 The full build must deliver more than 11,851.875 pumpkins/h to do so.
 At 1,100 stems the study proposes two rows with seven crafters at 93.2% load.
-The output needs 153 shulker boxes for five hours. The projected profit is 1,252,968.75/h.
+The average harvest needs two hopper lines into the distributor. The seeds need at least six lines out.
+At full speed each local output chest fills in 0.432 hours. Connect the drains before a five-hour run.
+The output needs 153 shulker boxes for those five hours. The projected profit is 1,252,968.75/h.
 The study does not prove that the stems and transport fit at one AFK site.
 
 ## Turn the study into a test
@@ -89,7 +94,7 @@ The study does not prove that the stems and transport fit at one AFK site.
 1. Write the harvest cell and the assembly in TypeScript. See [cane-harvest.ts](../examples/src/cane-harvest.ts).
 2. Check two built sizes with `pnpm redstack compare cane-harvest#small cane-harvest`.
 3. Test collection with fully grown plants. Check the pause and restart separately.
-4. Measure natural growth on Fabric. Use at least three repeats.
+4. Measure natural growth on Fabric. Use at least three repeats at random tick speed 3.
 5. Compare the next idea against that measurement.
 
 ```sh

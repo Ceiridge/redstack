@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { it } from "node:test";
 import { assembly } from "@redstack/core";
 import type { Process, Quote } from "@redstack/economy";
@@ -6,6 +10,8 @@ import { type FarmSource, gameDataFromFiles } from "@redstack/recipes";
 import { evaluateExpectations, scenario, summarize } from "@redstack/testing";
 import { availableScrap, discover, killSource, measuredReference, suppliedSources } from "./discover-command.js";
 import { scenarioKey } from "./test-cache-key.js";
+import { loadScenarios } from "./test-command.js";
+import { moduleTarget } from "./targets.js";
 
 const cane = "minecraft:sugar_cane", paper = "minecraft:paper";
 const game = gameDataFromFiles("26.3", new Map([
@@ -81,6 +87,31 @@ it("throttles fed crops to the supplier's net surplus and retains its costs", ()
   assert.throws(() => suppliedSources([s], supplier, 1), /compatible/);
 });
 
+it("uses the same measured supply for the baseline and the crop with a shared scenario module", async t => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const jar = process.env.REDSTACK_GAME_JAR ?? resolve(root, "../redstack-server/server/versions/26.3/server-26.3.jar");
+  if (!existsSync(jar)) return t.skip("Set REDSTACK_GAME_JAR to the 26.3 game JAR.");
+  const dir = mkdtempSync(join(tmpdir(), "redstack-supply-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "fixture.json");
+  const trial = (await loadScenarios(moduleTarget("scenarios")))["compact-moss"]!();
+  const meal = "minecraft:bone_meal";
+  const runs = [299, 300, 301].map((n, run) => ({
+    run, ticks: trial.durationTicks, wallClockMs: 42, events: [], measuredPerHour: { [meal]: n },
+    samples: [{ tick: 0, stored: { [meal]: 0 } }, { tick: trial.durationTicks, stored: { [meal]: n } }],
+  }));
+  writeFileSync(file, JSON.stringify({
+    trial: "compact-moss", scenario: trial.name, scenarioKey: scenarioKey(trial), backend: "fabric-carpet", schemaVersion: 1,
+    startedAt: "2026-12-01T00:00:00Z", runs, summary: summarize(runs), expectations: evaluateExpectations(trial, runs), passed: true,
+  }));
+  const output = execFileSync(process.execPath, [join(import.meta.dirname, "main.js"), "discover", "source:kelp/bonemeal",
+    "--supply", "compact-moss", "--report", file, "--prices", "examples/prices/workshop.json", "--json"],
+    { cwd: root, env: { ...process.env, REDSTACK_GAME_JAR: jar }, encoding: "utf8", timeout: 30000 });
+  const study = JSON.parse(output) as ReturnType<typeof discover>;
+  assert.equal(study.benchmark?.outputs[meal], 300);
+  assert.equal(study.candidates[0]?.outputs["minecraft:kelp"], 300);
+});
+
 it("keeps supplied equipment for recycling without manufacturing scrap and retains the better incumbent", () => {
   const tool = "minecraft:iron_axe";
   const smelts = [{ id: "scrap", kind: "smelting", inputs: [{ options: [tool, "minecraft:iron_sword"], count: 1 }],
@@ -110,6 +141,10 @@ it("uses repeated matching production evidence and rejects stale layouts, single
   assert.throws(() => measuredReference(design, reference, trial, { ...pass, scenarioKey: "stale" }), /fresh/);
   assert.throws(() => measuredReference(design, reference, trial, { ...pass, summary: {} }), /fresh/);
   assert.throws(() => measuredReference(design, reference, { ...trial, repeats: 1 }, measure(1)), /three/);
+  const accelerated = { ...trial, world: { ...trial.world, gamerules: { random_tick_speed: 96 } } };
+  assert.throws(() => measuredReference(design, reference, accelerated, {
+    ...pass, scenarioKey: scenarioKey(accelerated),
+  }), /3 random ticks/);
 });
 
 it("splits seven required crafters into checked four- and three-lane rows with separate outputs", () => {
