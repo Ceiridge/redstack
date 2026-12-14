@@ -311,6 +311,17 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   };
   const evaluation = evaluatePlan(plan, ctx);
   let friction = 0;
+  // A branch can force a machine on, then exclude the farm feeding it.
+  // At the node limit the incumbent may still include that idle hardware.
+  // Check its full price against the solver, but return the lean installation.
+  let idleCost = 0;
+  if (r.status === "limit") {
+    for (const { j, work } of setups.values()) {
+      const seconds = work.reduce((s, [k, t]) => s + x[k]! * t, 0);
+      const required = seconds > 0 ? Math.max(1, Math.ceil((seconds - 1e-6) / 3600)) : 0;
+      idleCost -= Math.max(0, x[j]! - required) * c[j]!;
+    }
+  }
   if (o.buildTime) {
     const { hours, available } = o.buildTime;
     if (installations(ctx, plan).reduce((sum, u) => sum + u.count * hours(u.process), 0) > available + 1e-6) {
@@ -320,6 +331,12 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   if (o.installation?.length) {
     const units = installations(ctx, plan);
     friction = Math.max(0, ...o.installation.map(line => units.reduce((s, u) => s + line.cost(u.process) * u.count, line.intercept)));
+    if (r.status === "limit") {
+      const installed = [...counts.filter(x => !x.p.recipe), ...setups.values()];
+      const charged = Math.max(0, ...o.installation.map(line =>
+        installed.reduce((sum, { p, j }) => sum + line.cost(p) * x[j]!, line.intercept)));
+      idleCost += Math.max(0, charged - friction);
+    }
   }
   if (o.handling) {
     const amount = Object.entries(evaluation.netItemsPerHour).reduce((n, [i, v]) => n + Math.abs(v) * o.handling!.perItem(i), 0);
@@ -336,8 +353,9 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   for (const [i, target] of Object.entries(o.demand ?? {})) {
     if ((evaluation.netItemsPerHour[i] ?? 0) + 1e-6 < target) throw new Error(`Plan verification failed: unmet target for ${i}.`);
   }
-  if (error || Math.abs(objective - r.value!) > 1e-6 * Math.max(1, Math.abs(objective))) {
-    throw new Error(`Plan verification failed: ${error?.message ?? "the item balance differs from the solver objective"}.`);
+  const expected = r.value! + idleCost;
+  if (error || Math.abs(objective - expected) > 1e-6 * Math.max(1, Math.abs(objective))) {
+    throw new Error(`Plan verification failed: ${error?.message ?? `the item balance (${objective}) differs from the solver objective (${expected})`}.`);
   }
   return { plan, evaluation, objective, optimal: r.status === "optimal" };
 }

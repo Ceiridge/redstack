@@ -95,6 +95,26 @@ function bruteForce(ctx: EvaluationContext, max: number): number {
 }
 
 describe("optimizePlan", () => {
+  it("removes a forced but idle machine from a budget-limited incumbent without certifying it", () => {
+    const site = { needsPlayerNearby: true };
+    const ps: Process[] = [
+      { id: "ore", name: "ore", site, inputsPerHour: { fuel: 4 }, outputsPerHour: { ore: 8 } },
+      { id: "main", name: "main", site, inputsPerHour: { ore: 1 }, outputsPerHour: { main: 1 },
+        recipe: { id: "main", station: "craft", seconds: 300, basis: "estimate" } },
+      { id: "spare", name: "spare", site, inputsPerHour: {}, outputsPerHour: { spare: 30 } },
+    ];
+    const ctx: EvaluationContext = { accounts: 1, processes: new Map(ps.map(p => [p.id, p])),
+      sites: new Map([["x", { id: "x", name: "x", kind: "afk", needsAccount: true,
+        machineLimits: { craft: 2 }, processingSeconds: { craft: 7200 }, machineMaterials: { craft: { fuel: 1 } } }]]),
+      quotes: new Map([["main", quote("main", 10)], ["spare", quote("spare", 1)],
+        ["fuel", { ...quote("fuel", undefined, 1), maxBuyPerHour: 3 }]]) };
+    const result = optimizePlan(ctx, { maxCountPerProcess: 1, maxFarms: 1, maxNodes: 4, horizonHours: 1,
+      installation: [{ intercept: 0, cost: p => p.recipe ? 10 : 0 }] });
+    assert.equal(result.optimal, false);
+    assert.equal(result.objective, 30);
+    assert.deepEqual(result.plan.entries, [{ processId: "spare", siteId: "x", count: 1 }]);
+  });
+
   it("installs whole machines per recipe and amortizes the installed hardware only", () => {
     const farm: Process = { id: "farm", name: "farm", inputsPerHour: {}, outputsPerHour: { cane: 30 }, site: { needsPlayerNearby: true } };
     const jobs: Process[] = ["paper", "book"].map((item, i) => ({
