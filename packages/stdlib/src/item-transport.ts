@@ -62,12 +62,11 @@ export const FlatStream = component(
       c.block(solid()).at([0, 0, length]);
     } else c.output("out", [0, 0, length], { item, description: "Loose items leaving the stream's end." });
     for (const [i, z] of taps.entries()) c.output(`tap${i}`, [0, -2, z], { item, description: `Items the floor hopper at cell ${z} takes, into the container below it.` });
-    if (!end) c.passes("in", "out", 72_000, "estimate", "One-wide stream; the ItemStream joints passed 71,640 items/h.");
+    const inputs = open.length ? ["in", "drop"] : ["in"];
     if (taps.length) {
       const outlets = taps.map((_, i) => `tap${i}`);
-      c.splitFlow("in", outlets, hopperItemsPerHour(c.env) * contents);
-      if (open.length) c.splitFlow("drop", outlets, hopperItemsPerHour(c.env) * contents);
-    }
+      c.splitFlow(inputs, outlets, hopperItemsPerHour(c.env) * contents, end && !gate ? undefined : "out");
+    } else if (!end || gate) c.splitFlow(inputs, ["out"], 72_000 * contents);
   },
 );
 
@@ -158,13 +157,12 @@ export const BubbleLift = component(
     if (hole) c.input("drop", [2, height + 1, 0], { item, optional: true, description: "Loose items dropped through the hole in the roof into the run." });
     if (exit === "gate") {
       c.output("out", [3, height - 1, 0], { item, description: "Loose items falling below the top gate." });
-      c.passes("in", "out", 72_000, "estimate", "Stacks of items ride the column; no hopper limits the exit.");
-      if (hole) c.passes("drop", "out", 72_000, "estimate", "Dropped items ride the run to the gate.");
+      c.splitFlow(hole ? ["in", "drop"] : "in", ["out"], 72_000 * contents);
     } else {
       const target: [number, number, number] = into === "down" ? [2, height - 2, 0] : [2, height - 1, into === "north" ? -1 : 1];
       c.output("out", target, { item, description: "The hopper at the top puts the items into a container here." });
-      c.passes("in", "out", 9_000 * contents, "game-mechanic", `The top hopper takes 2.5 items/s${contents > 1 ? ` (full boxes of ${contents})` : ""}.`);
-      if (hole) c.passes("drop", "out", 9_000 * contents, "game-mechanic", "The top hopper takes 2.5 items/s.");
+      if (hole) c.splitFlow(["in", "drop"], ["out"], hopperItemsPerHour(c.env) * contents);
+      else c.passes("in", "out", hopperItemsPerHour(c.env) * contents, "game-mechanic", `One top hopper${contents > 1 ? ` (full boxes of ${contents})` : ""}.`);
     }
   },
 );
@@ -227,7 +225,7 @@ export const MeteredInput = component(
     c.input("hold", [-5, 1, 0], { kind: "signal", optional: true, description: "Power into the clock's block stops the droppers, e.g. while the lane behind overflows." });
     c.input("in", chests, { item, description: "Chests to empty an inventory into." });
     c.output("out", [0, 0, droppers + 1], { item, description: "Loose items leaving the stream." });
-    const perHour = droppers * (72_000 / torchClockPeriod(12));
+    const perHour = droppers * Math.min(hopperItemsPerHour(c.env), 72_000 / torchClockPeriod(12));
     c.passes("in", "out", perHour * contents, "game-mechanic", `${droppers} dropper(s), one item per clock pulse each, fed by one hopper each${contents > 1 ? ` (full boxes of ${contents})` : ""}`);
     if (operator) {
       c.note(`Empty inventories of ${item.replace("minecraft:", "").replace(/_/g, " ")} into these chests: up to ${perHour.toLocaleString("en-US")} per hour go on.`, chests[0]);

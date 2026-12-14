@@ -109,7 +109,8 @@ export type RateDecl =
       /** Brought in from outside the design (a chest a player refills): an input for the economy, not a product */
       readonly external?: boolean;
     })
-  | (RateMeta & { readonly type: "passes"; readonly from: string; readonly to: string; readonly maxPerHour: number; readonly share?: number; readonly excessAbove?: number })
+  | (RateMeta & { readonly type: "passes"; readonly from: string; readonly to: string; readonly maxPerHour: number;
+      readonly share?: number; readonly excessAbove?: number; readonly pool?: readonly string[]; readonly afterCrafts?: boolean })
   | (RateMeta & { readonly type: "stores"; readonly port: string; readonly capacityItems: number })
   /**
    * Uses up `item`. Without `port` it is bought in from outside (an input for the economy). With `port`, the items
@@ -1076,12 +1077,22 @@ export class ComponentBuilder {
   }
 
   /** Steady-state estimate for identical taps after their buffers fill. */
-  splitFlow(from: string, taps: readonly string[], capacity: number, overflow?: string): void {
-    if (!taps.length || !(capacity > 0) || new Set(taps).size !== taps.length) throw new Error("Specify distinct taps and positive capacity.");
-    for (const to of taps) this.#rates.push({ type: "passes", from, to, share: 1 / taps.length,
+  splitFlow(input: string | readonly string[], taps: readonly string[], capacity: number, overflow?: string): void {
+    const sources = typeof input === "string" ? [input] : input;
+    if (!sources.length || new Set(sources).size !== sources.length || !taps.length || !(capacity > 0)
+      || new Set(taps).size !== taps.length || (overflow && taps.includes(overflow))) {
+      throw new Error("Specify distinct inputs, taps and overflow, and positive capacity.");
+    }
+    const from = sources[0]!, pool = sources.slice(1);
+    for (const to of taps) this.#rates.push({ type: "passes", from, pool, to, share: 1 / taps.length,
       maxPerHour: capacity, basis: "estimate", note: "Equal demand after priming." });
-    if (overflow) this.#rates.push({ type: "passes", from, to: overflow, excessAbove: capacity * taps.length,
+    if (overflow) this.#rates.push({ type: "passes", from, pool, to: overflow, excessAbove: capacity * taps.length,
       maxPerHour: Infinity, basis: "estimate", note: "Supply above the combined tap capacity." });
+  }
+
+  /** Remainder of a dedicated ingredient input after all shared recipes have run. */
+  craftOverflow(from: string, to: string): void {
+    this.#rates.push({ type: "passes", from, to, afterCrafts: true, maxPerHour: Infinity, basis: "estimate" });
   }
 
   /** Operator input at the cells of a physical receiver. */
@@ -1147,7 +1158,13 @@ export class ComponentBuilder {
     note?: string,
   ): void {
     if (inputs.length === 0) throw new Error(`${this.name}: crafts needs at least one input.`);
+    if (new Set(inputs.map(i => `${i.from}:${i.item}`)).size !== inputs.length) throw new Error("Combine repeated ingredients at one port into a single perCraft amount.");
     if (craft.share !== undefined && !(craft.share > 0 && craft.share <= 1)) throw new Error("Use an input share in (0, 1].");
+    for (const { from, item } of inputs) {
+      const used = this.#rates.reduce((sum, r) => r.type === "crafts" && r.inputs.some(i => i.from === from && i.item === item)
+        ? sum + (r.share ?? 1) : sum, 0);
+      if (used + (craft.share ?? 1) > 1 + 1e-10) throw new Error(`The recipes at ${from} allocate more than 100% of ${item}.`);
+    }
     this.#rates.push({
       type: "crafts",
       inputs,
@@ -1300,6 +1317,9 @@ export class ComponentBuilder {
       throw new Error(`${this.name}: ${stillUnplaced.length} block(s) without position (${stillUnplaced.map((p) => p.block.id).join(", ")}).`);
     }
     for (const r of this.#rates) {
+      if (r.type === "passes") for (const n of r.pool ?? []) {
+        if (!this.#ports.has(n)) throw new Error(`${this.name}: unknown pooled input "${n}".`);
+      }
       const used =
         r.type === "passes" || r.type === "limit"
           ? [r.from, r.to]

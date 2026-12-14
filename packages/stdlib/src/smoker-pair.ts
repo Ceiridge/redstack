@@ -218,12 +218,10 @@ export const SmokerPair = component(
     c.input("trigger", [0, S2, -2], { kind: "signal", optional: true, description: "A pulse into the dust on the crafters (from z = -2 into x = 0), or the dust of a neighbouring pair through a repeater: every crafter fires on its rising edge." });
     c.output("out", [4, S3, -3], { item: BLOCK, description: "Dried kelp blocks leaving the collection line towards -z." });
     const perSide = 2 * cells;
-    for (const [port, exit] of [["inWest", "exitWest"], ["inEast", "exitEast"]] as const) {
-      c.converts(port, "out", { input: kelp, output: BLOCK, outputPerInput: 1 / 9, maxPerHour: perSide * 720 }, "game-mechanic", `${perSide} smokers × 720 kelp/h`);
-      void exit;
-    }
-    for (const port of ["coalWest", "coalEast"]) {
-      c.converts(port, "out", { input: fuel, output: BLOCK, outputPerInput: 0, maxPerHour: (perSide * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
+    // Both sides have independent fuel. The closed return loop is not a second source of kelp.
+    for (const side of ["West", "East"]) {
+      c.crafts([{ from: `in${side}`, item: kelp, perCraft: 9 }, { from: `coal${side}`, item: fuel, perCraft: 9 / itemsPerFuel }],
+        "out", { output: BLOCK, maxCraftsPerHour: perSide * 720 / 9 }, "game-mechanic", `${perSide} smokers × 720 kelp/h`);
     }
     c.note(`Each smoker holds ${pairStacksPerSmoker(t)} stacks of kelp in its column (${t} barrels): ${((pairStacksPerSmoker(t) * 64) / 720).toFixed(1)} hours of smoking. Each smoker has ${t} intake hoppers, one per tier.`);
   },

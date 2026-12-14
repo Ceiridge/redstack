@@ -172,10 +172,10 @@ export const KelpStemRow = component(
     c.input("blocksEast", [7, 3, -1], { item: "minecraft:bone_block", description: "Bone blocks into the east press (hopper)." });
     // Fabric 26.3, stem-row-7: 7 stems made 101,270 kelp/h from 13,223 bone blocks/h (102,660 with a cut every
     // 78 instead of 70 ticks). Each dispenser's tap hopper caps it at 9,000 bone meal/h.
-    const perSide = Math.min(stems * 101_270 / 14, stems * 9_000);
+    const perSide = Math.min(stems * 101_270 / 14, stems * hopperItemsPerHour(c.env));
     for (const port of ["blocksWest", "blocksEast"]) {
       c.converts(port, "kelp", { input: "minecraft:bone_block", output: kelp, outputPerInput: 9, maxPerHour: perSide / 9 }, "measured",
-        "stem-row-7 on Fabric 26.3: 14,700 kelp/h per stem, one bone meal per kelp");
+        "stem-row-7 on Fabric 26.3: 101,270 kelp/h from seven stems. Each bone block provides nine meal.");
     }
   },
 );
@@ -386,7 +386,6 @@ export const SmokerBank = component(
     }
     if (exit) {
       c.output("overflow", [exitTo, overflowY, cells], { item: kelp, description: `Kelp that found every hopper full, falling down at x=${exitTo}.` });
-      c.passes("in", "overflow", 1_000_000, "estimate", "Whatever the smokers do not take.");
     }
     c.output("out", [[-1, -2, cells], [2, -2, cells]], { item: "minecraft:dried_kelp_block", description: "Loose dried kelp blocks leaving the two streams." });
 
@@ -407,9 +406,11 @@ export const SmokerBank = component(
     c.input("fuelWest", [-1, ly, -1], { item: fuel, description: "Fuel into the hopper on top of the west fuel line." });
     c.input("fuelEast", [2, ly, 0], { item: fuel, description: "Fuel into the hopper on top of the east fuel line." });
     const smokers = 2 * cells;
-    c.converts("in", "out", { input: kelp, output: "minecraft:dried_kelp_block", outputPerInput: 1 / 9, maxPerHour: smokers * 720 }, "game-mechanic", `${smokers} smokers × 720 kelp/h`);
-    c.converts("fuelWest", "out", { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (cells * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
-    c.converts("fuelEast", "out", { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (cells * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
+    c.crafts([{ from: "in", item: kelp, perCraft: 9 },
+      ...["fuelWest", "fuelEast"].map(from => ({ from, item: fuel, perCraft: 4.5 / itemsPerFuel }))],
+      "out", { output: "minecraft:dried_kelp_block", maxCraftsPerHour: smokers * 720 / 9 },
+      "estimate", "Both rows have fuel. The model pools the two fuel inputs.");
+    if (exit) c.craftOverflow("in", "overflow");
     if (buffer > 0) c.note(`Each smoker holds ${stackStacksPerSmoker(buffer)} stacks of kelp in its column (${buffer} barrel(s)): ${((stackStacksPerSmoker(buffer) * 64) / 720).toFixed(1)} hours of smoking.`);
     c.note(`Crafter clock: a pulse every ${crafterPeriod} game ticks, saved ${running ? "running" : "off (flip its lever to start)"}. A crafter with less than nine dried kelp does nothing when fired.`);
   },
@@ -614,8 +615,9 @@ export const SmokerStack = component(
       const outs: Vec3[] = [];
       for (const z of layers > 1 ? [L + 2, -3] : [L + 2]) for (const x of [0, 1]) outs.push([x, bottom - 1, z]);
       c.output("out", outs, { item: "minecraft:dried_kelp_block", description: "Dried kelp blocks leaving the four columns at the bottom." });
-      c.converts("in", "out", { input: kelp, output: "minecraft:dried_kelp_block", outputPerInput: 1 / 9, maxPerHour: smokers * 720 }, "game-mechanic", `${smokers} smokers × 720 kelp/h`);
-      c.converts("fuel", "out", { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (smokers * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
+      c.crafts([{ from: "in", item: kelp, perCraft: 9 }, { from: "fuel", item: fuel, perCraft: 9 / itemsPerFuel }],
+        "out", { output: "minecraft:dried_kelp_block", maxCraftsPerHour: smokers * 720 / 9 },
+        "game-mechanic", `${smokers} smokers × 720 kelp/h; ${itemsPerFuel} items per ${fuel}`);
     } else {
       // One outlet per end: `outEnd` (z = cells + 2) takes the blocks of the layers not turned around (0, 2, …),
       // `outHead` (z = -3) those of the others
@@ -631,6 +633,7 @@ export const SmokerStack = component(
           "estimate", `Shared kelp and fuel in proportion to the ${n} smokers on this outlet.`);
       }
     }
+    c.craftOverflow("in", "overflow");
     if (buffer > 0) c.note(`Each smoker holds ${stackStacksPerSmoker(buffer)} stacks of kelp in its column (${buffer} barrel(s)): ${((stackStacksPerSmoker(buffer) * 64) / 720).toFixed(1)} hours of smoking.`);
     c.note(`Drop kelp into the inlet pocket and ${fuel.replace("minecraft:", "")} onto the two fuel hoppers of the top layer; blocks leave at the bottom.`);
   },

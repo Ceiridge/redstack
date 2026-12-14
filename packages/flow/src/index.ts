@@ -95,6 +95,16 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
   }
 
   const rates = (id: string) => a.instances.get(id)?.template.rates ?? [];
+  function recipe(id: string, r: Extract<RateDecl, { type: "crafts" }>) {
+    const supply = new Map<string, number>();
+    const need = new Map<string, number>();
+    for (const i of r.inputs) {
+      supply.set(i.item, (supply.get(i.item) ?? 0) + (inFlow(id, i.from)[i.item] ?? 0));
+      need.set(i.item, (need.get(i.item) ?? 0) + i.perCraft);
+    }
+    const possible = Math.min(...[...need].map(([item, n]) => supply.get(item)! / n)) * (r.share ?? 1);
+    return { need, supply, possible, crafts: Math.min(possible, r.maxCraftsPerHour) };
+  }
   /** The declared maximum of from → to, lowered by every limit on it; each limited pair is reported once */
   const limits: LimitReport[] = [];
   const effectiveMax = (id: string, from: string, to: string, declared: number, note: string | undefined): number => {
@@ -123,7 +133,19 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
       }
       if (r.type === "passes" && r.to === port) {
         bases.add(r.basis);
-        const inflow = inFlow(id, r.from);
+        const inflow = { ...inFlow(id, r.from) };
+        for (const source of r.pool ?? []) addRates(inflow, inFlow(id, source));
+        if (r.afterCrafts) {
+          for (const craft of rates(id)) {
+            if (craft.type !== "crafts" || !craft.inputs.some(i => i.from === r.from)) continue;
+            const { supply, need, crafts } = recipe(id, craft);
+            for (const { item, from } of craft.inputs) {
+              if (from !== r.from || !supply.get(item)) continue;
+              const share = (inFlow(id, from)[item] ?? 0) / supply.get(item)!;
+              inflow[item] = Math.max(0, (inflow[item] ?? 0) - crafts * need.get(item)! * share);
+            }
+          }
+        }
         const available = total(inflow);
         const t = Math.max(0, available - (r.excessAbove ?? 0)) * (r.share ?? 1);
         const max = effectiveMax(id, r.from, r.to, r.maxPerHour, r.note);
@@ -153,13 +175,7 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
       if (r.type === "crafts" && r.to === port) {
         bases.add(r.basis);
         // Pool each item over its ports, then the scarcest ingredient sets the pace
-        const supply = new Map<string, number>();
-        const need = new Map<string, number>();
-        for (const i of r.inputs) {
-          supply.set(i.item, (supply.get(i.item) ?? 0) + (inFlow(id, i.from)[i.item] ?? 0));
-          need.set(i.item, (need.get(i.item) ?? 0) + i.perCraft);
-        }
-        const possible = Math.min(...[...need].map(([item, n]) => supply.get(item)! / n)) * (r.share ?? 1);
+        const { need, possible, crafts } = recipe(id, r);
         if (possible > r.maxCraftsPerHour) {
           bottlenecks.push({
             instanceId: id,
@@ -170,7 +186,6 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
             utilization: possible / r.maxCraftsPerHour,
           });
         }
-        const crafts = Math.min(possible, r.maxCraftsPerHour);
         acc[r.output] = (acc[r.output] ?? 0) + crafts * r.outputPerCraft;
         for (const [item, n] of need) converted[item] = (converted[item] ?? 0) + crafts * n;
       }
@@ -236,6 +251,7 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
         const handled = rs.some(
           (r) =>
             ((r.type === "passes" || r.type === "converts") && r.from === p.name) ||
+            (r.type === "passes" && r.pool?.includes(p.name)) ||
             (r.type === "crafts" && r.inputs.some((i) => i.from === p.name)) ||
             (r.type === "stores" && r.port === p.name) ||
             (r.type === "consumes" && r.port === p.name),

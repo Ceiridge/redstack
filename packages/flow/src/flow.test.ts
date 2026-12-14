@@ -47,6 +47,46 @@ const Recipe = component({ name: "Recipe", params: { max: 1000 } }, (c, { max })
 });
 
 describe("flow model", () => {
+  it("counts a shared ingredient only once and returns unsmoked items when fuel runs short", () => {
+    const make = (fuel: number, share = 0.25) => assembly("kiln", f => {
+      for (const [k, n] of [["kelp", 900], ["coal", fuel]] as const) {
+        f.input(k, [0, 0, 0]);
+        f.supply(`${k}Input`, [0, 0, 0], f.port(k), k, n);
+      }
+      for (const [out, fraction] of [["a", 0.75], ["b", share]] as const) {
+        f.output(out, [0, 0, 0]);
+        f.crafts([{ from: "kelp", item: "kelp", perCraft: 9 }, { from: "coal", item: "coal", perCraft: 1 }],
+          out, { output: "block", share: fraction, maxCraftsPerHour: 100 }, "estimate");
+      }
+      f.output("rest", [0, 0, 0]);
+      f.craftOverflow("kelp", "rest");
+      f.receive("sink", [0, 0, 0], ["a", "b", "rest"].map(k => f.port(k)), 1000);
+    }).resolve();
+    for (const fuel of [0, 40, 100, 200]) {
+      const flow = analyzeFlow(make(fuel));
+      const n = Math.min(fuel, 100);
+      assert.equal(flow.storedPerHour.block, n);
+      assert.equal(flow.ports.get("kiln.b")?.totalPerHour, n / 4);
+      assert.equal(flow.ports.get("kiln.rest")?.totalPerHour, 900 - 9 * n);
+      assert.equal(flow.convertedPerHour.coal, n);
+    }
+    assert.throws(() => make(100, 0.5), /100%/);
+  });
+
+  it("pools two inlets before applying the shared tap limit", () => {
+    const r = assembly("stream", f => {
+      for (const k of ["a", "b"]) {
+        f.input(k, [0, 0, 0]);
+        f.supply(`${k}Input`, [0, 0, 0], f.port(k), k, 60);
+      }
+      f.output("tap", [0, 0, 0]);
+      f.output("end", [0, 0, 0]);
+      f.splitFlow(["a", "b"], ["tap"], 100, "end");
+    }).resolve();
+    const flow = analyzeFlow(r);
+    assert.deepEqual(flow.ports.get("stream.tap")?.items, { a: 50, b: 50 });
+    assert.deepEqual(flow.ports.get("stream.end")?.items, { a: 10, b: 10 });
+  });
   it("crafts at the pace of the scarcest ingredient, pooling sides with the same item", () => {
     const run = (cobble: number, planks: number, max = 1000) =>
       analyzeFlow(
