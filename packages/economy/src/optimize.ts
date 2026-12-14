@@ -32,6 +32,12 @@ export interface OptimizeOptions {
   readonly demand?: Readonly<Record<string, number>>;
   readonly maxFarms?: number;
   readonly requireFarm?: boolean;
+  /** Cash available for net inputs before selling the output. */
+  readonly purchaseBudgetPerHour?: number;
+  /** Charge handling on external inputs and final outputs, even unsold stock. */
+  readonly handling?: { limit: number; perItem: (item: string) => number };
+  /** Shared resources consumed per installed farm or recipe run. */
+  readonly resources?: readonly { name: string; limit: number; usage: (process: Process) => number }[];
 }
 
 export interface OptimizedPlan {
@@ -134,11 +140,23 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   }
 
   // Share each available item between all recipes, farms and sale channels.
+  if (o.purchaseBudgetPerHour !== undefined) {
+    if (!Number.isFinite(o.purchaseBudgetPerHour) || o.purchaseBudgetPerHour < 0) throw new Error("Specify a nonnegative purchase budget.");
+    row([...buy].map(([i, j]) => [j, ctx.quotes.get(i)!.buyPrice!] as const), o.purchaseBudgetPerHour);
+  }
+  for (const resource of o.resources ?? []) {
+    const terms = counts.map(({ p, j }) => [j, resource.usage(p)] as const);
+    if ([resource.limit, ...terms.map(t => t[1])].some(x => !Number.isFinite(x) || x < 0)) {
+      throw new Error(`Use finite nonnegative quantities for ${resource.name}.`);
+    }
+    row(terms, resource.limit);
+  }
   if (o.requireFarm) row(counts.filter(x => !x.p.recipe).map(x => [x.j, -1] as const), -1);
   if (o.maxFarms !== undefined) {
     if (!Number.isSafeInteger(o.maxFarms) || o.maxFarms < 0) throw new Error("Specify a nonnegative farm count.");
     row(counts.filter(x => !x.p.recipe).map(x => [x.j, 1] as const), o.maxFarms);
   }
+  const handling: [number, number][] = [];
   for (const i of items) {
     const needed = counts.map(({ p, j }) => [j, (p.inputsPerHour[i] ?? 0) - (p.outputsPerHour[i] ?? 0)] as const);
     const target = o.demand?.[i] ?? 0;
@@ -146,6 +164,14 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     if (target) row(needed, -target);
     const q = ctx.quotes.get(i);
     const sale = sell.get(i), surplus = bulk.get(i), purchase = buy.get(i), side = sells.get(i);
+    if (o.handling) {
+      const cost = o.handling.perItem(i);
+      if (!Number.isFinite(cost) || cost < 0) throw new Error(`Invalid handling cost for ${i}.`);
+      // |net| = net + 2 * shortfall. In the program purchases are at
+      // least the shortfall, with no incentive to buy more.
+      for (const [j, need] of needed) if (need) handling.push([j, -need * cost]);
+      if (purchase !== undefined) handling.push([purchase, 2 * cost]);
+    }
     const sales = [sale, surplus].filter((j): j is number => j !== undefined).map(j => [j, 1] as const);
     if ((q?.bulkPrice ?? 0) > (q?.sellPrice ?? 0)) throw new Error(`Bulk price exceeds top price for ${i}.`);
     const balance = [...needed, ...sales];
@@ -161,6 +187,10 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     }
   }
 
+  if (o.handling) {
+    if (!Number.isFinite(o.handling.limit) || o.handling.limit < 0) throw new Error("Specify a nonnegative handling budget.");
+    row(handling, o.handling.limit);
+  }
   // A hall of villagers is a fixed resource even if two sites or input
   // variants can use it. Charge the total against the same restock limit.
   const offers = new Map<string, { limit: number; jobs: [number, number][] }>();
@@ -228,10 +258,21 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     for (const job of blocked) row([[job.j, 1], ...sources.map(x => [x.j, -job.max] as const)], 0);
   }
   const x = r.x;
+  // Undo last-bit noise from rescaling, not genuine partial recipe runs.
+  const count = (v: number, p: Process) => !p.recipe || Math.abs(v - Math.round(v)) <= 16 * Number.EPSILON * v ? Math.round(v) : v;
   const plan: Plan = {
-    entries: counts.filter(({ j }) => x[j]! > 1e-9).map(({ p, s, j }) => ({ processId: p.id, siteId: s.id, count: p.recipe ? x[j]! : Math.round(x[j]!) })),
+    entries: counts.filter(({ j }) => x[j]! > 1e-9).map(({ p, s, j }) => ({ processId: p.id, siteId: s.id, count: count(x[j]!, p) })),
   };
   const evaluation = evaluatePlan(plan, ctx);
+  if (o.handling) {
+    const amount = Object.entries(evaluation.netItemsPerHour).reduce((n, [i, v]) => n + Math.abs(v) * o.handling!.perItem(i), 0);
+    if (amount > o.handling.limit + 1e-6) throw new Error("Plan exceeds handling budget.");
+  }
+  if (evaluation.purchaseCostPerHour > (o.purchaseBudgetPerHour ?? Infinity) + 1e-6) throw new Error("Plan exceeds purchase budget.");
+  for (const resource of o.resources ?? []) {
+    const amount = plan.entries.reduce((n, e) => n + e.count * resource.usage(ctx.processes.get(e.processId)!), 0);
+    if (amount > resource.limit + 1e-6) throw new Error(`Plan exceeds ${resource.name}.`);
+  }
   const objective = evaluation.profitPerHour - evaluation.buildCostValue / (o.horizonHours ?? Infinity);
   const error = evaluation.diagnostics.find(d => d.severity === "error");
   for (const [i, target] of Object.entries(o.demand ?? {})) {

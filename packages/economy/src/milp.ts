@@ -28,6 +28,23 @@ type LpResult = { status: "optimal"; x: number[]; value: number } | { status: "i
 
 /** Two-phase simplex for max c·x, A x ≤ b, x ≥ 0 (b of any sign). */
 export function solveLp(c: readonly number[], A: readonly (readonly number[])[], b: readonly number[]): LpResult {
+  // Express large farm and machine coefficients in comparable flow units.
+  // Only balance rows determine variable scales: a cash cap or a branch
+  // bound must not change the unit of a recipe. Then normalize each row.
+  const scale = c.map((_, j) => 1 / A.reduce((m, row, i) =>
+    b[i] === 0 ? Math.max(m, Math.abs(row[j] ?? 0)) : m, 1));
+  const rows = A.map(row => row.map((v, j) => v * scale[j]!));
+  const rhs = rows.map((row, i) => {
+    const norm = row.reduce((m, v) => Math.max(m, Math.abs(v)), 0) || 1;
+    for (let j = 0; j < row.length; j++) row[j]! /= norm;
+    return b[i]! / norm;
+  });
+  const result = simplex(c.map((v, j) => v * scale[j]!), rows, rhs);
+  if (result.status !== "optimal") return result;
+  return { ...result, x: result.x.map((v, j) => v * scale[j]!) };
+}
+
+function simplex(c: readonly number[], A: readonly (readonly number[])[], b: readonly number[]): LpResult {
   const m = A.length;
   const n = c.length;
   // Columns: n originals, m slacks (±1), then artificials for rows with b < 0
@@ -59,7 +76,9 @@ export function solveLp(c: readonly number[], A: readonly (readonly number[])[],
       if (i === r) continue;
       const row = T[i]!;
       const f = row[col]!;
-      if (Math.abs(f) < EPS) continue;
+      // Even a small coefficient can change reduced costs after multiplication
+      // by a high price. The entering column must be an exact unit vector.
+      if (f === 0) continue;
       for (let j = 0; j <= cols; j++) row[j]! -= f * pr[j]!;
     }
     basis[r] = col;
@@ -70,12 +89,14 @@ export function solveLp(c: readonly number[], A: readonly (readonly number[])[],
     for (let iter = 0; iter < 10_000; iter++) {
       // Reduced costs: obj_j - obj_B · column_j
       let enter = -1;
-      for (let j = 0; j < limit; j++) {
+      // Reverse Bland order (also for leaving ties): price the market
+      // columns before the large production network at the front.
+      for (let j = limit - 1; j >= 0; j--) {
         if (basis.includes(j)) continue;
         let rc = obj[j] ?? 0;
         for (let i = 0; i < m; i++) rc -= (obj[basis[i]!] ?? 0) * T[i]![j]!;
         if (rc > EPS) {
-          enter = j; // Bland: smallest index
+          enter = j;
           break;
         }
       }
@@ -86,7 +107,7 @@ export function solveLp(c: readonly number[], A: readonly (readonly number[])[],
         const a = T[i]![enter]!;
         if (a <= EPS) continue;
         const ratio = T[i]![cols]! / a;
-        if (ratio < best - EPS || (Math.abs(ratio - best) <= EPS && basis[i]! < basis[leave]!)) {
+        if (ratio < best - EPS || (Math.abs(ratio - best) <= EPS && basis[i]! > basis[leave]!)) {
           best = ratio;
           leave = i;
         }
@@ -145,15 +166,20 @@ export function solveMilp(p: Milp, opts: { readonly maxNodes?: number } = {}): M
     let frac = 0;
     for (const j of ints) {
       const f = Math.abs(r.x[j]! - Math.round(r.x[j]!));
-      if (f > 1e-6 && f > frac) {
+      if (f > frac) {
         frac = f;
         branch = j;
       }
     }
-    if (branch < 0) {
+    if (frac <= 1e-6) {
       const x = r.x.map((v, j) => (ints.has(j) ? Math.round(v) : v));
-      best = { x, value: p.c.reduce((s, cj, j) => s + cj * x[j]!, 0) };
-      return;
+      // A tiny fraction of a large farm can exceed the remaining supply
+      // or cash. Branch on it instead of accepting an infeasible incumbent.
+      const feasible = p.A.every((row, i) => row.reduce((s, a, j) => s + a * x[j]!, 0) <= p.b[i]! + 1e-6);
+      if (feasible || branch < 0) {
+        best = { x, value: p.c.reduce((s, cj, j) => s + cj * x[j]!, 0) };
+        return;
+      }
     }
     const v = r.x[branch]!;
     const unit = (sign: number) => p.c.map((_, j) => (j === branch ? sign : 0));
