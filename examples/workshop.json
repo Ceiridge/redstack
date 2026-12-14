@@ -1,0 +1,13 @@
+{
+  "farms": [
+    { "module": "dist/compact-moss.js", "origins": { "base": [32, 90, 0] } },
+    { "module": "dist/cactus-farm.js", "origins": { "base": [-32, 90, 0] } }
+  ],
+  "sites": [
+    { "id": "base", "name": "Base", "kind": "afk", "needsAccount": true, "afk": [0, 90, 0], "simulationDistance": 6 }
+  ],
+  "accounts": 1,
+  "prices": "prices/workshop.json",
+  "demand": { "minecraft:bone_block": 30 },
+  "workshop": { "stations": { "crafting": 1, "smelting": 1 } }
+}

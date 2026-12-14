@@ -13,10 +13,11 @@ import { type Quote, evaluatePlan } from "@redstack/economy";
 import { type FlowAnalysis, analyzeFlow } from "@redstack/flow";
 import { StaticPriceSource } from "@redstack/market-static";
 import { processFromAssembly } from "@redstack/planning";
-import { DEFAULT_SHEET, sheetQuotes } from "./economy-command.js";
+import { DEFAULT_SHEET, volumeQuotes } from "./economy-command.js";
 
 export interface CompareRow {
   readonly name: string;
+  readonly errors?: readonly string[];
   readonly outputs: Readonly<Record<string, number>>;
   readonly profitPerHour?: number;
   readonly buildCost?: number;
@@ -86,20 +87,23 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
   const items = [...new Set(evaluated.flatMap((e) => [...Object.keys(e.process.inputsPerHour), ...Object.keys(e.process.outputsPerHour), ...Object.keys(e.process.buildCost ?? {})]))];
   const sheet = o.market ?? (!o.prices && existsSync(DEFAULT_SHEET) ? DEFAULT_SHEET : undefined);
   let quotes: ReadonlyMap<string, Quote> | undefined;
-  if (sheet) quotes = sheetQuotes(sheet, items, o.top ?? false).quotes;
+  if (sheet) quotes = volumeQuotes(sheet, !!o.top);
   else if (o.prices) quotes = await StaticPriceSource.fromPath(o.prices, o.fee ?? 0).quotes(items);
 
-  const rows = evaluated.map((e) => {
+  const rows = evaluated.map((e): Omit<CompareRow, "pareto"> => {
     const money = quotes
       ? evaluatePlan(
           { entries: [{ processId: e.process.id, siteId: "here", count: 1 }] },
           { processes: new Map([[e.process.id, e.process]]), sites: new Map([["here", { id: "here", name: "AFK spot", kind: "afk", needsAccount: true }]]), quotes, accounts: 1 },
         )
       : undefined;
+    const errors = money?.diagnostics.filter(d => d.severity === "error").map(d => d.message);
+    const complete = !money?.diagnostics.some(d => d.code === "no-build-price");
     return {
       name: e.name,
       outputs: e.outputs,
-      ...(money ? { profitPerHour: money.profitPerHour, buildCost: money.buildCostValue, paybackHours: money.paybackHours } : {}),
+      ...(errors?.length ? { errors } : money ? { profitPerHour: money.profitPerHour,
+        ...(complete && { buildCost: money.buildCostValue, paybackHours: money.paybackHours }) } : {}),
       blocks: e.blocks,
       handSteps: e.handSteps,
       box: e.box,
@@ -107,8 +111,9 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
       unattendedHours: e.unattendedHours,
     };
   });
-  const front = paretoFront(rows);
-  const result: CompareRow[] = rows.map((r, i) => ({ ...r, pareto: front[i]! }));
+  const valid = rows.filter(r => !r.errors);
+  const front = paretoFront(valid);
+  const result: CompareRow[] = rows.map(r => ({ ...r, pareto: front[valid.indexOf(r)] ?? false }));
   if (o.json) {
     console.log(JSON.stringify(result, null, 2));
     return result;
@@ -119,8 +124,9 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
     r.pareto ? "*" : "",
     r.name,
     Object.entries(r.outputs).map(([item, v]) => `${n(v)} ${item.replace(/^minecraft:/, "")}`).join(", "),
-    ...(quotes ? [n(r.profitPerHour ?? 0), n(r.buildCost ?? 0), Number.isFinite(r.paybackHours ?? Infinity) ? `${(r.paybackHours ?? 0).toFixed(1)} h` : "never"] : []),
-    Number.isFinite(r.unattendedHours) ? `${r.unattendedHours.toFixed(1)} h` : "never",
+    ...(quotes ? [r.profitPerHour === undefined ? "unavailable" : n(r.profitPerHour), r.buildCost === undefined ? "unknown" : n(r.buildCost),
+      r.paybackHours === undefined ? "unknown" : Number.isFinite(r.paybackHours) ? `${r.paybackHours.toFixed(1)} h` : "never"] : []),
+    r.unattendedHours < 0.1 ? `${n(3600 * r.unattendedHours)} s` : Number.isFinite(r.unattendedHours) ? `${r.unattendedHours.toFixed(1)} h` : "never",
     n(r.blocks),
     String(r.handSteps),
     `${r.box.join(" × ")} = ${n(r.volume)}`,
@@ -129,6 +135,7 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
   const fmt = (cells: readonly string[]) => cells.map((c, i) => c.padEnd(widths[i]!)).join("  ").trimEnd();
   console.log(fmt(head));
   for (const l of lines) console.log(fmt(l));
+  for (const r of result) for (const error of r.errors ?? []) console.log(`${r.name}: ${error}`);
   console.log("* Pareto front: no other candidate earns as much, runs as long, with as few blocks and as small a box.");
   if (!quotes) console.log("No prices (--market sheet.csv or --prices file.json): profit not shown.");
   return result;

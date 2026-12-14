@@ -16,10 +16,14 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { type Process, type Site, optimizePlan } from "@redstack/economy";
+import { type ItemRates, type Process, type Site, type Workshop, optimizePlan, processingSteps, workshopSeconds } from "@redstack/economy";
+import { FUELS, findGameJar, loadGameData } from "@redstack/recipes";
+import { serverPreflight } from "@redstack/stdlib";
+import { jobs } from "./profit-command.js";
+import { volumeQuotes } from "./economy-command.js";
 import { StaticPriceSource } from "@redstack/market-static";
 import { processFromAssembly } from "@redstack/planning";
-import type { Assembly } from "@redstack/core";
+import type { Assembly, Vec3 } from "@redstack/core";
 
 interface FarmEntry {
   readonly module: string;
@@ -27,53 +31,94 @@ interface FarmEntry {
   readonly msPerTick?: number;
   readonly hostileMobCapShare?: number;
   readonly passiveMobCapShare?: number;
+  readonly needsPlayerNearby?: boolean;
+  readonly origins?: Readonly<Record<string, Vec3>>;
 }
 
 interface PlanFile {
   readonly farms: readonly FarmEntry[];
-  readonly sites: readonly Site[];
+  readonly sites: readonly (Site & { afk?: Vec3; simulationDistance?: number })[];
   readonly accounts: number;
-  readonly prices: string;
+  readonly prices?: string;
+  readonly market?: string;
+  readonly top?: boolean;
   readonly fee?: number;
   readonly horizonHours?: number;
+  readonly workshop?: Workshop;
+  readonly demand?: ItemRates;
+  readonly maxFarms?: number;
 }
 
 export async function optimizeCommand(path: string, load: (module: string) => Promise<Assembly>, json: boolean): Promise<void> {
   const file = JSON.parse(readFileSync(path, "utf8")) as PlanFile;
   const base = dirname(resolve(path));
-  if (!Array.isArray(file.farms) || !Array.isArray(file.sites) || typeof file.prices !== "string") {
-    throw new Error(`${path}: "farms", "sites" and "prices" are required.`);
+  if (!Array.isArray(file.farms) || !Array.isArray(file.sites) || (typeof file.prices === "string") === (typeof file.market === "string")) {
+    throw new Error(`${path}: specify farms, sites and either prices or market.`);
   }
+  if (file.market && file.fee !== undefined || file.prices && file.top) throw new Error("Use fee with prices, or top with market.");
+  if (new Set(file.sites.map(s => s.id)).size !== file.sites.length) throw new Error("Give each site a unique ID.");
   const processes = new Map<string, Process>();
   const maxCounts = new Map<string, number>();
+  const excluded: { farm: string; site: string; reason: string }[] = [];
   for (const f of file.farms) {
-    const a = (await load(resolve(base, f.module))).resolve();
+    const a = (await load(f.module.startsWith("craft:") ? f.module : resolve(base, f.module))).resolve();
     const site = {
       ...(f.hostileMobCapShare !== undefined ? { hostileMobCapShare: f.hostileMobCapShare } : {}),
       ...(f.passiveMobCapShare !== undefined ? { passiveMobCapShare: f.passiveMobCapShare } : {}),
     };
-    const p = processFromAssembly(a, { site, ...(f.msPerTick !== undefined ? { msPerTick: f.msPerTick } : {}) });
+    const p = processFromAssembly(a, { site: { ...site, needsPlayerNearby: f.needsPlayerNearby ?? true }, msPerTick: f.msPerTick });
+    if (processes.has(p.id)) throw new Error(`Duplicate farm: ${p.id}. Use distinct assembly names.`);
+    for (const s of file.sites) {
+      if (!s.afk && s.simulationDistance === undefined && !f.origins) continue;
+      const origin = f.origins?.[s.id];
+      if (!origin || !s.afk) {
+        excluded.push({ farm: p.id, site: s.id, reason: "Specify a world origin and AFK spot." });
+        continue;
+      }
+      if ((f.maxCount ?? 1) > 1) throw new Error("Specify a separate placement for each farm when checking simulation distance.");
+      const check = serverPreflight(a, { origin, afkSpot: [s.afk[0] - origin[0], s.afk[1] - origin[1], s.afk[2] - origin[2]], simulationDistance: s.simulationDistance });
+      if (check.uncoveredChunks) excluded.push({ farm: p.id, site: s.id, reason: `${check.uncoveredChunks} chunks outside simulation distance.` });
+    }
     processes.set(p.id, p);
-    if (f.maxCount !== undefined) maxCounts.set(p.id, f.maxCount);
+    if (f.maxCount !== undefined || f.origins) maxCounts.set(p.id, f.maxCount ?? 1);
   }
-  const source = StaticPriceSource.fromPath(resolve(base, file.prices), file.fee ?? 0);
+  const source = file.prices ? StaticPriceSource.fromPath(resolve(base, file.prices), file.fee ?? 0) : undefined;
   const items = [...new Set([...processes.values()].flatMap((p) => [...Object.keys(p.inputsPerHour), ...Object.keys(p.outputsPerHour), ...Object.keys(p.buildCost ?? {})]))];
-  const ctx = { processes, sites: new Map(file.sites.map((s) => [s.id, s])), quotes: await source.quotes(items), accounts: file.accounts };
+  const game = file.workshop && loadGameData(findGameJar(process.env, process.cwd()));
+  const quotes = source ? await source.quotes([...new Set([...items, ...(game?.items ?? [])])])
+    : volumeQuotes(resolve(base, file.market!), !!file.top, game);
+  if (game && file.workshop) {
+    for (const p of processingSteps([...processes.values()], game.conversions, FUELS, quotes, file.workshop, file.demand)) processes.set(p.id, p);
+  }
+  const sites = new Map(file.sites.map(s => {
+    if (s.processingSeconds && !file.workshop) throw new Error(`Set workshop before limiting processingSeconds at ${s.id}.`);
+    return [s.id, { ...s, processingSeconds: file.workshop && workshopSeconds(file.workshop, s.processingSeconds) }];
+  }));
+  const ctx = { processes, sites, quotes, accounts: file.accounts };
   const r = optimizePlan(ctx, {
     maxCountPerProcess: 4,
     maxCount: (id) => maxCounts.get(id),
+    allowedSites: (id, site) => !excluded.some(x => x.farm === id && x.site === site),
+    demand: file.demand, maxFarms: file.maxFarms,
     ...(file.horizonHours !== undefined ? { horizonHours: file.horizonHours } : {}),
   });
+  const incomplete = r.evaluation.diagnostics.filter(d => d.code === "no-build-price").length;
   if (json) {
-    console.log(JSON.stringify(r, null, 2));
+    console.log(JSON.stringify({ ...r, jobs: jobs(r, processes, game), excluded, buildCostComplete: !incomplete,
+      evaluation: { ...r.evaluation, ...(incomplete && { paybackHours: null }) } }, null, 2));
     return;
   }
-  const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  console.log(`Best plan (${r.optimal ? "optimal" : "best found within the search budget"}), prices: ${source.id}`);
+  const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 3 });
+  console.log(`Best plan (${r.optimal ? "optimal for this model" : "best found within the search budget"}), prices: ${source?.id ?? file.market}`);
   if (r.plan.entries.length === 0) console.log("  build nothing – no farm pays at these prices");
-  for (const e of r.plan.entries) console.log(`  ${e.count} × ${e.processId} at ${ctx.sites.get(e.siteId)?.name ?? e.siteId}`);
+  for (const x of excluded) console.log(`  excluded ${x.farm} at ${x.site}: ${x.reason}`);
+  for (const e of r.plan.entries) {
+    const p = processes.get(e.processId)!;
+    console.log(`  ${p.recipe ? `${e.count.toFixed(3)} runs/h of ${p.recipe.id} (${p.recipe.station})` : `${e.count} × ${p.id}`} at ${ctx.sites.get(e.siteId)?.name ?? e.siteId}`);
+  }
   const ev = r.evaluation;
-  console.log(`Profit ${money(ev.profitPerHour)}/h (revenue ${money(ev.revenuePerHour)} − purchases ${money(ev.purchaseCostPerHour)}), build cost ${money(ev.buildCostValue)}`);
-  for (const [item, n] of Object.entries(ev.netItemsPerHour)) console.log(`  ${item}: ${n >= 0 ? "+" : ""}${money(n)}/h`);
+  const cost = incomplete ? `at least ${money(ev.buildCostValue)} (${incomplete} materials without prices)` : money(ev.buildCostValue);
+  console.log(`Profit ${money(ev.profitPerHour)}/h (revenue ${money(ev.revenuePerHour)} − purchases ${money(ev.purchaseCostPerHour)}), build cost ${cost}`);
+  for (const [item, n] of Object.entries(ev.netItemsPerHour)) if (Math.abs(n) > 1e-6) console.log(`  ${item}: ${n >= 0 ? "+" : ""}${money(n)}/h`);
   for (const d of ev.diagnostics) if (d.severity !== "info") console.log(`  [${d.severity}] ${d.message}`);
 }

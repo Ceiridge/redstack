@@ -1,0 +1,12 @@
+{
+  "source": "Illustrative prices, not a server quote",
+  "channel": "example",
+  "asOf": "2026-12-14T00:00:00Z",
+  "items": {
+    "minecraft:bone_meal": { "sell": 2 },
+    "minecraft:bone_block": { "sell": 36 },
+    "minecraft:cactus": { "sell": 3 },
+    "minecraft:green_dye": { "sell": 8 },
+    "minecraft:coal": { "buy": 8, "maxBuyPerHour": 8 }
+  }
+}

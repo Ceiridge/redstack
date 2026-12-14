@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -33,8 +33,43 @@ it("accepts named examples and explicit paths, and keeps previews away from publ
   const opts: Options = {};
   await targets("all", "station", [], opts);
   assert.equal(opts.out, join("out", "preview", "pumpkin-carving-station-filtered.litematic"));
+  const generated: Options = {};
+  await targets("all", "craft:chest@oak_planks", [], generated);
+  assert.equal(generated.out, join("out", "preview", "craft-chest-oak_planks.litematic"));
+  const consoleOptions: Options = {};
+  await targets("render", "auto-console-corner", [], consoleOptions);
+  assert.equal(consoleOptions.out, join("out", "preview", "auto-console-corner.html"));
   const short = await targets("test", "hopper-line-throughput", [], {});
   assert.deepEqual(short, await targets("test", "scenarios", ["hopper-line-throughput"], {}));
+});
+
+it("generates both loader probes and simulates a two-input production stop", () => {
+  const probes = JSON.parse(cli(["stress", "hub", "--list", "-j"])) as { name: string }[];
+  assert.equal(probes.filter(p => p.name.includes("swaps")).length, 2);
+  const stock = "name-tag-hub-2.supply:minecraft:paper=60,name-tag-hub-2.supply:minecraft:copper_nugget=40";
+  const { byItem } = JSON.parse(cli(["simulate", "name-tag-hub", "--ticks", "5000", "--stock", stock]));
+  assert.equal(byItem["minecraft:name_tag"].delivered, 40);
+  assert.equal(byItem["minecraft:paper"].buffered, 20);
+});
+
+it("excludes remote builds and keeps missing input prices off the profit frontier", () => {
+  const dir = mkdtempSync(join(tmpdir(), "redstack-workshop-"));
+  try {
+    const prices = fileURLToPath(new URL("../../../examples/prices/workshop.json", import.meta.url));
+    const [row] = JSON.parse(cli(["compare", "stone-bricks", "compact-moss", "--prices", prices, "-j"], dir));
+    assert.equal(row.pareto, false);
+    assert.equal(row.profitPerHour, undefined);
+    assert.match(row.errors[0], /stone/);
+    writeFileSync(join(dir, "plan.json"), JSON.stringify({
+      prices, accounts: 1, farms: [{ module: moduleTarget("compact-moss"), origins: { site: [256, 90, 0] } }],
+      sites: [{ id: "site", kind: "afk", needsAccount: true, simulationDistance: 3, afk: [0, 90, 0] }],
+    }));
+    const plan = JSON.parse(cli(["optimize", "plan.json", "-j"], dir));
+    assert.match(plan.excluded[0].reason, /outside simulation distance/);
+    assert.deepEqual(plan.plan.entries, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it("writes a usable viewer without a resource pack and compares the exported file", () => {

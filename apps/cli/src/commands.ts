@@ -14,18 +14,20 @@ import {
 import { schematicDescription, settled } from "./settle.js";
 import { analyzeFlow, dynamicFlowFromAssembly, formatFlowReport, simulateFlow } from "@redstack/flow";
 import { formatOf, nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
-import { reportDiagnostics } from "@redstack/testing";
+import { reportDiagnostics, stressTests } from "@redstack/testing";
 import { toSvg, toVizModel } from "@redstack/viz";
 import { economyCommand } from "./economy-command.js";
 import { marketCommand } from "./market-command.js";
 import { probeCommand } from "./probe-command.js";
 import { preflightCommand } from "./preflight-command.js";
 import { shrinkCommand } from "./shrink-command.js";
+import { trimCommand } from "./trim-command.js";
 import { squeezeCommand } from "./squeeze-command.js";
 import { compareCommand } from "./compare-command.js";
 import { compareReportsCommand, readReport } from "./compare-reports-command.js";
 import { searchCommand } from "./search-command.js";
 import { optimizeCommand } from "./optimize-command.js";
+import { profitCommand } from "./profit-command.js";
 import { exitCode, releaseCommand } from "./release-command.js";
 import { testCommand } from "./test-command.js";
 import { catalogCommand } from "./catalog-command.js";
@@ -33,7 +35,13 @@ import { repairCommand } from "./repair-command.js";
 import { checkOptions, loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 
 export async function run(cmd: Command, target: string, rest: string[], values: Options): Promise<void> {
+  if (values["server-dir"]) process.env["REDSTACK_SERVER_DIR"] = resolve(values["server-dir"]);
   if (cmd === "diff") return diffCommand(target, rest[0]!, values);
+  if (cmd === "profit") return profitCommand([target, ...rest], values);
+  if (cmd === "trim") {
+    process.exitCode = await trimCommand(target, rest, values) ? 0 : 1;
+    return;
+  }
   if (cmd === "catalog") {
     process.exitCode = catalogCommand(target, rest, values) ? 0 : 1;
     return;
@@ -41,7 +49,6 @@ export async function run(cmd: Command, target: string, rest: string[], values: 
   if (values.baseline !== undefined && (!values.report || !["render", "inspect", "all"].includes(cmd) || values.out?.endsWith(".svg"))) {
     throw new Error("Use --baseline before.report.json with --report after.report.json for an HTML viewer (render, inspect or all).");
   }
-  if (values["server-dir"]) process.env["REDSTACK_SERVER_DIR"] = resolve(values["server-dir"]);
   if (cmd === "preflight") {
     process.exitCode = preflightCommand((await loadAssembly(target)).resolve(), values) ? 0 : 1;
     return;
@@ -53,8 +60,17 @@ export async function run(cmd: Command, target: string, rest: string[], values: 
   if (cmd === "simulate") {
     const ticks = Number(values.ticks);
     if (!Number.isSafeInteger(ticks) || ticks < 1) throw new Error("Specify a positive duration with --ticks.");
+    const initial: Record<string, number> = {};
+    if (values.stock !== undefined) {
+      if (target.endsWith(".json")) throw new Error("Set initial stock in the JSON model.");
+      for (const assignment of values.stock.split(",")) {
+        const m = /^([^=]+)=(\d+)$/.exec(assignment);
+        if (!m || Object.hasOwn(initial, m[1]!)) throw new Error("Set each inventory once with --stock port=count,port=count.");
+        initial[m[1]!] = Number(m[2]);
+      }
+    }
     const model = target.endsWith(".json") ? JSON.parse(readFileSync(target, "utf8"))
-      : dynamicFlowFromAssembly((await loadAssembly(target)).resolve());
+      : dynamicFlowFromAssembly((await loadAssembly(target)).resolve(), { initial });
     const report = simulateFlow(model, ticks);
     console.log(JSON.stringify({ ...report, buffers: Object.fromEntries(report.buffers), links: Object.fromEntries(report.links),
       diagnostics: model.diagnostics ?? [] }, null, 2));
@@ -77,7 +93,13 @@ export async function run(cmd: Command, target: string, rest: string[], values: 
   // The report's result for the viewer's headline
   const test = testReport ? testSummary(testReport, values.baseline ? readReport(values.baseline) : undefined) : undefined;
 
-  if (cmd === "test" || cmd === "list") {
+  if (cmd === "test" || cmd === "list" || cmd === "stress") {
+    const stress = cmd === "stress" ? stressTests((await loadAssembly(target)).resolve(), {
+      swaps: values.swaps === undefined ? undefined : Number(values.swaps),
+      repeats: values.repeats === undefined ? undefined : Number(values.repeats),
+    }) : undefined;
+    for (const d of stress?.missing ?? []) console.error(formatDiagnostic(d));
+    if (stress && !stress.probes.length) throw new Error("No suitable loaders or bulk routes. Check the installed contracts with interfaces.");
     const passed = await testCommand(target, rest, {
       list: cmd === "list" || values.list,
       json: values.json ?? false,
@@ -86,8 +108,8 @@ export async function run(cmd: Command, target: string, rest: string[], values: 
       parallel: Number(values.parallel ?? 1),
       converge: values.converge ?? false,
       reuse: values.reuse, cacheEnv: values["cache-env"],
-    });
-    process.exitCode = passed ? 0 : 1;
+    }, stress?.suite);
+    process.exitCode = passed && !stress?.missing.length ? 0 : 1;
     return;
   }
 

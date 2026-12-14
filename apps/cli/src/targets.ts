@@ -5,7 +5,16 @@ import type { Command, Options } from "./help.js";
 
 const examples = fileURLToPath(new URL("../../../examples/dist/", import.meta.url));
 const aliases = new Map([["hub", "pumpkin-carving-hub-v2"], ["station", "pumpkin-carving-station"]]);
-const suiteCommands = new Set(["test", "repair", "shrink", "squeeze", "probe", "search"]);
+const suiteCommands = new Set(["test", "repair", "trim", "shrink", "squeeze", "probe", "search"]);
+
+// Complete production examples, one module per design. Omit test rigs,
+// partial extensions and duplicate exports such as name-tag-hub-2.
+const production = [
+  "pumpkin-carving-hub-v2", "pumpkin-carving-station", "pumpkin-carving-hub",
+  "compact-moss", "cactus-farm", "sugar-cane-shuttle", "raid-farm",
+  "kelp-farm", "kelp-twin", "kelp-smoker-station", "kelp-factory-v2-1", "kelp-factory-v2-2", "kelp-factory-v2-6",
+  "name-tag-hub-1", "name-tag-hub-2", "name-tag-hub-4", "compost-bank", "water-composter", "auto-console", "stone-bricks",
+];
 
 function isShort(name: string) {
   return /^[\w-]+$/.test(name) && !existsSync(name);
@@ -39,6 +48,7 @@ export function listExamples(json = false) {
 }
 
 async function suite(input: string, names: string[]) {
+  if (input.startsWith("craft:")) return { target: input, rest: names };
   let path = moduleTarget(input);
   const mod = await import(pathToFileURL(resolve(path)).href) as {
     scenarios?: object; benches?: object; releaseScenarios?: string[];
@@ -56,7 +66,10 @@ async function suite(input: string, names: string[]) {
 
 export async function targets(cmd: Command, input: string, args: string[], values: Options) {
   let target = input, rest = args;
-  if (cmd === "compare" || cmd === "diff") {
+  if (cmd === "profit" && values.all) {
+    const paths = production.map(name => join(examples, `${name}.js`));
+    return { target: paths[0]!, rest: paths.slice(1) };
+  } else if (cmd === "compare" || cmd === "diff" || cmd === "profit") {
     if (cmd === "diff" && args.length !== 1) throw new Error("Specify two designs or schematic files.");
     target = moduleTarget(input);
     rest = args.map(moduleTarget);
@@ -73,8 +86,8 @@ export async function targets(cmd: Command, input: string, args: string[], value
   if (values.scenarios) values.scenarios = moduleTarget(values.scenarios);
   if (cmd === "build" || cmd === "all" || cmd === "render") {
     const [file, variant] = target.split("#");
-    const name = basename(file!, extname(file!));
-    const preview = [...aliases.values()].includes(name);
+    const name = file!.startsWith("craft:") ? file!.replace(/[:@]/g, "-") : basename(file!, extname(file!));
+    const preview = file!.startsWith("craft:") || [...aliases.values(), "auto-console", "auto-console-corner"].includes(name);
     const stem = name === aliases.get("station") && !variant ? `${name}-filtered` : name;
     const suffix = variant ? `-${variant.replace(/[^\w-]/g, "_")}` : "";
     if (cmd !== "render") {

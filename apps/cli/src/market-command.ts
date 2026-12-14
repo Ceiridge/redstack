@@ -91,6 +91,30 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
   const game = loadGameData(findGameJar(process.env, process.cwd()));
   const conversions = new Map(game.conversions.map((c) => [c.id, c]));
 
+  if (sub === "coverage") {
+    const kinds: Record<string, number> = {};
+    for (const c of game.conversions) kinds[c.kind] = (kinds[c.kind] ?? 0) + 1;
+    const lines = o.all ? (await import("./craft-target.js")).auditCraftLines(game) : undefined;
+    if (lines?.failed.length) process.exitCode = 1;
+    const report = { version: game.version, conversions: game.conversions.length, fuels: FUELS.length, kinds,
+      grids: game.grids.size, lines,
+      skippedFiles: Object.fromEntries(game.skipped),
+      limits: ["Counts are conversion variants, not verified farms.", "Growth, world generation and mob rates need a farm model.",
+        "Random enchantments, trade restocks, server plugins and transport losses need separate evidence."] };
+    if (o.json) return console.log(JSON.stringify(report, null, 2));
+    console.log(`Minecraft ${game.version}: ${report.conversions} conversions, ${report.fuels} fuels`);
+    for (const [k, n] of Object.entries(kinds)) console.log(`  ${k}: ${n}`);
+    console.log(`Single-ingredient grids: ${game.grids.size}.`);
+    if (lines) {
+      console.log(`Generated lines (static checks): ${lines.checked.length} passed, ${lines.failed.length} failed.`);
+      for (const f of lines.failed) console.log(`  ${f.target}: ${f.reason}`);
+    }
+    console.log("Skipped files:");
+    for (const [k, n] of game.skipped) console.log(`  ${k}: ${n}`);
+    console.log(report.limits.join("\n"));
+    return;
+  }
+
   if (sub === "import") {
     if (!rest.length) throw new Error("usage: redstack market import <capture.jsonl…> [--market sheet.csv]  (files from .minecraft/redstack/captures)");
     const path = o.market ?? DEFAULT_SHEET;
@@ -293,5 +317,5 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
     return;
   }
 
-  throw new Error(`Unknown market command "${sub}". Use sheet, import, values, crafts, chains or item.`);
+  throw new Error(`Unknown market command "${sub}". Use coverage, sheet, import, values, crafts, chains or item.`);
 }
