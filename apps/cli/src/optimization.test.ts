@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { defaultBinary } from "@redstack/backend-mctick";
 import { B, assembly, component } from "@redstack/core";
-import { type RunResult, type TestBackend, type TestReport, scenario, summarize } from "@redstack/testing";
+import { type RunResult, type TestBackend, type TestReport, scenario, summarize, variantGrid } from "@redstack/testing";
 import { toHtml, toVizModel } from "@redstack/viz";
 import { testSummary } from "./assembly-io.js";
 import { compareReports, readReport } from "./compare-reports-command.js";
@@ -59,6 +59,25 @@ function backend(results: Record<string, TestReport>, calls: string[] = []): Tes
 }
 
 describe("variant search", () => {
+  it("screens a parameter grid before building and ranks passing output per measured server cost", async () => {
+    let built = 0;
+    const grid = variantGrid("test", { style: ["single", "double"], speed: [1, 2, 3] }, p => {
+      built++;
+      return variant("test", 100 * p.speed, p.style === "single" ? 1 : 2)();
+    }, p => p.style === "single" || p.speed === 3);
+    assert.equal(built, 0);
+    const result = await searchVariants(grid, { item, maxFrames: 0, maxBlocks: 3, maxMspt: 2, rank: "efficiency" }, backend({
+      "test-style-single-speed-1": report([run({ [item]: 100 }, 0.1)]),
+      "test-style-single-speed-2": report([run({ [item]: 200 }, 1)]),
+      "test-style-single-speed-3": report([run({ [item]: 300 }, 3)]),
+      "test-style-double-speed-3": report([run({ [item]: 195 }, 1.1)]),
+    }));
+    assert.equal(built, 4);
+    assert.equal(result.ranked[0]?.name, "test-style-single-speed-1");
+    assert.deepEqual(result.frontier, ["test-style-single-speed-1", "test-style-single-speed-2"]);
+    assert.match(result.excluded[0]!.reason, /ms\/tick/);
+    assert.throws(() => variantGrid("test", { n: [1, 1] }, variant("test", 1)), /Duplicate/);
+  });
   it("waits for the local simulator and writes a reusable report before the CLI exits", { skip: !existsSync(defaultBinary()) }, (t) => {
     const dir = mkdtempSync(join(tmpdir(), "redstack-search-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));

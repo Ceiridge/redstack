@@ -13,6 +13,9 @@ interface SearchOptions {
   item: string;
   minRate?: number;
   maxFootprint?: number;
+  maxBlocks?: number;
+  maxFrames?: number;
+  maxMspt?: number;
   limit?: number;
   rank?: string;
 }
@@ -22,6 +25,8 @@ interface Candidate {
   box: readonly [number, number, number];
   footprint: number;
   blocks: number;
+  frames: number;
+  hoppers: number;
   modelPerHour: number | null;
   modelSource: "flow" | "datasheet" | null;
   bases: RateBasis[];
@@ -47,7 +52,9 @@ function screen(name: string, { assembly }: Scenario, item: string): Candidate {
       .filter((d) => d.kind === "delivers" && d.item === item).map((d) => d.basis)
     : flow.bases;
   return {
-    name, box, blocks, footprint: box[0] * box[2], modelPerHour, modelSource, bases: [...new Set(bases)],
+    name, box, blocks, frames: assembly.frames?.length ?? 0,
+    hoppers: [...assembly.blocks.values()].filter(b => b.block.id === "minecraft:hopper").length,
+    footprint: box[0] * box[2], modelPerHour, modelSource, bases: [...new Set(bases)],
     diagnostics: [...runChecks(assembly, checkOptions(assembly)), ...flow.diagnostics],
   };
 }
@@ -55,11 +62,13 @@ function screen(name: string, { assembly }: Scenario, item: string): Candidate {
 function order(rank: string) {
   const rate = (r: Candidate) => r.measurement?.perHour ?? r.modelPerHour ?? 0;
   const cost = (r: Candidate) => r.measurement?.msPerTick ?? Number.MAX_VALUE;
+  const efficiency = (r: Candidate) => rate(r) / (r.measurement ? cost(r) : r.footprint);
   return (a: Candidate, b: Candidate) => {
     const faster = rate(b) - rate(a);
     const smaller = a.footprint - b.footprint;
     const cheaper = cost(a) - cost(b);
-    const first = rank === "footprint" ? smaller : rank === "mspt" ? cheaper : faster;
+    const first = rank === "footprint" ? smaller : rank === "mspt" ? cheaper
+      : rank === "efficiency" ? efficiency(b) - efficiency(a) : faster;
     return first || faster || smaller || cheaper || a.blocks - b.blocks || a.name.localeCompare(b.name);
   };
 }
@@ -72,14 +81,17 @@ export async function searchVariants(
   backend?: TestBackend,
   save?: (file: string, report: TestReport) => void,
 ) {
-  const { item, minRate, maxFootprint, limit, rank = "rate" } = opts;
+  const { item, minRate, maxFootprint, maxBlocks, maxFrames, maxMspt, limit, rank = "rate" } = opts;
   if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(item)) throw new Error("Specify a single output item with --item minecraft:cobblestone.");
   if (minRate !== undefined && (!Number.isFinite(minRate) || minRate < 0)) throw new Error("--min-rate: use a non-negative hourly rate.");
-  for (const [option, value] of [["--max-footprint", maxFootprint], ["--limit", limit]] as const) {
+  for (const [option, value] of [["--max-footprint", maxFootprint], ["--max-blocks", maxBlocks], ["--limit", limit]] as const) {
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) throw new Error(`${option}: use a positive integer.`);
   }
-  if (!["rate", "footprint", "mspt"].includes(rank)) throw new Error("--rank: choose rate, footprint or mspt.");
-  if (rank === "mspt" && !backend) throw new Error("--rank mspt needs --backend for server timing.");
+  if (maxFrames !== undefined && (!Number.isSafeInteger(maxFrames) || maxFrames < 0)) throw new Error("--max-frames: use a nonnegative integer.");
+  if (maxMspt !== undefined && (!Number.isFinite(maxMspt) || maxMspt <= 0)) throw new Error("--max-mspt: use a positive number.");
+  if (!["rate", "footprint", "mspt", "efficiency"].includes(rank)) throw new Error("--rank: choose rate, footprint, mspt or efficiency.");
+  const timed = rank === "mspt" || rank === "efficiency" || maxMspt !== undefined;
+  if (timed && !backend) throw new Error("Server timing needs --backend for this search.");
 
   const shortlist: { row: Candidate; scenario: Scenario }[] = [];
   const excluded: Exclusion[] = [];
@@ -94,6 +106,10 @@ export async function searchVariants(
         excluded.push({ ...row, status: "invalid", reason: errors.map((d) => `${d.code}: ${d.message}`).join("; ") });
       } else if (maxFootprint !== undefined && row.footprint > maxFootprint) {
         excluded.push({ ...row, status: "filtered", reason: `footprint ${row.footprint} exceeds ${maxFootprint}` });
+      } else if (maxBlocks !== undefined && row.blocks > maxBlocks) {
+        excluded.push({ ...row, status: "filtered", reason: `${row.blocks} blocks exceed ${maxBlocks}` });
+      } else if (maxFrames !== undefined && row.frames > maxFrames) {
+        excluded.push({ ...row, status: "filtered", reason: `${row.frames} frames exceed ${maxFrames}` });
       } else if (row.modelPerHour === null ? !allowUnknown : !qualifies(row.modelPerHour)) {
         excluded.push({ ...row, status: "filtered", reason: `no qualifying model rate for ${item} (${row.modelPerHour ?? "unknown"}/h)` });
       } else if (backend && scenario.measure.items && !scenario.measure.items.includes(item)) {
@@ -126,7 +142,7 @@ export async function searchVariants(
       save?.(file, r);
       const rate = r.summary[item];
       row.measurement = { ...reportMetrics(r), perHour: rate?.mean ?? null, stdev: rate?.stdev ?? null, passed: r.passed, report: file };
-      if (!r.passed) {
+      if (!r.passed || !r.expectations.length) {
         excluded.push({ ...row, status: "failed", reason: r.expectations.filter((e) => !e.passed).map((e) => e.message).join("; ") || "test failed" });
         continue;
       }
@@ -134,15 +150,27 @@ export async function searchVariants(
         excluded.push({ ...row, status: "filtered", reason: `no qualifying measurement for ${item} (${rate?.mean ?? "unknown"}/h)` });
         continue;
       }
-      if (rank === "mspt" && row.measurement.msPerTick === null) {
+      const mspt = row.measurement.msPerTick;
+      if (timed && (mspt === null || !Number.isFinite(mspt) || mspt <= 0)) {
         excluded.push({ ...row, status: "filtered", reason: "missing server timing" });
+        continue;
+      }
+      if (maxMspt !== undefined && mspt !== null && mspt > maxMspt) {
+        excluded.push({ ...row, status: "filtered", reason: `${mspt} ms/tick exceeds ${maxMspt}` });
         continue;
       }
     } else trials++;
     ranked.push(row);
   }
   ranked.sort(compare);
-  return { schemaVersion: 1, item, rank, minRate, maxFootprint, limit, backend: backend?.id ?? null, ranked, excluded };
+  const rate = (r: Candidate) => r.measurement?.perHour ?? r.modelPerHour!;
+  const timing = ranked.length > 0 && ranked.every(r => (r.measurement?.msPerTick ?? 0) > 0);
+  const cost = (r: Candidate) => timing ? r.measurement!.msPerTick! : 0;
+  const frontier = ranked.filter(a => !ranked.some(b =>
+    rate(b) >= rate(a) && b.footprint <= a.footprint && b.blocks <= a.blocks && cost(b) <= cost(a) &&
+    (rate(b) > rate(a) || b.footprint < a.footprint || b.blocks < a.blocks || cost(b) < cost(a)))).map(r => r.name);
+  return { schemaVersion: 1, item, rank, minRate, maxFootprint, maxBlocks, maxFrames, maxMspt, limit,
+    backend: backend?.id ?? null, ranked, excluded, frontier, timing };
 }
 
 function formatSearch(r: Awaited<ReturnType<typeof searchVariants>>): string {
@@ -152,7 +180,7 @@ function formatSearch(r: Awaited<ReturnType<typeof searchVariants>>): string {
     const m = row.measurement;
     const rate = m ? `measured ${number(m.perHour)}${m.runs > 1 ? ` ± ${number(m.stdev)}` : ""}/h, ${number(m.msPerTick)} ms/tick; ` : "";
     const model = row.modelSource ? `${row.modelSource} ${number(row.modelPerHour)}/h (${row.bases.join(", ")})` : "no model rate";
-    lines.push(`${i + 1}. ${row.name}: ${rate}${model}; footprint ${row.footprint}, box ${row.box.join("×")}, ${row.blocks} blocks`);
+    lines.push(`${i + 1}. ${row.name}: ${rate}${model}; footprint ${row.footprint}, box ${row.box.join("×")}, ${row.blocks} blocks, ${row.hoppers} hoppers, ${row.frames} frames${r.frontier.includes(row.name) ? " [Pareto]" : ""}`);
   }
   for (const row of r.excluded) lines.push(`${row.status} ${row.name}: ${row.reason}`);
   if (!r.ranked.length) lines.push("No variant qualified.");
@@ -161,6 +189,7 @@ function formatSearch(r: Awaited<ReturnType<typeof searchVariants>>): string {
 
 export async function searchCommand(modulePath: string, names: readonly string[], opts: {
   item?: string; "min-rate"?: string; "max-footprint"?: string; limit?: string; rank?: string;
+  "max-blocks"?: string; "max-frames"?: string; "max-mspt"?: string;
   backend?: string; static?: boolean; all?: boolean; out?: string; json?: boolean;
 }): Promise<boolean> {
   if (opts.static && opts.backend) throw new Error("Choose --static or --backend, not both.");
@@ -181,6 +210,9 @@ export async function searchCommand(modulePath: string, names: readonly string[]
     item: opts.item?.includes(":") ? opts.item : opts.item ? `minecraft:${opts.item}` : "",
     minRate: opts["min-rate"] === undefined ? undefined : Number(opts["min-rate"]),
     maxFootprint: opts["max-footprint"] === undefined ? undefined : Number(opts["max-footprint"]),
+    maxBlocks: opts["max-blocks"] === undefined ? undefined : Number(opts["max-blocks"]),
+    maxFrames: opts["max-frames"] === undefined ? undefined : Number(opts["max-frames"]),
+    maxMspt: opts["max-mspt"] === undefined ? undefined : Number(opts["max-mspt"]),
     limit: opts.limit === undefined ? undefined : Number(opts.limit),
     rank: opts.rank,
   }, opts.backend ? makeBackend(opts.backend) : undefined, save);

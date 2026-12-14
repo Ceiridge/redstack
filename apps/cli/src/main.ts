@@ -16,7 +16,7 @@
  *   redstack shrink  <scenarios.js> <name> [--ticks n] [--tolerance x] [--all]   removes blocks the test does not need
  *   redstack squeeze <scenarios.js> <name> [name...] [--fixed id,id] [--static] [--tolerance x]   moves parts closer while checks and tests pass
  *   redstack compare <a.js[#export]> <b.js[#export]> … [--market sheet.csv]   candidates side by side: profit, build cost, blocks, box
- *   redstack search <scenarios.js> <names...|--all> --item id [--backend id] [--min-rate n] [--max-footprint n] [--rank rate|footprint|mspt] [--limit n]
+ *   redstack search <scenarios.js> <names...|--all> --item id [--backend id] [--min-rate n] [--max-footprint n] [--max-blocks n] [--max-frames n] [--max-mspt n] [--rank rate|footprint|mspt|efficiency] [--limit n]
  *   redstack compare-reports <before.report.json> <after.report.json> [--tolerance x]   rates, server time and ground items
  *   redstack release <module.js[#export]> [scenario...] -o <dir> [--backend fabric|mc-tick] [--data-version n] [--palette name] [--decor]
  *                    [--scenarios file.js] [--ticks n]   ready to publish? checks, game tests, schematic round trip, viewer (see release-command.ts)
@@ -101,6 +101,9 @@ async function main(): Promise<void> {
       item: { type: "string" },
       "min-rate": { type: "string" },
       "max-footprint": { type: "string" },
+      "max-blocks": { type: "string" },
+      "max-frames": { type: "string" },
+      "max-mspt": { type: "string" },
       rank: { type: "string" },
       at: { type: "string" },
       ticks: { type: "string" },
