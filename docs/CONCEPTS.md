@@ -185,9 +185,12 @@ Elevation must be greater than −90 and less than 90. The viewer fits the model
 
 ## Economy
 
-With `--prices` (a JSON price list, see [`market-static`](packages/market-static/src/index.ts); [`examples/prices/example.json`](examples/prices/example.json) has invented numbers) it adds revenue, purchases, profit per hour and payback time.
+With `--prices`, redstack adds revenue, purchases, profit per hour and payback time. See [`market-static`](../packages/market-static/src/index.ts) and the [sample price list](../examples/prices/example.json). The sample uses invented prices.
 
-`redstack optimize` takes several farms, AFK spots, accounts and a price list ([example](examples/plan.json)) and solves a mixed-integer program for the most profitable plan: how many of each farm at which spot, respecting the number of accounts, the mob cap and load budget per spot, how much the market absorbs, and build cost spread over a horizon. Farms can feed each other (a bone meal farm supplying kelp cores). The solver is built in and checked against brute force; the plan is re-rated by the same evaluation used for hand-made plans.
+`redstack optimize` finds the most profitable mix of farms for your AFK spots, accounts and prices. See the [example plan](../examples/plan.json).
+The solver accounts for mob caps, server load, market demand and build costs over time.
+Farms can supply each other. For example, a bone meal farm can feed kelp cores.
+Tests compare the solver with brute force. The same evaluation scores automatic and manual plans.
 
 
 ## Learning from real farms

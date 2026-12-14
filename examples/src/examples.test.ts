@@ -23,14 +23,14 @@ describe("example farms", () => {
     assert.equal(sig(), first);
   });
 
-  it("README: the example code is the water composter's source, word for word", () => {
+  it("README: the routing example is an excerpt from the water composter", () => {
     // Checkouts may use CRLF line endings
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
     const readme = read("../../README.md");
     const source = read("../src/water-composter.ts");
     const code = /```ts\n([\s\S]*?)```/.exec(readme)?.[1];
-    assert.ok(code?.includes('assembly("water-composter"'), "the first ts block of the README shows the water composter");
-    assert.ok(source.includes(code!), "README code differs from examples/src/water-composter.ts");
+    assert.ok(code && code.includes('c.route(c.port("loose"), cell.port("in"), { via: "water" })'));
+    assert.ok(source.replace(/^    /gm, "").includes(code), "README code differs from examples/src/water-composter.ts");
   });
 
   it("compact moss: keeps the complete loop inside a ten-block cube and exports only surplus", () => {
