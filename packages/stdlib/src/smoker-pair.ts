@@ -1,5 +1,5 @@
 import { B, type Block, M, type Vec3, component } from "@redstack/core";
-import { SMOKERS_PER_LINE } from "./kelp-factory.js";
+import { SMOKERS_PER_LINE, smokerInventory } from "./kelp-factory.js";
 
 const kelp = "minecraft:kelp";
 const BLOCK = "minecraft:dried_kelp_block";
@@ -83,13 +83,14 @@ export const SmokerPair = component(
       const W = side === 0 ? "west" : "east";
       const E = side === 0 ? "east" : "west";
       const at = (u: number, y: number, z: number): Vec3 => [X(u), y, z];
-      const put = (u: number, y: number, z: number, block: Block | (() => Block)) => {
+      const put = (u: number, y: number, z: number, block: Block | (() => Block), group?: string) => {
         const p = at(u, y, z);
         const k = p.join(",");
         // The shared column is built once
         if (placed.has(k)) return;
         placed.add(k);
-        c.block(typeof block === "function" ? block() : block).at(p);
+        const cell = c.block(typeof block === "function" ? block() : block).at(p);
+        if (group) c.group(group, cell);
       };
       const clear = (u: number, y: number, z: number) => {
         const p = at(u, y, z);
@@ -120,11 +121,18 @@ export const SmokerPair = component(
             else if ((i + 1) % 8 === 0) put(u, y, z, B.water());
             else clear(u, y, z);
           }
-          for (const u of [0, 3]) put(u, y, z, k === 0 ? solid : () => B.hopper().outputTo("down"));
-          put(0, y - 1, z, barrel);
-          put(3, y - 1, z, barrel);
-          put(1, y - 1, z, B.hopper().outputTo(W));
-          put(2, y - 1, z, B.hopper().outputTo(E));
+          // Leave only the last taps and their barrels empty in the farthest-tap test, not the drains above.
+          const last = k === t - 1 && i === L - 1;
+          for (const u of [0, 3]) {
+            if (k === 0) wall(u, y, z);
+            else put(u, y, z, B.hopper().outputTo("down"), "tapPrefill");
+          }
+          for (const u of [0, 3]) {
+            put(u, y - 1, z, barrel, "smokerBarrels");
+            c.group(last ? "lastBarrels" : "tapPrefill", at(u, y - 1, z));
+          }
+          put(1, y - 1, z, B.hopper().outputTo(W), last ? "lastTaps" : "tapPrefill");
+          put(2, y - 1, z, B.hopper().outputTo(E), last ? "lastTaps" : "tapPrefill");
         }
         // Inlet: waterlogged chest (wet cell), trapdoor over packed ice (dry cell), the pocket's cell and its source
         put(1, y, zIn, B.chest().with({ waterlogged: true, facing: W }));
@@ -157,12 +165,13 @@ export const SmokerPair = component(
           // Transition: a stream east under the gates, an open gate at x = 3 over the next tier's pocket
           put(1, y - 1, zOut, B.water());
           clear(2, y - 1, zOut);
+          if (k === 0) c.group("firstTransition", at(2, y - 1, zOut));
           put(3, y - 1, zOut, gate(E));
           if (zOut !== -1) wall(0, y - 1, zOut);
           for (const u of [1, 2, 3]) wall(u, y - 1, beyondOut);
         } else {
           // Return: a stream east under the gates that turns -z at x = 3 and leaves at z = -3
-          put(1, y - 1, -1, B.water());
+          put(1, y - 1, -1, B.water(), "kelpOverflow");
           clear(2, y - 1, -1);
           clear(3, y - 1, -1);
           clear(3, y - 1, -2);
@@ -186,29 +195,33 @@ export const SmokerPair = component(
       // Smoker section
       for (let z = 0; z < L; z++) {
         for (const u of [0, 3]) {
-          put(u, S0, z, B.hopper().outputTo("down"));
-          put(u, S1, z, B.hopper().outputTo("down"));
-          put(u, S2, z, B.of("smoker", { facing: u === 0 ? W : E, lit: false }));
-          put(u, S3, z, B.hopper().outputTo("north"));
+          put(u, S0, z, B.hopper().outputTo("down"), "tapPrefill");
+          put(u, S1, z, B.hopper().outputTo("down"), "tapPrefill");
+          put(u, S2, z, B.of("smoker", { facing: u === 0 ? W : E, lit: false }), "smokers");
+          put(u, S3, z, B.hopper().outputTo("north"), "smokerOutputs");
         }
         wall(1, S0, z);
         wall(2, S0, z);
-        put(1, S1, z, B.hopper().outputTo(z === L - 1 ? E : "south"));
-        put(2, S1, z, B.hopper().outputTo("north"));
-        put(1, S2, z, B.hopper().outputTo(W));
-        put(2, S2, z, B.hopper().outputTo(E));
+        // The last-tap setup fills the whole input row, including the U line.
+        put(1, S1, z, B.hopper().outputTo(z === L - 1 ? E : "south"), "tapPrefill");
+        put(2, S1, z, B.hopper().outputTo("north"), "tapPrefill");
+        put(1, S2, z, B.hopper().outputTo(W), "fuelBranches");
+        put(2, S2, z, B.hopper().outputTo(E), "fuelBranches");
       }
       // Head: crafters at the output lines' ends (facing -z), dust on them, the collection line in front of them
       for (let u = 0; u <= 4; u++) {
-        put(u, S3, -1, u === 0 || u === 3 ? B.of("crafter", { orientation: "north_up", triggered: false, crafting: false }) : solid());
+        const crafter = u === 0 || u === 3;
+        if (crafter) put(u, S3, -1, B.of("crafter", { orientation: "north_up", triggered: false, crafting: false }), "blockCrafters");
+        else wall(u, S3, -1);
         put(u, S2, -1, B.of("redstone_wire"));
-        put(u, S3, -2, B.hopper().outputTo(u === 4 ? "north" : E));
+        put(u, S3, -2, B.hopper().outputTo(u === 4 ? "north" : E), crafter ? "blockEntries" : undefined);
       }
       // Walls of the head slice between the streams and the smoker section
       for (const u of [2, 3, 4]) wall(u, S1, -1);
       wall(4, S0, -1);
     }
 
+    smokerInventory(c);
     c.input("inWest", [[3, 0, -1], [3, 1, -1]], { item: kelp, description: "Loose kelp falling into module A's head inlet pocket (through a gate above it)." });
     c.input("inEast", [[5, 0, -1], [5, 1, -1]], { item: kelp, description: "Loose kelp falling into module B's head inlet pocket." });
     c.output("exitWest", [3, S0 + 1, -3], { item: kelp, description: "Kelp module A's hoppers did not take, leaving the return stream towards -z." });

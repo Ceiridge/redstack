@@ -79,12 +79,16 @@ export const AfkClicker = component(
     // the player, and a chest or container often sits right below; a conductor there keeps a chest shut
     // (ChestBlock.isChestBlockedAt). The station of 2026-12-13 had its box supply chest there. It also shows the
     // player the machine below.
-    c.block(M.window).at([0, -1, 0]);
+    c.group("playerFloor", c.block(M.window).at([0, -1, 0]));
     // The player's cells and the click ray from the eyes to P's front face
     c.keepClear([0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [reach, 0, 0]);
     const guard = c.block(c.material(clickGuard)).at([reach - 1, 0, 0]);
+    c.group("playerFeet", [0, 0, 0]);
+    c.group("clickGuard", guard);
+    c.group("clickTarget", [reach, 0, 0]);
     // North of the player: a player who stands at the north edge of the cell no longer reaches the spare tool
     const stop = c.block(M.wall).at([0, 0, -1]);
+    c.group("playerStops", stop);
     c.essential([stop], "keeps the player within reach of the spare tool (docs/experiments/pumpkin-carving.md, 2026-12-13)");
 
     // P: the backstop the offhand places against, the piston above, the hopper below. A drop that the hopper does
@@ -104,6 +108,8 @@ export const AfkClicker = component(
     // `none`: no hopper below; whatever goes there pulls from the hopper under the guard (a WhitelistFilter's filter
     // hopper, which takes only drops and leaves the rest to the west exit)
     const below = exits.dropsDown === "none" ? undefined : c.block(B.hopper().outputTo(exits.dropsDown ?? "down")).below(under);
+    if (collector) c.group("productCollector", collector);
+    c.group("dropCollectors", below ? [under, west, below] : [under, west]);
 
     // What sculk sensors nearby hear: placing the block and using the tool on it
     c.sound("block_place", vibrationFrequency("block_place"), [reach, 0, 0]);

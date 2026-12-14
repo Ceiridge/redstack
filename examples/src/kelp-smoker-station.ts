@@ -23,7 +23,7 @@
  * fuel lines, the chest that receives the full boxes, the hole for empty boxes.
  */
 
-import { B, DIR_VECTORS, type Assembly, type ComponentBuilder, type Dir, type Instance, M, type ResolvedAssembly, type Vec3, add, assembly, component, groupCells, key, mirrored, operatorArea } from "@redstack/core";
+import { B, type Assembly, type ComponentBuilder, type Instance, M, type ResolvedAssembly, type Vec3, assembly, component, groupCells, interfaces, key, mirrored, operatorArea } from "@redstack/core";
 import { type Scenario, scenario } from "@redstack/testing";
 import { BubbleLift, Chest, DoubleChest, FastShulkerLoader, FlatStream, SMOKERS_PER_LINE, SmokerBank, SmokerPair, SmokerStack, SupplyChest, TorchClock, pairPathCells, pairStacksPerSmoker, stackStacksPerSmoker } from "@redstack/stdlib";
 
@@ -151,7 +151,7 @@ export const StreamCatch = component(
   { name: "StreamCatch", description: "Walls around a stream's end and a hopper under it. Input: in. Output: out.", status: "draft", params: { item: BLOCK } },
   (c, { item }) => {
     for (const p of [[-1, 0, 0], [1, 0, 0], [0, 0, 1]] as const) c.block(M.wall).at(p);
-    c.block(B.hopper().outputTo("down")).at([0, -1, 0]);
+    c.group("blockEntries", c.block(B.hopper().outputTo("down")).at([0, -1, 0]));
     c.input("in", [0, 0, 0], { item, description: "Loose items leaving the stream." });
     c.output("out", [0, -2, 0], { item, description: "Below the catching hopper." });
     c.passes("in", "out", 9_000, "game-mechanic", "One hopper: 2.5 items/s.");
@@ -168,10 +168,16 @@ function headInputs(f: ComponentBuilder, smokers: Instance, fuel: ReadonlyArray<
   const wall = () => f.materialBlock(M.wall);
   // Coal: a double chest on top of each fuel entry (108 stacks together: 6,912 coal blocks). The stack's fuel port is the cell
   // above its fuel hopper (items dropped onto it): a hopper there passes the chest's coal down.
+  smokers.group("kelpOverflow", "overflow");
   for (const [port, cell] of fuel) {
     const [x, y, z] = smokers.template.portView.get(port)!.cells[cell]!;
-    if (port === "fuel") f.block(B.hopper().outputTo("down")).at([x, y, z]);
+    if (port === "fuel") {
+      const hopper = f.block(B.hopper().outputTo("down")).at([x, y, z]);
+      f.group("fuelPrefill", hopper);
+      f.group("smokerTransport", hopper);
+    }
     const coal = f.add(SupplyChest, { item: COAL, perHour: kelpPerHour / ITEMS_PER_COAL_BLOCK / fuel.length, double: true }).at([x, y + 1, z]);
+    coal.group("coalChests", "supplyBins");
     f.connect(coal.port("out"), smokers.port(port));
   }
 
@@ -183,8 +189,28 @@ function headInputs(f: ComponentBuilder, smokers: Instance, fuel: ReadonlyArray<
   // The lift's exit cage covers one cell of the pocket's lid; the other one
   f.block(wall()).at([2, ly + 1, -1]);
   const drop = f.add(DropSpot, { item: KELP, perHour: kelpPerHour }).at([5, ly + 3, -1]);
+  drop.group("kelpDrops", "out");
   f.connect(drop.port("out"), lift.port("drop"));
   f.note("Kelp: drop it into this hole. Each smoker's tap takes about 17 stacks before a dropped stack despawns (5 minutes): drop more in rounds.", [5, ly + 3, -1]);
+}
+
+/** The empty-box supply is filled by hand at a bank or through a shaft at the operator floor. */
+function boxSupply(f: ComponentBuilder, loader: Instance, shaft?: { top: Vec3; hopper: Vec3 }) {
+  loader.group("boxExit", "out");
+  f.add(SupplyChest, { item: BOX, perHour: 0, double: !shaft }).attach("out", loader.port("boxes")).group("boxChests", "supplyBins");
+  if (shaft) {
+    f.group("shaftTop", shaft.top);
+    f.group("shaftHopper", f.block(B.hopper().outputTo("down")).at(shaft.hopper));
+  }
+}
+
+/** Publish only the box handling hoppers, separate from the loader's reference and dispenser. */
+function packingInventory(f: ComponentBuilder, r: ResolvedAssembly) {
+  for (const part of interfaces(r)) {
+    const name = part.groups.boxExit ? "loaderHoppers" : part.groups.boxLiftExit ? "liftHopper" : undefined;
+    if (!name) continue;
+    f.group(name, part.blocks.filter(p => r.blocks.get(key(p))!.block.id === "minecraft:hopper"));
+  }
 }
 
 /**
@@ -202,14 +228,14 @@ function packAndLift(f: ComponentBuilder, box: Vec3, top: number) {
   const stream = f.add(FlatStream, { length: 3, item: BOX }).at([bx, by - 3, bz]);
   const liftAt: Vec3 = [bx, by - 4, bz + 4];
   const lift = f.add(mirrored(BubbleLift), { height: top + 3 - liftAt[1], item: BOX, entry: "joint" }).at(liftAt);
+  lift.group("boxLiftExit", "out");
   f.connect(loader.port("out"), stream.port("in"));
   f.connect(stream.port("out"), lift.port("in"));
   // A full box counts as the 1,728 blocks in it
   f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).attach("in", lift.port("out")).group("delivered", "in");
   f.note("Full boxes of dried kelp blocks arrive in this chest. /sell takes the boxes and gives them back empty.", [bx - 2, top + 1, bz + 4]);
   // Empty boxes: a hole in the floor, a glass shaft, a hopper over the chest over the loader's box hopper
-  f.add(SupplyChest, { item: BOX, perHour: 0 }).attach("out", loader.port("boxes"));
-  f.block(B.hopper().outputTo("down")).at([bx, by + 3, bz - 1]);
+  boxSupply(f, loader, { top: [bx, top + 1, bz - 1], hopper: [bx, by + 3, bz - 1] });
   for (let y = by + 4; y <= top + 1; y++) {
     f.keepClear([bx, y, bz - 1]);
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) f.block(glass()).at([bx + dx, y, bz - 1 + dz]);
@@ -233,9 +259,11 @@ function compactHead(f: ComponentBuilder, pair: Instance, ox: number, tiers: num
     // The carousel: kelp no hopper took rides the return stream into the lift (a loop that carries no flow in the model)
     f.connect(pair.port(`exit${side}`), lift.port("in"));
     const kelp = f.add(DropSpot, { item: KELP, perHour: 2 * cells * KELP_PER_SMOKER_HOUR }).at([ox + u, 2, -2]);
+    kelp.group("kelpDrops", "out");
     f.connect(kelp.port("out"), lift.port("drop"));
     const coalAt: Vec3 = [ox + (side === "West" ? 0 : 8), 2, -1];
     const coal = f.add(DropSpot, { item: COAL, perHour: (2 * cells * KELP_PER_SMOKER_HOUR) / ITEMS_PER_COAL_BLOCK }).at(coalAt);
+    coal.group("coalDrops", "out");
     f.connect(coal.port("out"), pair.port(`coal${side}`));
   }
   // Cover of the head inlets: over the chests (the lifts' runs cover the rest)
@@ -272,8 +300,7 @@ function compactStation(f: ComponentBuilder, o: StationOptions): void {
   f.connect(pairs[0]!.port("out"), loader.port("inSouth"));
   for (const pair of pairs.slice(1)) f.route(pair.port("out"), loader.port("inWest"));
   // Empty boxes: a hole in the floor at (4, 1, -5), a dry shaft between the kelp lifts, a hopper over the loader's chest
-  f.add(SupplyChest, { item: BOX, perHour: 0 }).attach("out", loader.port("boxes"));
-  f.block(B.hopper().outputTo("down")).at([4, by + 3, -5]);
+  boxSupply(f, loader, { top: [4, 1, -5], hopper: [4, by + 3, -5] });
   for (let y = by + 4; y <= 1; y++) {
     f.keepClear([4, y, -5]);
     f.block(M.window).at([4, y, -6]);
@@ -286,6 +313,7 @@ function compactStation(f: ComponentBuilder, o: StationOptions): void {
   f.connect(loader.port("out"), stream.port("in"));
   const liftAt: Vec3 = [7, by - 3, -4];
   const boxLift = f.add(BubbleLift, { height: 1 - liftAt[1], item: BOX, entry: "joint", into: "north" }).at(liftAt).rotated(3);
+  boxLift.group("boxLiftExit", "out");
   f.connect(stream.port("out"), boxLift.port("in"));
   const boxes = f.add(Chest, { stackSize: 27 * 64, item: BLOCK }).at([5, 0, -6]);
   boxes.group("delivered", "in");
@@ -303,7 +331,9 @@ function compactStation(f: ComponentBuilder, o: StationOptions): void {
 
   // Operator floor over the head (y = 1), around the holes, lifts and clock
   const W = 10 * (P - 1) + 8;
-  operatorArea(f).floor([0, 1, -7], [W, -2]);
+  const area = operatorArea(f);
+  packingInventory(f, area.core);
+  area.floor([0, 1, -7], [W, -2]);
   f.viewpoint([4, 2, -3], "operator");
 }
 
@@ -344,10 +374,11 @@ export function kelpSmokerStation(o: StationOptions = {}): Assembly {
         f.connect(bank.port("out"), caught.port("in"));
         f.route(caught.port("out"), loader.port(port));
       }
-      f.add(SupplyChest, { item: BOX, perHour: 0, double: true }).attach("out", loader.port("boxes"));
+      boxSupply(f, loader);
       f.add(DoubleChest, { stackSize: 27 * 64, item: BLOCK }).attach("in", loader.port("out")).group("delivered", "in");
       f.note("Far end: full boxes collect in the double chest under the loader; keep the chest above it stocked with empty boxes.", [0, -5, cells + 3]);
     }
+    if (packing !== "compact") packingInventory(f, operatorArea(f).core);
     f.delivers(BLOCK, perHour / 9, "game-mechanic", `${fig.smokers} smokers × 720 kelp/h (100 game ticks per item), 9 per block`);
     f.needs(KELP, perHour, "game-mechanic", "one kelp per dried kelp");
     f.needs(COAL, perHour / ITEMS_PER_COAL_BLOCK, "game-mechanic", "a coal block smokes 80 items in a smoker");
@@ -382,21 +413,21 @@ const JUNK = ["stick", "bone", "feather", "string", "flint", "clay_ball", "brick
 /** The station with smokers and crafters replaced by stand-ins the engine can run */
 export function withStandIns(r: ResolvedAssembly): ResolvedAssembly {
   const blocks = new Map(r.blocks);
-  for (const [k, b] of r.blocks) {
-    if (b.block.id === "minecraft:smoker") {
-      blocks.set(k, { ...b, block: B.of("dropper", { facing: "up", triggered: false }).containing(...JUNK) });
-      // The output hopper under a smoker pulls only the result slot; under a dropper it would pull the junk
-      const below = `${b.pos[0]},${b.pos[1] - 1},${b.pos[2]}`;
-      const out = r.blocks.get(below);
-      if (out?.block.id === "minecraft:hopper") blocks.set(below, { ...out, block: B.of("stone") });
-    } else if (b.block.id === "minecraft:crafter") blocks.set(k, { ...b, block: B.of("stone") });
+  for (const p of groupCells(r, "smokers")) {
+    blocks.set(key(p), { ...blocks.get(key(p))!, block: B.of("dropper", { facing: "up", triggered: false }).containing(...JUNK) });
+  }
+  // The output hopper under a smoker pulls only the result slot; under a dropper it would pull the junk.
+  for (const p of [...groupCells(r, "smokerOutputs"), ...groupCells(r, "blockCrafters")]) {
+    blocks.set(key(p), { ...blocks.get(key(p))!, block: B.of("stone") });
   }
   return { ...r, blocks };
 }
 
-const inside = (r: ResolvedAssembly, prefix: string, ids: RegExp) =>
-  [...r.blocks.values()].filter((b) => (b.instanceId === prefix || b.instanceId.startsWith(`${prefix}/`)) && ids.test(b.block.id)).map((b) => b.pos);
-const smokerBlock = (r: ResolvedAssembly) => [...r.instances.values()].find((i) => /^Smoker(Stack|Bank|Pair)#\d+$/.test(i.id))!.id;
+/** Count all module inventories except hoppers replaced with stone. Coal tests omit the kelp barrels. */
+function standInStock(r: ResolvedAssembly, coal = false) {
+  const omit = new Set([...groupCells(r, "smokerOutputs"), ...(coal ? groupCells(r, "smokerBarrels") : [])].map(key));
+  return groupCells(r, "smokerInventory").filter(p => !omit.has(key(p)));
+}
 
 /**
  * Intake (for Fabric): `stacks` stacks of kelp dropped at once into the drop hole; after 6,100 game ticks the
@@ -409,19 +440,7 @@ const smokerBlock = (r: ResolvedAssembly) => [...r.instances.values()].find((i) 
  */
 export function intakeScenario(o: StationOptions, stacks = stationFigures(o).dropStacks, lastColumn = false): Scenario {
   const r = withStandIns(kelpSmokerStation(o).resolve());
-  const id = smokerBlock(r);
-  let containers = inside(r, id, /^minecraft:(barrel|hopper|dropper)$/);
-  // Kelp only reaches the hoppers over the smokers; the fuel and output hoppers stay out of the count
-  const smokers = inside(r, id, /^minecraft:dropper$/);
-  const above = new Set(smokers.map((p) => `${p[0]},${p[2]}`));
-  containers = containers.filter((p) => above.has(`${p[0]},${p[2]}`) && smokers.some((s) => s[0] === p[0] && s[2] === p[2] && p[1] >= s[1] && p[1] - s[1] <= 1 + 2 * stationFigures(o).barrels));
-  if (lastColumn) {
-    const lowest = Math.min(...smokers.map((p) => p[1]));
-    const row = smokers.filter((p) => p[1] === lowest);
-    // The lane's last cell: the bottom layer's far end (odd layers run +z, so the largest z), or the bank's end
-    const last = row.reduce((a, p) => (p[2] > a[2] ? p : a));
-    containers = containers.filter((p) => p[0] === last[0] && p[2] === last[2] && p[1] - last[1] <= 1 + 2 * stationFigures(o).barrels);
-  }
+  const containers = groupCells(r, lastColumn ? "lastColumn" : "smokerColumns");
   const count = stacks * 64;
   return scenario(r, {
     name: `kelp-station-intake-${o.packing ?? "stack"}-${stationFigures(o).smokers}${lastColumn ? "-last" : ""}-${stacks}`,
@@ -429,7 +448,7 @@ export function intakeScenario(o: StationOptions, stacks = stationFigures(o).dro
     durationTicks: 6_100,
     warmupTicks: 0,
     sampleEveryTicks: 100,
-    actions: [{ type: "drop", at: [...r.instances.values()].find((i) => i.template.typeName === "DropSpot")!.origin, item: KELP, count }],
+    actions: [{ type: "drop", at: groupCells(r, "kelpDrops")[0]!, item: KELP, count }],
     measure: { containers, items: [KELP] },
     expectations: [{ type: "stock-range", item: KELP, min: lastColumn ? 64 : Math.floor(0.99 * Math.min(count, stationFigures(o).dropStacks * 64)), max: count, at: "end" }],
   });
@@ -442,19 +461,17 @@ export function intakeScenario(o: StationOptions, stacks = stationFigures(o).dro
  */
 export function fuelScenario(o: StationOptions, ticks = 72_000): Scenario {
   const r = withStandIns(kelpSmokerStation(o).resolve());
-  const id = smokerBlock(r);
-  const chests = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:chest" && /^SupplyChest#/.test(b.instanceId) && r.instances.get(b.instanceId)!.template.params["item"] === COAL).map((b) => b.pos);
-  const smokers = inside(r, id, /^minecraft:dropper$/);
-  // The hoppers from each coal chest down to its fuel line: straight down from the chest's first half
-  const ly = 2 + 2 * stationFigures(o).barrels;
-  const columns = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper" && b.block.props["facing"] === "down" && b.pos[1] >= 2 && b.pos[1] <= ly + 1 && chests.some((c) => c[0] === b.pos[0] && c[2] === b.pos[2])).map((b) => b.pos);
+  const smokers = groupCells(r, "smokers");
   return scenario(r, {
     name: `kelp-station-fuel-${o.packing ?? "stack"}-${stationFigures(o).smokers}`,
     requires: ["items", "block-updates"],
     durationTicks: ticks,
     warmupTicks: 0,
     sampleEveryTicks: 6_000,
-    actions: [...chests, ...columns].map((at) => ({ type: "insert" as const, at, item: COAL, count: columns.some((c) => c === at) ? 5 * 64 : 27 * 64 })),
+    actions: [
+      ...groupCells(r, "coalChests").map(at => ({ type: "insert" as const, at, item: COAL, count: 27 * 64 })),
+      ...groupCells(r, "fuelPrefill").map(at => ({ type: "insert" as const, at, item: COAL, count: 5 * 64 })),
+    ],
     measure: { containers: smokers, items: [COAL] },
     expectations: [{ type: "stock-range", item: COAL, min: 64 * smokers.length, max: 64 * smokers.length, at: "end" }],
   });
@@ -468,14 +485,7 @@ export function fuelScenario(o: StationOptions, ticks = 72_000): Scenario {
  */
 export function blocksScenario(o: StationOptions, perColumn = 400): Scenario {
   const r = withStandIns(kelpSmokerStation(o).resolve());
-  const id = smokerBlock(r);
-  // Where the blocks enter the path: the hopper in front of each crafter (stack), or the bank's catch hoppers
-  const crafters = [...kelpSmokerStation(o).resolve().blocks.values()].filter((b) => b.block.id === "minecraft:crafter");
-  const front = crafters.map((c) => add(c.pos, DIR_VECTORS[String(c.block.props["orientation"]).split("_")[0] as Dir]));
-  const crafterHoppers = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper" && front.some((p) => p[0] === b.pos[0] && p[1] === b.pos[1] && p[2] === b.pos[2]));
-  const entries = o.packing === "bank" ? [...r.blocks.values()].filter((b) => b.instanceId.startsWith("StreamCatch") && b.block.id === "minecraft:hopper") : crafterHoppers;
-  const box = [...r.blocks.values()].find((b) => /shulker_box$/.test(b.block.id) && b.instanceId.startsWith("FastShulkerLoader"))!.pos;
-  const path = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper" && /^(HopperRoute|FastShulkerLoader|StreamCatch)/.test(b.instanceId)).map((b) => b.pos);
+  const entries = groupCells(r, "blockEntries");
   // A hopper holds 5 stacks
   const n = Math.min(perColumn, 5 * 64, Math.floor(1_700 / entries.length));
   return scenario(r, {
@@ -485,11 +495,11 @@ export function blocksScenario(o: StationOptions, perColumn = 400): Scenario {
     warmupTicks: 0,
     sampleEveryTicks: 2_000,
     actions: [
-      ...entries.map((b) => ({ type: "insert" as const, at: b.pos, item: BLOCK, count: n })),
+      ...entries.map(at => ({ type: "insert" as const, at, item: BLOCK, count: n })),
       // The compact station's clock is saved held already
-      ...(o.packing === "compact" ? [] : [...r.blocks.values()].filter((b) => b.block.id === "minecraft:lever" && b.instanceId.includes("TorchClock")).map((b) => ({ type: "use" as const, at: b.pos }))),
+      ...(o.packing === "compact" ? [] : groupCells(r, "clockLever").map(at => ({ type: "use" as const, at }))),
     ],
-    measure: { containers: [box, ...path], items: [BLOCK] },
+    measure: { containers: packingPath(r, o), items: [BLOCK] },
     expectations: [{ type: "stock-range", item: BLOCK, min: n * entries.length, max: n * entries.length, at: "end" }],
   });
 }
@@ -500,9 +510,7 @@ export function blocksScenario(o: StationOptions, perColumn = 400): Scenario {
  */
 export function returnScenario(o: StationOptions, stacks = 20): Scenario {
   const r = withStandIns(kelpSmokerStation(o).resolve());
-  const id = smokerBlock(r);
-  // Compact: the source cell under the last tier's exit gates at the head
-  const overflow: Vec3 = o.packing === "compact" ? [1, -2 * compactShape(o.smokers ?? 20, o.bufferHours ?? 5).tiers + 1, -1] : r.instances.get(id)!.ports.get("overflow")!.absCells[0]!;
+  const overflow = groupCells(r, "kelpOverflow")[0]!;
   return scenario(r, {
     name: `kelp-station-return-${o.packing ?? "stack"}-${stationFigures(o).smokers}`,
     requires: ["items", "block-updates"],
@@ -510,8 +518,7 @@ export function returnScenario(o: StationOptions, stacks = 20): Scenario {
     warmupTicks: 0,
     sampleEveryTicks: 600,
     actions: [{ type: "drop", at: overflow, item: KELP, count: stacks * 64 }],
-    measure: { containers: [...r.blocks.values()].filter(b => /^Smoker(Stack|Bank|Pair)#/.test(b.instanceId)
-      && /^minecraft:(barrel|hopper|dropper)$/.test(b.block.id)).map(b => b.pos), items: [KELP] },
+    measure: { containers: standInStock(r), items: [KELP] },
     expectations: [{ type: "stock-range", item: KELP, min: 64 * stacks, max: 64 * stacks, at: "end" }, { type: "no-ground-items" }],
   });
 }
@@ -519,8 +526,7 @@ export function returnScenario(o: StationOptions, stacks = 20): Scenario {
 /** Boxes: empty boxes dropped at the loader's drop cell ride the box lift into the operator's chest (stack packing). */
 export function boxLiftScenario(o: StationOptions, boxes = 6): Scenario {
   const r = withStandIns(kelpSmokerStation(o).resolve());
-  const loader = [...r.instances.values()].find((i) => i.template.typeName.startsWith("FastShulkerLoader"))!;
-  const fall = loader.ports.get("out")!.absCells[0]!;
+  const fall = groupCells(r, "boxExit")[0]!;
   return scenario(r, {
     name: `kelp-station-box-lift-${o.packing === "compact" ? "compact-" : ""}${stationFigures(o).smokers}`,
     requires: ["items", "block-updates"],
@@ -548,15 +554,18 @@ for (const [packing, smokers] of [["stack", 20], ["stack", 40], ["stack", 80], [
   if (packing === "stack") scenarios[`kelp-station-box-lift-${tag}`] = () => boxLiftScenario(o);
 }
 
-/**
- * The hoppers that put fuel into a smoker's side: facing east or west straight into a smoker. Any station, every
- * pair (the compact station's pair blocks belong to the pair instance itself, not to a child).
- */
+/** One side feed per smoker, including every mirrored layer and pair. */
 export function fuelBranches(r: ResolvedAssembly): Vec3[] {
-  return [...r.blocks.values()]
-    .filter((b) => b.block.id === "minecraft:hopper" && (b.block.props["facing"] === "east" || b.block.props["facing"] === "west"))
-    .filter((b) => r.blocks.get(key(add(b.pos, DIR_VECTORS[b.block.props["facing"] as Dir])))?.block.id === "minecraft:smoker")
-    .map((b) => b.pos);
+  return groupCells(r, "fuelBranches");
+}
+
+/** The block transport test counts the loader and routes, plus the bank's stream catch hoppers. */
+function packingPath(r: ResolvedAssembly, o: StationOptions): Vec3[] {
+  return [
+    ...groupCells(r, "filling"), ...groupCells(r, "loaderHoppers"),
+    ...(o.packing === "bank" ? groupCells(r, "blockEntries") : []),
+    ...groupCells(r, "routeInventory"),
+  ];
 }
 
 /**
@@ -566,12 +575,13 @@ export function fuelBranches(r: ResolvedAssembly): Vec3[] {
  */
 export function productionScenario(o: StationOptions, hours = 2): Scenario {
   const r = kelpSmokerStation(o).resolve();
-  const blocks = [...r.blocks.values()];
-  const id = smokerBlock(r);
-  const barrels = blocks.filter((b) => b.block.id === "minecraft:barrel").map((b) => b.pos);
+  const barrels = stationFigures(o).barrels ? groupCells(r, "smokerBarrels") : [];
   const branches = fuelBranches(r);
-  const boxChest = blocks.find((b) => b.block.id === "minecraft:chest" && /^SupplyChest#/.test(b.instanceId) && r.instances.get(b.instanceId)!.template.params["item"] === BOX)!.pos;
-  const out = blocks.filter((b) => /^minecraft:(hopper|chest|shulker_box)$/.test(b.block.id) && !b.instanceId.startsWith(`${id}/SmokerStackLayer`) && !b.instanceId.startsWith(`${id}/`) || (b.block.id === "minecraft:hopper" && b.instanceId === id)).map((b) => b.pos);
+  const boxChest = groupCells(r, "boxChests")[0]!;
+  const out = [
+    ...groupCells(r, "smokerTransport"), ...packingPath(r, o), ...groupCells(r, "supplyBins"), ...groupCells(r, "delivered"),
+    ...(o.packing === "bank" ? [] : [...groupCells(r, "shaftHopper"), ...groupCells(r, "liftHopper")]),
+  ];
   const capacity = stationFigures(o).smokers * KELP_PER_SMOKER_HOUR / 9;
   const boxes = capacity * hours / 1728;
   return scenario(r, {
@@ -585,7 +595,7 @@ export function productionScenario(o: StationOptions, hours = 2): Scenario {
       ...branches.map((at) => ({ type: "insert" as const, at, item: COAL, count: 64 })),
       { type: "insert" as const, at: boxChest, item: BOX, count: 27, stack: 1 },
       // The compact station is saved with its clock held: switch it on
-      ...(o.packing === "compact" ? [{ type: "use" as const, at: compactLever(r) }] : []),
+      ...(o.packing === "compact" ? [{ type: "use" as const, at: groupCells(r, "clockLever")[0]! }] : []),
     ],
     measure: { containers: out, items: [BLOCK, BOX], groups: { delivered: groupCells(r, "delivered") } },
     expectations: [
@@ -599,10 +609,7 @@ export function productionScenario(o: StationOptions, hours = 2): Scenario {
 /** Empty boxes dropped into the operator's box hole fall into the chest over the loader (stack and compact packing). */
 export function boxShaftScenario(o: StationOptions, boxes = 10): Scenario {
   const r = withStandIns(kelpSmokerStation(o).resolve());
-  const blocks = [...r.blocks.values()];
-  const shaftTop = [...r.clear.values()].map((c) => c.pos).filter((p) => blocks.some((b) => b.block.id === "minecraft:hopper" && b.pos[0] === p[0] && b.pos[2] === p[2] && b.pos[1] < p[1] && /^kelp-smoker-station/.test(b.instanceId))).reduce((a, p) => (p[1] > a[1] ? p : a));
-  const boxChest = blocks.find((b) => b.block.id === "minecraft:chest" && /^SupplyChest#/.test(b.instanceId) && r.instances.get(b.instanceId)!.template.params["item"] === BOX)!.pos;
-  const loader = blocks.filter((b) => b.instanceId.startsWith("FastShulkerLoader") && /^minecraft:(hopper|dispenser)$/.test(b.block.id)).map((b) => b.pos);
+  const shaftTop = groupCells(r, "shaftTop")[0]!;
   return scenario(r, {
     name: `kelp-station-box-shaft-${o.packing === "compact" ? "compact-" : ""}${stationFigures(o).smokers}`,
     requires: ["items", "block-updates"],
@@ -611,7 +618,7 @@ export function boxShaftScenario(o: StationOptions, boxes = 10): Scenario {
     sampleEveryTicks: 500,
     // One entity per box: shulker boxes do not stack
     actions: Array.from({ length: boxes }, () => ({ type: "drop" as const, at: shaftTop, item: BOX, count: 1 })),
-    measure: { containers: [boxChest, ...loader, ...blocks.filter((b) => b.block.id === "minecraft:hopper" && b.pos[0] === shaftTop[0] && b.pos[2] === shaftTop[2] && /^kelp-smoker-station/.test(b.instanceId)).map((b) => b.pos)], items: [BOX] },
+    measure: { containers: [...groupCells(r, "boxChests"), ...groupCells(r, "boxDispenser"), ...groupCells(r, "loaderHoppers"), ...groupCells(r, "shaftHopper")], items: [BOX] },
     expectations: [{ type: "stock-range", item: BOX, min: boxes, max: boxes, at: "end" }],
   });
 }
@@ -620,18 +627,6 @@ scenarios["kelp-station-box-shaft-stack-20"] = () => boxShaftScenario({ packing:
 
 // ---------------------------------------------------------------------------------------------------------------
 // Compact packing
-
-/** The compact station's main lever (on the torch clock at the operator's floor) */
-function compactLever(r: ResolvedAssembly): Vec3 {
-  return [...r.blocks.values()].find((b) => b.block.id === "minecraft:lever" && b.instanceId.startsWith("TorchClock"))!.pos;
-}
-
-/** Containers in the compact station's pairs that kelp reaches: barrels, hoppers, smoker stand-ins (fuel and output hoppers hold none) */
-function pairContainers(r: ResolvedAssembly): Vec3[] {
-  return [...r.blocks.values()].filter((b) => /^SmokerPair#/.test(b.instanceId) && /^minecraft:(barrel|hopper|dropper|smoker)$/.test(b.block.id)).map((b) => b.pos);
-}
-
-const dropSpots = (r: ResolvedAssembly, item: string) => [...r.instances.values()].filter((i) => i.template.typeName === "DropSpot" && i.template.params["item"] === item).map((i) => i.origin);
 
 /**
  * One round of kelp: `perSmoker` stacks per smoker, split over the modules' kelp holes. `loads`: dropped in loads of
@@ -642,7 +637,7 @@ const dropSpots = (r: ResolvedAssembly, item: string) => [...r.instances.values(
  */
 export function compactIntakeScenario(o: StationOptions, perSmoker = stationFigures({ ...o, packing: "compact" }).roundStacksPerSmoker, loads?: { readonly stacks: number; readonly ticks: number }): Scenario {
   const r = withStandIns(kelpSmokerStation({ ...o, packing: "compact" }).resolve());
-  const holes = dropSpots(r, KELP);
+  const holes = groupCells(r, "kelpDrops");
   const f = stationFigures({ ...o, packing: "compact" });
   const perHole = Math.round((perSmoker * f.smokers) / holes.length);
   const count = perHole * 64 * holes.length;
@@ -661,7 +656,7 @@ export function compactIntakeScenario(o: StationOptions, perSmoker = stationFigu
           ...holes.map((at) => ({ type: "drop" as const, at, item: KELP, count: Math.min(loads.stacks, perHole - i * loads.stacks) * 64 })),
         ]).flat()
       : holes.map((at) => ({ type: "drop" as const, at, item: KELP, count: perHole * 64 })),
-    measure: { containers: pairContainers(r), items: [KELP] },
+    measure: { containers: standInStock(r), items: [KELP] },
     expectations: [{ type: "stock-range", item: KELP, min: Math.floor(0.99 * count), max: count, at: "end" }, { type: "no-ground-items" }],
   });
 }
@@ -673,14 +668,10 @@ export function compactIntakeScenario(o: StationOptions, perSmoker = stationFigu
  */
 export function compactLastScenario(o: StationOptions, stacks = 40): Scenario {
   const r = withStandIns(kelpSmokerStation({ ...o, packing: "compact" }).resolve());
-  const { tiers } = compactShape(o.smokers ?? 20, o.bufferHours ?? 5);
-  const yLast = -2 * tiers + 1;
-  const pair = [...r.blocks.values()].filter((b) => /^SmokerPair#/.test(b.instanceId));
-  const intake = pair.filter((b) => b.block.id === "minecraft:hopper" && b.pos[1] === yLast && b.pos[2] === 0 && (b.block.props["facing"] === "east" || b.block.props["facing"] === "west"));
-  const targets = intake.map((h) => add(h.pos, DIR_VECTORS[h.block.props["facing"] as Dir]));
-  const empty = new Set([...intake, ...targets.map((pos) => ({ pos }))].map((b) => b.pos.join(",")));
-  const full = pair.filter((b) => /^minecraft:(barrel|hopper)$/.test(b.block.id) && !empty.has(b.pos.join(",")) && b.pos[1] >= yLast - 2 && b.pos[1] <= 0 && b.pos[2] >= 0);
-  const holes = dropSpots(r, KELP);
+  const targets = groupCells(r, "lastBarrels");
+  const barrels = new Set(groupCells(r, "smokerBarrels").map(key));
+  const full = groupCells(r, "tapPrefill");
+  const holes = groupCells(r, "kelpDrops");
   return scenario(r, {
     name: `kelp-station-intake-compact-${stationFigures({ ...o, packing: "compact" }).smokers}-last`,
     requires: ["items", "block-updates"],
@@ -688,10 +679,10 @@ export function compactLastScenario(o: StationOptions, stacks = 40): Scenario {
     warmupTicks: 0,
     sampleEveryTicks: 100,
     actions: [
-      ...full.map((b) => ({ type: "insert" as const, at: b.pos, item: KELP, count: (b.block.id === "minecraft:barrel" ? 27 : 5) * 64 })),
+      ...full.map(at => ({ type: "insert" as const, at, item: KELP, count: (barrels.has(key(at)) ? 27 : 5) * 64 })),
       ...holes.map((at) => ({ type: "drop" as const, at, item: KELP, count: stacks * 64 })),
     ],
-    measure: { containers: [...intake.map((b) => b.pos), ...targets], items: [KELP] },
+    measure: { containers: [...groupCells(r, "lastTaps"), ...targets], items: [KELP] },
     // Each of the last taps' barrels gets 320 from the drain above it and at least one stack from the drop
     expectations: [{ type: "stock-range", item: KELP, min: targets.length * (5 * 64 + 64), max: 1_000_000, at: "end" }],
   });
@@ -704,7 +695,6 @@ export function compactLastScenario(o: StationOptions, stacks = 40): Scenario {
  */
 export function compactPocketScenario(o: StationOptions, stacks = 100): Scenario {
   const r = withStandIns(kelpSmokerStation({ ...o, packing: "compact" }).resolve());
-  const { cells } = compactShape(o.smokers ?? 20, o.bufferHours ?? 5);
   return scenario(r, {
     name: `kelp-station-pocket-compact-${stationFigures({ ...o, packing: "compact" }).smokers}`,
     requires: ["items", "block-updates"],
@@ -712,8 +702,8 @@ export function compactPocketScenario(o: StationOptions, stacks = 100): Scenario
     warmupTicks: 0,
     sampleEveryTicks: 100,
     // The stream's second cell, beside the source under the gates
-    actions: [{ type: "drop", at: [2, -1, cells], item: KELP, count: stacks * 64 }],
-    measure: { containers: pairContainers(r), items: [KELP] },
+    actions: [{ type: "drop", at: groupCells(r, "firstTransition")[0]!, item: KELP, count: stacks * 64 }],
+    measure: { containers: standInStock(r), items: [KELP] },
     expectations: [{ type: "stock-range", item: KELP, min: Math.floor(0.99 * stacks * 64), max: stacks * 64, at: "end" }, { type: "no-ground-items" }],
   });
 }
@@ -724,8 +714,8 @@ export function compactPocketScenario(o: StationOptions, stacks = 100): Scenario
  */
 export function compactFuelScenario(o: StationOptions, rounds = 10, perRound = 16): Scenario {
   const r = withStandIns(kelpSmokerStation({ ...o, packing: "compact" }).resolve());
-  const holes = dropSpots(r, COAL);
-  const smokers = [...r.blocks.values()].filter((b) => /^SmokerPair#/.test(b.instanceId) && b.block.id === "minecraft:dropper").map((b) => b.pos);
+  const holes = groupCells(r, "coalDrops");
+  const smokers = groupCells(r, "smokers");
   const actions = Array.from({ length: rounds }, (_, i) => [
     ...(i > 0 ? [{ type: "wait" as const, ticks: 6_000 }] : []),
     ...holes.map((at) => ({ type: "drop" as const, at, item: COAL, count: perRound * 64 })),
@@ -748,7 +738,7 @@ export function compactFuelScenario(o: StationOptions, rounds = 10, perRound = 1
  */
 export function compactCoalScenario(o: StationOptions, perHole = 15): Scenario {
   const r = withStandIns(kelpSmokerStation({ ...o, packing: "compact" }).resolve());
-  const holes = dropSpots(r, COAL);
+  const holes = groupCells(r, "coalDrops");
   const count = perHole * 64 * holes.length;
   return scenario(r, {
     name: `kelp-station-coal-compact-${stationFigures({ ...o, packing: "compact" }).smokers}`,
@@ -757,7 +747,7 @@ export function compactCoalScenario(o: StationOptions, perHole = 15): Scenario {
     warmupTicks: 0,
     sampleEveryTicks: 500,
     actions: holes.map((at) => ({ type: "drop" as const, at, item: COAL, count: perHole * 64 })),
-    measure: { containers: [...r.blocks.values()].filter((b) => /^SmokerPair#/.test(b.instanceId) && /^minecraft:(hopper|dropper)$/.test(b.block.id)).map((b) => b.pos), items: [COAL] },
+    measure: { containers: standInStock(r, true), items: [COAL] },
     expectations: [{ type: "stock-range", item: COAL, min: count, max: count, at: "end" }, { type: "no-ground-items" }],
   });
 }
@@ -772,8 +762,8 @@ export function compactClockScenario(o: StationOptions, held = false): Scenario 
   const station = kelpSmokerStation({ ...o, packing: "compact" }).resolve();
   const r0 = withStandIns(station);
   const blocks = new Map(r0.blocks);
-  const crafters = [...station.blocks.values()].filter((b) => b.block.id === "minecraft:crafter");
-  for (const c of crafters) blocks.set(c.pos.join(","), { ...c, block: B.of("dropper", { facing: "north", triggered: false }).containing(["minecraft:stick", 512]) });
+  const crafters = groupCells(station, "blockCrafters");
+  for (const at of crafters) blocks.set(key(at), { ...blocks.get(key(at))!, block: B.of("dropper", { facing: "north", triggered: false }).containing(["minecraft:stick", 512]) });
   const r = { ...r0, blocks };
   const perHour = (72_000 / 16) * crafters.length;
   return scenario(r, {
@@ -782,8 +772,8 @@ export function compactClockScenario(o: StationOptions, held = false): Scenario 
     durationTicks: 3_600,
     warmupTicks: 200,
     sampleEveryTicks: 200,
-    actions: held ? [] : [{ type: "use", at: compactLever(r) }],
-    measure: { containers: crafters.map((c) => c.pos), items: ["minecraft:stick"] },
+    actions: held ? [] : [{ type: "use", at: groupCells(r, "clockLever")[0]! }],
+    measure: { containers: crafters, items: ["minecraft:stick"] },
     expectations: held
       ? [{ type: "rate-at-least", item: "minecraft:stick", perHour: 0 }]
       : [{ type: "rate-at-most", item: "minecraft:stick", perHour: -0.95 * perHour }, { type: "rate-at-least", item: "minecraft:stick", perHour: -1.05 * perHour }],
@@ -796,12 +786,11 @@ export function compactClockScenario(o: StationOptions, held = false): Scenario 
  */
 export function compactStopScenario(o: StationOptions): Scenario {
   const base = productionScenario({ ...o, packing: "compact" }, 1);
-  const r = kelpSmokerStation({ ...o, packing: "compact" }).resolve();
   return {
     ...base,
     name: `kelp-station-stop-compact-${stationFigures({ ...o, packing: "compact" }).smokers}`,
     warmupTicks: 0,
-    actions: [...base.actions, { type: "wait", ticks: 72_000 }, { type: "use", at: compactLever(r) }, { type: "wait", ticks: 2_000 }],
+    actions: [...base.actions, { type: "wait", ticks: 72_000 }, { type: "use", at: groupCells(base.assembly, "clockLever")[0]! }, { type: "wait", ticks: 2_000 }],
     expectations: [{ type: "rate-at-most", item: BLOCK, perHour: 10 }, { type: "no-ground-items" }],
   };
 }

@@ -1,4 +1,4 @@
-import { B, type Block, DIR_VECTORS, M, type ComponentBuilder, type Vec3, component, hopperItemsPerHour, mirrored } from "@redstack/core";
+import { B, type Block, DIR_VECTORS, M, type ComponentBuilder, type Vec3, add, component, hopperItemsPerHour, mirrored } from "@redstack/core";
 import { crafterSetup } from "./hand-setup.js";
 import { EdgeDetector, TorchClock } from "./redstone.js";
 
@@ -298,12 +298,8 @@ export const SmokerBank = component(
         if (x !== wet) c.block(B.of("glass_pane")).at([x, ly, z]);
         else if ((z + 1) % 8 === 0) c.block(B.water()).at([x, ly, z]);
         else c.keepClear([x, ly, z]);
-        // Tap hopper under the lane, then barrel and hopper pairs down to the input hopper (y=1)
-        c.group("smokerInputs", [x, 1, z]);
-        for (let y = 1; y <= 1 + t; y++) c.block(y % 2 === 1 ? B.hopper().outputTo("down") : BARREL()).at([x, y, z]);
-        c.block(B.of("smoker", { facing: x === 0 ? "west" : "east", lit: false })).at([x, 0, z]);
         const end = lineEnds.has(z);
-        c.block(B.hopper().outputTo(end ? (x === 0 ? "west" : "east") : "south")).at([x, -1, z]);
+        smokerColumn(c, x, z, t, end ? (x === 0 ? "west" : "east") : "south", x === 0 && z === cells - 1);
         c.block(solid()).at([x, -2, z]);
       }
       for (const s of [-1, 1] as const) {
@@ -313,14 +309,16 @@ export const SmokerBank = component(
         // Fuel enters each line through a hopper on top of its first cell (with barrels: a column up to the lane)
         const first = s > 0 ? z === 0 : inlet;
         if (!(inlet && s > 0)) {
-          if (first) for (let y = 2; y <= ly; y++) c.block(B.hopper().outputTo("down")).at([ox, y, z]);
+          if (first) for (let y = 2; y <= ly; y++) c.group("fuelPrefill", c.block(B.hopper().outputTo("down")).at([ox, y, z]));
           else c.block(solid()).at([ox, ly, z]);
           c.block(B.hopper().outputTo("south")).at([ox, 1, z]);
         }
-        c.block(inlet ? solid() : B.hopper().outputTo(toward)).at([ox, 0, z]);
+        if (inlet) c.block(solid()).at([ox, 0, z]);
+        else c.group("fuelBranches", c.block(B.hopper().outputTo(toward)).at([ox, 0, z]));
         // Crafter or stream ceiling
         const crafter = !inlet && lineEnds.has(z);
-        c.block(crafter ? B.of("crafter", { orientation: "down_north", triggered: false, crafting: false }) : solid()).at([ox, -1, z]);
+        const ceiling = c.block(crafter ? B.of("crafter", { orientation: "down_north", triggered: false, crafting: false }) : solid()).at([ox, -1, z]);
+        if (crafter) c.group("blockCrafters", ceiling);
         // Stream, its walls and floor
         if (!inlet) {
           if (streamJoint(z)) {
@@ -344,6 +342,7 @@ export const SmokerBank = component(
         c.block(solid()).at([dx, -2, z]);
       }
     }
+    smokerInventory(c);
     // End walls of the lane, or the overflow exit
     let overflowY = 0;
     if (!exit) for (const x of [0, 1]) c.block(solid()).at([x, ly, cells]);
@@ -394,7 +393,7 @@ export const SmokerBank = component(
 
     // Crafter clock at the head: two-tick pulses on both edges, wired to both trigger lines. A crafter
     // conducts power, so a long pulse would lock its feeding hopper too.
-    c.add(TorchClock, { period: 2 * crafterPeriod, on: running }).at([-9, -1, -3]);
+    crafterClock(c, crafterPeriod, running, [-9, -1, -3]);
     c.add(EdgeDetector).at([-6, -1, -3]);
     for (let x = -4; x <= 4; x++) {
       c.block(x === 0 ? B.repeater(1).signalTowards("east") : B.of("redstone_wire")).at([x, -1, -3]);
@@ -421,6 +420,41 @@ export const SmokerBank = component(
 
 /** A barrel in a smoker's column; the hopper above it makes 27 + 5 stacks. */
 const BARREL = () => B.of("barrel", { facing: "up", open: false });
+
+function crafterClock(c: ComponentBuilder, period: number, running: boolean, at: Vec3) {
+  c.add(TorchClock, { period: 2 * period, on: running }).at(at);
+  // TorchClock publishes its start control when stopped. The same lever stops a running layer.
+  if (running) {
+    const stopped = TorchClock.instantiate({ period: 2 * period, on: false });
+    c.group("clockLever", stopped.groups!.get("clockLever")!.map(p => add(at, p)));
+  }
+}
+
+/** From the tap down to the smoker. Its output hopper must not pull from a test stand-in. */
+function smokerColumn(c: ComponentBuilder, x: number, z: number, t: number, exit: "east" | "west" | "south", last: boolean, underFuelChest = false) {
+  const column: Vec3[] = [];
+  for (let y = 1; y <= 1 + t; y++) {
+    const cell = c.block(y % 2 === 1 ? B.hopper().outputTo("down") : BARREL()).at([x, y, z]);
+    column.push(cell.pos);
+    if (y === 1) c.group("smokerInputs", cell);
+    if (y % 2 === 0) c.group("smokerBarrels", cell);
+    // The west double chest also spans the first tap. The fuel test primes both halves' down hoppers.
+    else if (underFuelChest && y > 1) c.group("fuelHeader", cell);
+  }
+  const smoker = c.block(B.of("smoker", { facing: x === 0 ? "west" : "east", lit: false })).at([x, 0, z]);
+  c.group("smokers", smoker);
+  column.push(smoker.pos);
+  c.group("smokerColumns", column);
+  if (last) c.group("lastColumn", column);
+  c.group("smokerOutputs", c.block(B.hopper().outputTo(exit)).at([x, -1, z]));
+}
+
+/** Return tests count all stock in the module. Production counts its transport, including inlet chests.
+ * In a stack only the shared collection columns belong to the transport outside the layers. */
+export function smokerInventory(c: ComponentBuilder, layer = false) {
+  c.group("smokerInventory", c.cells(b => ["minecraft:hopper", "minecraft:smoker", "minecraft:barrel"].includes(b.id)));
+  if (!layer) c.group("smokerTransport", c.cells(b => b.id === "minecraft:hopper" || b.id === "minecraft:chest"));
+}
 
 /**
  * One layer of a `SmokerStack`, in its own frame: lane, fuel and output lines run along +z over
@@ -470,17 +504,19 @@ const StackLayer = component(
         if (x !== wet) c.block(B.of("glass_pane")).at([x, ly, z]);
         else if ((z + 1) % 8 === 0) c.block(B.water()).at([x, ly, z]);
         else c.keepClear([x, ly, z]);
-        // Tap hopper under the lane, then barrel and hopper pairs down to the input hopper (y=1)
-        for (let y = 1; y <= 1 + t; y++) c.block(y % 2 === 1 ? B.hopper().outputTo("down") : BARREL()).at([x, y, z]);
-        c.group("smokerInputs", [x, 1, z]);
-        c.block(B.of("smoker", { facing: x === 0 ? "west" : "east", lit: false })).at([x, 0, z]);
-        c.block(B.hopper().outputTo("south")).at([x, -1, z]);
+        smokerColumn(c, x, z, t, "south", !transfer && x === 0 && z === L - 1, x === 0 && z === 0);
       }
       for (const ox of [-1, 2]) {
-        if (z === 0) for (let y = 2; y <= ly; y++) c.group("smokerFuel", c.block(B.hopper().outputTo("down")).at([ox, y, z]));
+        if (z === 0) for (let y = 2; y <= ly; y++) {
+          const entry = c.block(B.hopper().outputTo("down")).at([ox, y, z]);
+          c.group("smokerFuel", entry);
+          c.group("fuelHeader", entry);
+        }
         else c.block(solid()).at([ox, ly, z]);
         c.group("smokerFuel", c.block(B.hopper().outputTo("south")).at([ox, 1, z]));
-        c.group("smokerFuel", c.block(B.hopper().outputTo(ox < 0 ? "east" : "west")).at([ox, 0, z]));
+        const branch = c.block(B.hopper().outputTo(ox < 0 ? "east" : "west")).at([ox, 0, z]);
+        c.group("smokerFuel", branch);
+        c.group("fuelBranches", branch);
         if (transfer && z === L - 1) c.group("smokerFuel", [ox, -1, z]);
         c.block(transfer && z === L - 1 ? B.hopper().outputTo("down") : solid()).at([ox, -1, z]);
       }
@@ -491,10 +527,11 @@ const StackLayer = component(
     // Each crafter puts its blocks into a hopper that passes them to the stack's column one block further out.
     // The column is no wall: below its rim a hopper is only a narrow funnel, and items slip past it.
     for (const x of [0, 1]) {
-      c.block(B.of("crafter", { orientation: "south_up", triggered: false, crafting: false })).at([x, -1, L]);
-      c.block(B.hopper().outputTo("south")).at([x, -1, L + 1]);
+      c.group("blockCrafters", c.block(B.of("crafter", { orientation: "south_up", triggered: false, crafting: false })).at([x, -1, L]));
+      c.group("blockEntries", c.block(B.hopper().outputTo("south")).at([x, -1, L + 1]));
       c.block(solid()).at([x, ly, -2]);
     }
+    smokerInventory(c, true);
     c.block(B.repeater(1).signalTowards("east")).at([-1, -1, L]);
     // The repeater's support (in a stack it is also the next layer's wall; the bottom layer has none)
     c.block(solid()).at([-1, -2, L]);
@@ -502,7 +539,7 @@ const StackLayer = component(
       c.block(B.of("redstone_wire")).at([x, -1, L]);
       c.block(solid()).at([x, -2, L]);
     }
-    c.add(TorchClock, { period: 2 * crafterPeriod, on: running }).at([-9, -1, L]);
+    crafterClock(c, crafterPeriod, running, [-9, -1, L]);
     c.add(EdgeDetector).at([-6, -1, L]);
     for (let y = 1; y <= 1 + t; y++) c.block(solid()).at([-1, y, L]);
     if (!exit) {
@@ -585,8 +622,8 @@ export const SmokerStack = component(
       // The bottom layer's overflow may run further east (`overflowTo`); the top layer's pocket lid may be left out
       // (`lid: false`) where something else covers it
       const params = { cells, exit: true, transfer: k < layers - 1, crafterPeriod, buffer, running, exitTo: k === layers - 1 ? overflowTo : 4, lid: k > 0 || lid };
-      if (k % 2 === 0) c.add(StackLayer, params).at([0, y, 0]);
-      else c.add(mirrored(StackLayer), params).at([0, y, L - 1]).rotated(2);
+      const layer = k % 2 === 0 ? c.add(StackLayer, params).at([0, y, 0]) : c.add(mirrored(StackLayer), params).at([0, y, L - 1]).rotated(2);
+      if (k === 0) layer.group("fuelPrefill", "fuelHeader");
     }
     // Top layer: nothing lies over its exit, and with most of the kelp passing the gates, items hopped over the
     // one-block stop wall (half the harvest on the ground). Wall and roof over the gates.
@@ -608,6 +645,7 @@ export const SmokerStack = component(
         }
       }
     }
+    smokerInventory(c);
     // The cell above the far pocket cell too: kelp falls into the pocket from there
     c.input("in", [[2, ly, -1], [3, ly, -1], [4, ly, -1], [4, ly + 1, -1]], { item: kelp, description: "Loose kelp into the inlet pocket of the top layer." });
     c.input("fuel", [[-1, ly + 1, 0], [2, ly + 1, 0], [-1, ly, 0], [2, ly, 0]], { item: fuel, description: "Fuel onto or directly into the top layer's fuel hoppers." });

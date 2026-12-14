@@ -72,6 +72,7 @@ export const SculkListener = component(
       c.block(M.support).below(comparator);
       const stacks = stacksForSignal(frequency, 27);
       const barrel = c.block(B.of("minecraft:barrel", { facing: "up", open: false }).containing(["minecraft:cobblestone", stacks * 64])).at([2 * side, 0, -1]);
+      c.group("tuningBarrels", barrel);
       const alike = gameEventIds().filter((e) => vibrationFrequency(e) === frequency).map((e) => e.replace("minecraft:", ""));
       c.label(barrel);
       c.note(`Barrel: exactly ${stacks} full stacks of any item (comparator ${frequency}: the sensor hears only ${alike.join(", ")}).`, barrel);

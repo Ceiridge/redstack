@@ -29,6 +29,7 @@ export const ChestTower = component(
       c.block(B.hopper().outputTo("down")).at([0, y - 1, -1]);
     }
     if (window) c.block(M.window).at([0, 1, -1]);
+    c.group("towerStorage", c.cells(b => b.id === "minecraft:chest" || b.id === "minecraft:hopper"));
     c.input("in", [[0, 0, 0], [0, 0, -1]]);
     c.viewpoint([0, 0, 0], "operator");
     // `item`: what the operator takes out, in an item frame at the top chest

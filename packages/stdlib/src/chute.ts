@@ -52,6 +52,7 @@ export const SettleChute = component(
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     // S0: carries the plate and stops the player's body before the plate's detection box
     const support = c.block(M.wall).below(plate);
+    c.group("playerStops", support);
     // At the hub the east wall sits above the starter chest. Glass leaves its lid free.
     const walls = [c.block(M.wall).nextTo(plate, "west"), c.block(westLever ? M.window : M.wall).nextTo(plate, "east")];
     // The south wall is the torch's output block: the torch powers the block above it
@@ -71,6 +72,7 @@ export const SettleChute = component(
       c.note(`${name[0]!.toUpperCase()}${name.slice(1)} pause: on = no spares drop. Off: the chute keeps one on the plate again.`, lever);
       c.label(lever, item);
       c.input("pause", lever, { kind: "signal", optional: true, description: "the lever: on, the chute drops nothing" });
+      c.group("pauseFrom", lever.neighbor("north"));
     }
     for (const p of [[-2, -1, 1], [-2, -1, 0]] as const) c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
     // The drop cell above the plate, closed on every side but the dropper's

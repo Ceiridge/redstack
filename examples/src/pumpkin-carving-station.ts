@@ -50,7 +50,7 @@
  * - Two shulker loaders pack the outputs. The chest variant uses three towers instead.
  */
 
-import { type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly, downstream, groupCells } from "@redstack/core";
+import { type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly, downstream, groupCells, key, operatorArea } from "@redstack/core";
 import { itemFacts } from "@redstack/mechanics";
 import { CarvingCore, Chest, ChestTower, PUMPKINS_PER_HOUR, carvingProducts, pack, stockBank } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
@@ -58,6 +58,18 @@ import { type Scenario, scenario } from "@redstack/testing";
 export { PUMPKINS_PER_HOUR, TICKS_PER_PUMPKIN } from "@redstack/stdlib";
 /** Uses before shears break (durability 238) */
 const SHEARS_USES = itemFacts("shears").maxDamage;
+
+/** Each loader's connected supply, in product order. The guide marks one half; tests fill both. */
+function boxSupplies(r: ResolvedAssembly) {
+  const supplies = [...r.instances.values()].filter(i => i.template.groups?.has("supplyBins"));
+  return carvingProducts.flatMap(({ name }) => {
+    const loader = [...r.instances.values()].find(i => i.template.groups?.has(`${name}Box`));
+    if (!loader) return [];
+    const supply = supplies.find(i => downstream(r, i.id, ["out"]).has(loader.id));
+    if (!supply) throw new Error(`Connect a box supply to the ${name} loader.`);
+    return [groupCells(r, "supplyBins", supply.id)];
+  });
+}
 
 /**
  * Where the output goes:
@@ -71,42 +83,52 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered
   return assembly("pumpkin-carving-station", (f) => {
   const core = f.add(CarvingCore, { storage }).at([0, 0, 0]);
   if (storage === "chests") {
-    for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower, { item: output === "product" ? "minecraft:carved_pumpkin" : "minecraft:pumpkin_seeds" }).attach("in", core.port(output));
+    for (const output of ["product", "dropsWest", "dropsDown"]) {
+      const product = output === "product";
+      f.add(ChestTower, { item: product ? "minecraft:carved_pumpkin" : "minecraft:pumpkin_seeds" })
+        .attach("in", core.port(output)).group(product ? "carvedDelivery" : "seedsDelivery", "towerStorage");
+    }
   } else {
     if (storage === "filtered") {
       core.internal();
-      f.add(Chest).internal().attach("in", core.port("rest"));
-      f.label([[0, -3, 0], [4, -2, 0]], "minecraft:shulker_box");
-      f.label([[-1, 3, 0], [-1, 3, -1]], "minecraft:pumpkin");
-      f.label([[-1, 3, 1], [-1, 3, 2]], "minecraft:shears");
-      f.viewpoint([-1, 3, 0], "operator");
-      f.viewpoint([-1, 3, 2], "operator");
+      f.add(Chest).internal().attach("in", core.port("rest")).group("catchers", "in");
     }
     pack(f, core, carvingProducts, { hours: 4, layout: "separate", internal: storage === "filtered" });
     stockBank(f, { stacks: 216, width: 2, depth: 4, group: "extraFeed", outlet: [-2, 2, 0] });
     stockBank(f, { stacks: 27, width: 1, depth: 1, group: "extraTools", outlet: [-2, 2, 2] });
+    f.group("stockHoppers", f.cells(b => b.id === "minecraft:hopper"));
   }
 
   const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
   if (storage === "filtered") {
-    const barrels: Vec3[] = [[1, 1, -2], [5, 1, 2]];
-    const filters: Vec3[] = [[1, -2, 0], [2, -2, 0], [3, -1, 0]];
+    const r = operatorArea(f).core;
+    const first = (name: string) => groupCells(r, name)[0]!;
+    const pumpkins = groupCells(r, "feedChests");
+    const tools = groupCells(r, "toolChests");
+    const boxes = boxSupplies(r).map(bins => bins[0]!);
+    f.label(boxes, "minecraft:shulker_box");
+    f.label(pumpkins, "minecraft:pumpkin");
+    f.label([...tools].reverse(), "minecraft:shears");
+    f.viewpoint(pumpkins[0]!, "operator");
+    f.viewpoint(tools[0]!, "operator");
+    const barrels = groupCells(r, "tuningBarrels");
+    const filters = [first("westFilter"), first("downFilter"), first("filter:minecraft:carved_pumpkin")];
     f.operate("Set up once", "Keep the cakes whole. Fill both tuning barrels and all three filters before carving.", [
       ...barrels.map((at, i) => ({ at, label: `Barrel ${i + 1}`, note: "Put 11 full stacks of cobblestone here for signal 6." })),
       ...filters.map((at, i) => ({ at, label: i === 2 ? "Carved" : `Seeds ${i + 1}`,
         note: `Slot 1: 63 ${i === 2 ? "carved pumpkins" : "pumpkin seeds"}. Slots 2–5: 64 cobblestone each.` })),
     ], { setupOnly: true });
     f.operate("Stock the station", "Fill the top chests. Put empty boxes in both loaders. Restock every 3½ hours.", [
-      { at: [-1, 3, 0], label: "Pumpkins", note: "Fill this double chest and the four west of it. Total: 270 stacks." },
-      { at: [-1, 3, 2], label: "Shears", note: "Fill this double chest and the single chest beside it. Total: 81 shears." },
-      { at: [0, -3, 0], label: "Seed loader", note: "Add 54 empty shulker boxes." },
-      { at: [4, -2, 0], label: "Carved loader", note: "Add 27 empty shulker boxes." },
+      { at: pumpkins[0]!, label: "Pumpkins", note: "Fill this double chest and the four west of it. Total: 270 stacks." },
+      { at: tools[0]!, label: "Shears", note: "Fill this double chest and the single chest beside it. Total: 81 shears." },
+      { at: boxes[0]!, label: "Seed loader", note: "Add 54 empty shulker boxes." },
+      { at: boxes[1]!, label: "Carved loader", note: "Add 27 empty shulker boxes." },
     ]);
     f.operate("Carve and collect", "Switch the lever off. Stand on the glass, face east and hold use without sneaking.", [
-      { at: [1, 0, 1], label: "Pause", note: "Switch on before leaving to stop spare shears." },
-      { at: [0, -1, 0], label: "Inventory", note: "Select shears. Hold 32 pumpkins offhand. Keep partial stacks of seeds and carved pumpkins. Fill all other slots." },
-      { at: [0, -7, -3], label: "Seeds", note: "Take the full seed boxes out here." },
-      { at: [4, -7, -2], label: "Carved", note: "Take the full carved pumpkin boxes out here." },
+      { at: first("toolPause"), label: "Pause", note: "Switch on before leaving to stop spare shears." },
+      { at: first("playerFloor"), label: "Inventory", note: "Select shears. Hold 32 pumpkins offhand. Keep partial stacks of seeds and carved pumpkins. Fill all other slots." },
+      { at: first("seedsDelivery"), label: "Seeds", note: "Take the full seed boxes out here." },
+      { at: first("carvedDelivery"), label: "Carved", note: "Take the full carved pumpkin boxes out here." },
     ]);
   } else {
     f.note("Shears in slot 1, 32 pumpkins offhand. Fill all slots. Lever off, face east and hold use without sneaking.");
@@ -168,9 +190,14 @@ export interface CarvingTest {
  * no block stops the body (feet or head row); 0.3 from a block that does (a fake player stands in the middle).
  */
 export function standLimits(r: ResolvedAssembly): { x: readonly [number, number]; z: readonly [number, number] } {
-  const thin = /pressure_plate|carpet|cobweb|torch|redstone_wire|repeater|comparator|button|lever|rail|sign|banner|slab|stairs|fence|_wall$|pane|bars|door/;
-  const stops = (dx: number, dz: number) => [0, 1].some((y) => { const id = r.blocks.get([dx, y, dz].join(","))?.block.id; return !!id && !thin.test(id); });
-  return { x: [stops(-1, 0) ? 0.3 : -0.3, stops(1, 0) ? 0.7 : 1.3], z: [stops(0, -1) ? 0.3 : -0.3, stops(0, 1) ? 0.7 : 1.3] };
+  const [x, y, z] = groupCells(r, "playerFeet")[0]!;
+  const walls = groupCells(r, "playerStops");
+  const stops = (dx: number, dz: number) => walls.some(p => p[0] === x + dx && p[2] === z + dz && (p[1] === y || p[1] === y + 1) && r.blocks.has(key(p)));
+  return { x: [x + (stops(-1, 0) ? 0.3 : -0.3), x + (stops(1, 0) ? 0.7 : 1.3)], z: [z + (stops(0, -1) ? 0.3 : -0.3), z + (stops(0, 1) ? 0.7 : 1.3)] };
+}
+
+function optionalGroup(r: ResolvedAssembly, name: string) {
+  return [...r.instances.values()].some(i => i.template.groups?.has(name)) ? groupCells(r, name) : [];
 }
 
 /**
@@ -178,24 +205,13 @@ export function standLimits(r: ResolvedAssembly): { x: readonly [number, number]
  * hoppers under the guard, the stray catchers, and the seed boxes with their chest.
  */
 export function carvingPaths(r: ResolvedAssembly): { carved: Vec3[]; seeds: Vec3[]; catchers: Vec3[]; seedBoxes: Vec3[] } {
-  const clicker = [...r.instances.values()].find((i) => i.template.typeName === "AfkClicker")!;
-  const after = (ports: readonly string[]) => downstream(r, clicker.id, ports);
-  const container = (b: { block: { id: string } }) => /^minecraft:(hopper|chest|barrel|dropper|dispenser)$|shulker_box$/.test(b.block.id);
-  const blocks = [...r.blocks.values()].filter(container);
-  const cells = (ids: Set<string>) => blocks.filter((b) => ids.has(b.instanceId)).map((b) => b.pos);
-  const product = clicker.ports.get("product")!.absCells[0]!;
-  const hc: Vec3 = [product[0], -1, product[2]];
-  const own = blocks.filter((b) => b.instanceId === clicker.id && b.block.id === "minecraft:hopper").map((b) => b.pos);
-  const seedParts = after(["dropsWest", "dropsDown"]);
-  const loader = [...seedParts].find((id) => r.instances.get(id)?.template.typeName.startsWith("FastShulkerLoader"));
-  const catchers = [...blocks.filter((b) => r.instances.get(b.instanceId)?.template.typeName === "StrayCatcher").map((b) => b.pos), ...cells(after(["dropsWestRest"]))];
-  const boxSide = new Set([loader ?? "", ...[...seedParts].filter((id) => r.connections.some((c) => c.from.instanceId === loader && c.to.instanceId === id))]);
-  const seedBoxes = blocks.filter((b) => boxSide.has(b.instanceId) && (/shulker_box$/.test(b.block.id) || b.block.id === "minecraft:chest")).map((b) => b.pos);
+  const delivery = groupCells(r, "seedsDelivery");
+  const filling = optionalGroup(r, "seedsBox");
   return {
-    carved: [...own.filter((p) => p.join() === hc.join()), ...cells(after(["product"]))],
-    seeds: [...own.filter((p) => p.join() !== hc.join()), ...cells(seedParts)],
-    catchers,
-    seedBoxes,
+    carved: [...groupCells(r, "carvedPath"), ...groupCells(r, "carvedDelivery")],
+    seeds: [...groupCells(r, "seedsPath"), ...delivery],
+    catchers: optionalGroup(r, "catchers"),
+    seedBoxes: filling.length ? [...filling, ...delivery] : [],
   };
 }
 
@@ -211,47 +227,46 @@ export function carvingPaths(r: ResolvedAssembly): { carved: Vec3[]; seeds: Vec3
  */
 export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, look: ResolveOptions = {}, shearsPerHour?: number, test: CarvingTest = {}): Scenario {
   const r = station.resolve(look);
-  const origin = (type: string) => [...r.instances.values()].find((i) => i.template.typeName === type)!.origin;
-  const chute = origin("SettleChute");
-  const chests = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:chest");
-  const belongs = (id: string, part: string) => r.instances.get(id)?.template.typeName === part;
-  const chestsOf = (part: string) => chests.filter((b) => belongs(b.instanceId, part)).map((b) => b.pos);
+  const chute = groupCells(r, "sparePlate")[0]!;
   // The output: chest towers, or the collecting chests plus what is still on its way (the box being filled and every
   // hopper), so the rate does not jump by whole boxes
-  const inFlight = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper" || /shulker_box$/.test(b.block.id)).map((b) => b.pos);
-  const output = [...chestsOf("ChestTower"), ...chestsOf("DoubleChest"), ...inFlight];
-  const extra = (name: string) => r.instances.get(r.name)?.template.groups?.has(name) ? groupCells(r, name) : [];
-  const shearsChests = [...groupCells(r, "toolChests"), ...extra("extraTools")];
+  const output = [
+    ...groupCells(r, "seedsDelivery"), ...groupCells(r, "carvedDelivery"), ...groupCells(r, "carvingHoppers"),
+    ...optionalGroup(r, "stockHoppers"), ...optionalGroup(r, "filling"),
+  ];
+  const shearsChests = [...groupCells(r, "toolChests"), ...optionalGroup(r, "extraTools")];
   const shearsStock = [...shearsChests, ...groupCells(r, "toolDropper")];
   const countShears = shearsPerHour !== undefined;
-  const pumpkinChests = [...groupCells(r, "feedChests"), ...extra("extraFeed")];
+  const pumpkinChests = [...groupCells(r, "feedChests"), ...optionalGroup(r, "extraFeed")];
   const pumpkinStock = [...pumpkinChests, ...groupCells(r, "feedDropper")];
   const paths = carvingPaths(r);
-  const guard: Vec3 = [2, 0, 0];
+  const guard = groupCells(r, "clickGuard")[0]!;
+  const feet = groupCells(r, "playerFeet")[0]!;
+  const target = groupCells(r, "clickTarget")[0]!;
   const carved = "minecraft:carved_pumpkin", seeds = "minecraft:pumpkin_seeds";
-  const reserve = paths.catchers.reduce((sum, p) => sum + (r.blocks.get(p.join())?.block.items?.find((i) => i.id === carved)?.count ?? 0), 0);
+  const reserve = paths.catchers.reduce((sum, p) => sum + (r.blocks.get(key(p))?.block.items?.find((i) => i.id === carved)?.count ?? 0), 0);
   const strayChecks = test.straysPerHour
     ? [{ type: "stock-range" as const, item: `${carved}@seedBoxes`, min: 0, max: 0 }, { type: "stock-range" as const, item: `${carved}@catchers`, min: reserve + 30, max: reserve + 30 + Math.ceil(test.straysPerHour * durationTicks / 72_000), at: "end" as const }]
     : [{ type: "stock-range" as const, item: `${carved}@seeds`, min: 0, max: 0 }, { type: "stock-range" as const, item: `${carved}@catchers`, min: reserve, max: reserve }];
   const spares = test.spares;
   const limits = standLimits(r);
-  const standAt: Vec3 | undefined = spares ? [0.5, 0, spares.edge === "north" ? limits.z[0] : limits.z[1]] : undefined;
+  const standAt: Vec3 | undefined = spares ? [feet[0] + 0.5, feet[1], spares.edge === "north" ? limits.z[0] : limits.z[1]] : undefined;
   const hold = (mainHand: string, empty = 0) => ({
     type: "hold-use" as const,
-    lookAt: [3, 0.5, 0.5] as Vec3,
+    // Centre of the target face shared with the guard, in any orientation.
+    lookAt: [(target[0] + guard[0] + 1) / 2, target[1] + 0.5, (target[2] + guard[2] + 1) / 2] as Vec3,
     mainHand,
     offHand: { item: "minecraft:pumpkin", count: 32 },
     partial: [{ item: seeds, count: 1 }, { item: carved, count: 1 }],
     ...(empty ? { empty } : {}),
     ...(standAt ? { standAt } : {}),
   });
-  // A chute with a button (2026-12-13 and before) needs the first pair by hand; one that re-fires drops it itself
-  const button = [...r.blocks.values()].find((b) => b.block.id === "minecraft:stone_button" && belongs(b.instanceId, "SettleChute"))?.pos;
+  const pause = groupCells(r, "toolPause")[0]!;
   const damage = spares?.spareDamage ?? test.storm?.damage;
   const shears = damage !== undefined ? `minecraft:shears[damage=${damage}]` : "minecraft:shears";
   return scenario(r, {
     requires: ["items", "block-updates", "redstone", "fake-player"],
-    world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
+    world: { terrain: "flat", groundY: -20, afkSpot: feet },
     durationTicks,
     warmupTicks: 400,
     sampleEveryTicks: 1_000,
@@ -260,17 +275,13 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
     placement: "with-updates",
     actions: [
       // Every chest half the operator fills: pumpkins (feeder and stock), shears, empty boxes
-      // (the station's own stock chests: pumpkins north of z = 1, shears from z = 1 on)
       ...pumpkinChests.map((at) => ({ type: "insert" as const, at, item: "minecraft:pumpkin", count: 27 * 64 })),
       ...shearsChests.map((at) => ({ type: "insert" as const, at, item: shears, count: 27, stack: 1 })),
-      ...chestsOf("SupplyChest").map((at) => ({ type: "insert" as const, at, item: "minecraft:shulker_box", count: 27, stack: 1 })),
-      ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:lever" && b.block.props.powered && belongs(b.instanceId, "SettleChute"))
-        .map(({ pos }) => ({ type: "use" as const, at: pos, from: [1, 0, 0] as Vec3 })),
+      ...boxSupplies(r).flat().map((at) => ({ type: "insert" as const, at, item: "minecraft:shulker_box", count: 27, stack: 1 })),
+      ...(r.blocks.get(key(pause))!.block.props.powered ? [{ type: "use" as const, at: pause, from: groupCells(r, "pauseFrom")[0]! }] : []),
       // Strays while the seed hoppers are empty: they pass on into the lanes at once
       ...(test.straysPerHour ? [{ type: "drop" as const, at: guard, item: carved, count: 30 }, { type: "wait" as const, ticks: 300 }] : []),
       hold(test.stuckStart ? "minecraft:shears[damage=230]" : test.storm ? shears : "minecraft:shears"),
-      // One spare on the plate, thrown while the player holds shears, where the chute does not drop the first itself
-      ...(button && !test.stuckStart ? [{ type: "drop" as const, at: chute, item: test.storm ? shears : "minecraft:shears", count: 1 }] : []),
       // The player stops for longer than an item lives, then starts again with shears that break after 8 carvings
       ...(spares
         ? [{ type: "wait" as const, ticks: 200 }, { type: "stop-use" as const }, { type: "wait" as const, ticks: spares.idleTicks }, hold("minecraft:shears[damage=230]")]
