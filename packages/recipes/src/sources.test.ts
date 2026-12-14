@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import { type FarmSource, farmSources, gameDataFromFiles, loadGameData } from "./index.js";
+
+const randomTicks = 52.734375; // Expected selections per block per hour, Java defaults.
+const loot = "data/minecraft/loot_table/";
+const item = (name: string) => ({ type: "minecraft:item", name: `minecraft:${name}` });
+const pool = (entry: unknown) => ({ rolls: 1, entries: [entry] });
+const block = (...pools: unknown[]) => JSON.stringify({ type: "minecraft:block", pools });
+const fixture = (files: Record<string, string>) => gameDataFromFiles("26.3",
+  new Map(Object.entries(files).map(([id, text]) => [`${loot}${id}.json`, text])));
+
+function find(rows: FarmSource[], id: string) {
+  const row = rows.find(r => r.id === `source:${id}`);
+  assert.ok(row, `Missing ${id}`);
+  return row;
+}
+
+function close(actual: number | undefined, expected: number) {
+  assert.ok(actual !== undefined && Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+}
+
+test("mature crop loot selects one branch, keeps unenchanted binomial rolls and reserves the next seed", () => {
+  const mature = { type: "minecraft:match_block", blocks: "minecraft:wheat", state: { age: "7" } };
+  const seeds = item("wheat_seeds");
+  const game = fixture({
+    "blocks/wheat": block(
+      pool({ type: "minecraft:alternatives", children: [{ ...item("wheat"), condition: mature }, seeds] }),
+      { condition: mature, ...pool({ ...seeds, modifier: {
+        type: "minecraft:apply_bonus", enchantment: "minecraft:fortune",
+        formula: "minecraft:binomial_with_bonus_count", parameters: { extra: 2, probability: 0.25 },
+      } }) },
+    ),
+  });
+  const rows = farmSources(game);
+  const natural = find(rows, "wheat");
+  assert.deepEqual(natural.inputsPerHour, {});
+  assert.deepEqual(natural.outputsPerHour, { "minecraft:wheat": randomTicks / 21, "minecraft:wheat_seeds": randomTicks / 42 });
+  assert.equal(natural.basis, "game-mechanic");
+  const fast = find(rows, "wheat/bonemeal");
+  assert.equal(fast.basis, "estimate");
+  assert.equal(fast.inputsPerHour["minecraft:bone_meal"], 3600);
+  // Of the 64 possible first three feeds, 40 finish after two, 23 after three and one needs four.
+  close(fast.outputsPerHour["minecraft:wheat"], 3600 * 64 / (40 * 2 + 23 * 3 + 4));
+});
+
+test("a missing seed drop becomes a purchase, and a missing table never implies a self-drop", () => {
+  const game = fixture({
+    "blocks/wheat": block(pool(item("wheat"))),
+    "blocks/cactus": block(pool(item("cactus"))),
+    "blocks/unrelated": "not a supported table",
+    "blocks/torchflower_crop": block(pool(item("torchflower_seeds"))),
+  });
+  const rows = farmSources(game);
+  assert.deepEqual(find(rows, "wheat").inputsPerHour, { "minecraft:wheat_seeds": randomTicks / 21 });
+  assert.deepEqual(find(rows, "cactus").outputsPerHour, { "minecraft:cactus": randomTicks / 16 });
+  assert.deepEqual(rows.map(s => s.id).sort(), ["source:cactus", "source:wheat", "source:wheat/bonemeal"]);
+  assert.deepEqual(farmSources(fixture({})), []);
+  assert.throws(() => farmSources({ ...game, version: "26.4" }), /Review growth rules/);
+});
+
+test("unknown conditions, weighted pools and nonlinear counts fail with the table id", () => {
+  for (const bad of [
+    { ...pool(item("kelp")), condition: { type: "minecraft:location_check" } },
+    { ...pool(item("kelp")), conditions: [] },
+    { rolls: 1, entries: [item("kelp"), item("stick")] },
+    pool({ ...item("kelp"), modifier: { type: "minecraft:unknown" } }),
+    pool({ ...item("kelp"), modifier: [
+      { type: "minecraft:set_count", count: { type: "minecraft:uniform", min: 1, max: 5 } },
+      { type: "minecraft:limit_count", limit: { max: 3 } },
+    ] }),
+  ]) {
+    assert.throws(() => farmSources(fixture({ "blocks/kelp": block(bad) })), /minecraft:blocks\/kelp.*Unsupported/);
+  }
+});
+
+test("berry picking uses the interaction loot and starts from age one", () => {
+  const game = fixture({
+    "blocks/sweet_berry_bush": block(pool(item("stick"))),
+    "harvest/sweet_berry_bush": JSON.stringify({ type: "minecraft:block_interact", pools: [
+      pool(item("sweet_berries")), pool({ ...item("sweet_berries"),
+        condition: { type: "minecraft:match_block", blocks: "minecraft:sweet_berry_bush", state: { age: "3" } } }),
+    ] }),
+  });
+  const rows = farmSources(game);
+  for (const age of [2, 3]) {
+    const row = find(rows, `sweet_berries_age_${age}`);
+    assert.deepEqual(row.outputsPerHour, { "minecraft:sweet_berries": randomTicks / 5 });
+    assert.deepEqual(row.inputsPerHour, {});
+    assert.match(row.evidence, /harvest\/sweet_berry_bush/);
+  }
+});
+
+const server = process.env.REDSTACK_SERVER_DIR ?? resolve(import.meta.dirname, "../../../../redstack-server");
+const jar = process.env.REDSTACK_GAME_JAR ?? resolve(server, "server/versions/26.3/server-26.3.jar");
+
+test("Java 26.3 jar: net harvest, feed demand, multiple drops and per-unit growth", t => {
+  if (!process.env.REDSTACK_GAME_JAR && !existsSync(jar)) return t.skip("Set REDSTACK_GAME_JAR to server-26.3.jar.");
+  const rows = farmSources(loadGameData(jar));
+  assert.equal(rows.length, 41);
+  assert.equal(new Set(rows.map(r => r.id)).size, rows.length);
+  assert.equal(new Set(rows.flatMap(r => Object.keys(r.outputsPerHour))).size, 28);
+  for (const row of rows) {
+    assert.ok(row.unit && row.requirements.length && Object.keys(row.outputsPerHour).length);
+    assert.match(row.evidence, /Java 26\.3: .*Loot: minecraft:/);
+    for (const rates of [row.inputsPerHour, row.outputsPerHour]) {
+      for (const [id, rate] of Object.entries(rates)) {
+        assert.match(id, /^minecraft:/);
+        assert.ok(Number.isFinite(rate) && rate > 0);
+        assert.ok(!(id in row.inputsPerHour && id in row.outputsPerHour));
+      }
+    }
+    if (row.id.endsWith("/bonemeal")) {
+      assert.equal(row.basis, "estimate");
+      assert.equal(row.inputsPerHour["minecraft:bone_meal"], 3600);
+    } else assert.equal(row.basis, "game-mechanic");
+  }
+  const output = (id: string, key = id) => find(rows, id).outputsPerHour[`minecraft:${key}`];
+  close(output("wheat", "wheat_seeds"), randomTicks / 21 * 3 * 0.5714286);
+  close(output("potatoes", "potato"), randomTicks / 21 * (1 + 3 * 0.5714286));
+  close(output("potatoes", "poisonous_potato"), randomTicks / 21 * 0.02);
+  close(output("beetroots", "beetroot"), randomTicks / 13.5);
+  close(output("beetroots/bonemeal", "beetroot"), 900);
+  close(output("nether_wart"), randomTicks / 30 * 2);
+  close(output("cocoa", "cocoa_beans"), randomTicks / 10 * 2);
+  close(output("pumpkin"), randomTicks / 3);
+  close(output("melon", "melon_slice"), randomTicks / 3 * 5);
+  close(output("bamboo"), randomTicks / 3);
+  close(output("bamboo/bonemeal", "bamboo"), 5400);
+  close(output("kelp"), randomTicks * 0.14);
+  close(output("sugar_cane"), randomTicks / 16);
+  close(output("cactus_and_flower", "cactus_flower"), randomTicks / 160);
+  close(output("twisting_vines/bonemeal", "twisting_vines"), 3600 * (1 + 0.826) * 0.33);
+  close(output("sweet_berries_age_3", "sweet_berries"), randomTicks / 10 * 2.5);
+  close(output("cave_vines", "glow_berries"), randomTicks * 0.1 * 0.11);
+  close(output("sea_pickle/bonemeal", "sea_pickle"), 10800);
+  close(output("amethyst_cluster", "amethyst_shard"), randomTicks / 120 * 2);
+  close(output("clay", "clay_ball"), 4 * randomTicks * 0.17578125);
+  assert.deepEqual(find(rows, "pitcher_crop/bonemeal").inputsPerHour, { "minecraft:pitcher_pod": 900, "minecraft:bone_meal": 3600 });
+  assert.deepEqual(find(rows, "pitcher_crop/bonemeal").outputsPerHour, { "minecraft:pitcher_plant": 900 });
+  assert.deepEqual(find(rows, "mangrove_propagule").inputsPerHour, { "minecraft:bone_meal": randomTicks / 4 });
+  for (const id of ["cactus", "sugar_cane", "nether_wart", "pumpkin", "melon"]) {
+    assert.ok(!rows.some(row => row.id === `source:${id}/bonemeal`));
+  }
+});

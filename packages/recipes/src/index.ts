@@ -21,7 +21,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Conversion, ConversionInput, Fuel } from "@redstack/economy";
 import { fuels, MECHANICS_VERSION } from "@redstack/mechanics";
-import { zipEntries, zipTexts } from "./zip.js";
+import { zipTexts } from "./zip.js";
 
 import { mechanics } from "./mechanics.js";
 import { parseTrade } from "./trades.js";
@@ -30,6 +30,7 @@ import { piglinBarter } from "./barter.js";
 export * from "./zip.js";
 export * from "./mechanics.js";
 export * from "./trades.js";
+export * from "./sources.js";
 
 export type RecipeKind = "crafting" | "smelting" | "blasting" | "smoking" | "campfire" | "stonecutting" | "smithing" | "brewing";
 
@@ -44,6 +45,8 @@ export interface GameData {
   readonly skipped: ReadonlyMap<string, number>;
   /** Occupied slots for single-ingredient recipes. Slot zero is top left. */
   readonly grids: ReadonlyMap<string, readonly [string, string, string]>;
+  /** Raw block and interaction loot by table id, e.g. minecraft:blocks/wheat. */
+  readonly lootTables: ReadonlyMap<string, string>;
 }
 
 /** Continuous furnace operation. Fast furnaces halve the burn ticks before use. */
@@ -238,14 +241,21 @@ export function parseRecipe(id: string, r: Json, tags: ReadonlyMap<string, reado
   }
 }
 
-/** Parses recipe and tag files given by path inside the jar (data/minecraft/…) */
+const lootPrefix = "data/minecraft/loot_table/";
+
+/** Parses recipe, tag and loot files given by path inside the jar (data/minecraft/…) */
 export function gameDataFromFiles(version: string, files: ReadonlyMap<string, string>, moreItems: Iterable<string> = []): GameData {
   if (version !== MECHANICS_VERSION) throw new Error(`Use a server-${MECHANICS_VERSION}.jar with the installed fuel and compost tables. Got ${version}.`);
   const tagPrefix = "data/minecraft/tags/item/";
   const recipePrefix = "data/minecraft/recipe/";
   const raw = new Map<string, unknown[]>();
+  const lootTables = new Map<string, string>();
   for (const [path, text] of files) {
-    if (!path.startsWith(tagPrefix) || !path.endsWith(".json")) continue;
+    if (!path.endsWith(".json")) continue;
+    if (path.startsWith(`${lootPrefix}blocks/`) || path.startsWith(`${lootPrefix}harvest/`)) {
+      lootTables.set(`minecraft:${path.slice(lootPrefix.length, -5)}`, text);
+    }
+    if (!path.startsWith(tagPrefix)) continue;
     raw.set(`minecraft:${path.slice(tagPrefix.length, -5)}`, (JSON.parse(text) as { values: unknown[] }).values);
   }
   const tags = resolveTags(raw);
@@ -298,6 +308,10 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
     else conversions.push(c);
   }
   const items = new Set<string>([...[...tags.values()].flat(), ...moreItems]);
+  // Blocks outside the recipes and tags still appear in the price sheet.
+  for (const id of lootTables.keys()) {
+    if (id.startsWith("minecraft:blocks/")) items.add(id.replace("minecraft:blocks/", "minecraft:"));
+  }
   for (const c of conversions) {
     for (const i of c.inputs) for (const o of i.options) items.add(o);
     for (const o of Object.keys(c.outputs)) items.add(o);
@@ -306,24 +320,22 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
   for (const c of conversions) for (const slot of c.inputs) for (const item of slot.options) items.add(item);
   for (const fuel of FUELS) items.add(fuel.item);
   conversions.sort((a, b) => a.id.localeCompare(b.id));
-  return { version, conversions, tags, skipped, items, grids };
+  return { version, conversions, tags, skipped, items, grids, lootTables };
 }
 
-/** Reads recipes and item tags from a vanilla server jar (versions/<v>/server-<v>.jar) */
+/** Reads recipes, item tags and loot from a vanilla server jar (versions/<v>/server-<v>.jar) */
 export function loadGameData(jarPath: string): GameData {
   const zip = readFileSync(jarPath);
-  const files = zipTexts(zip, ["data/minecraft/recipe/", "data/minecraft/tags/item/", "data/minecraft/villager_trade/", "data/minecraft/loot_table/gameplay/piglin_bartering.json"]);
+  const files = zipTexts(zip, [
+    "data/minecraft/recipe/", "data/minecraft/tags/item/", "data/minecraft/villager_trade/",
+    `${lootPrefix}gameplay/piglin_bartering.json`, `${lootPrefix}blocks/`, `${lootPrefix}harvest/`, "version.json",
+  ]);
   if (![...files.keys()].some((k) => k.startsWith("data/minecraft/recipe/"))) {
     throw new Error(`${jarPath} has no recipes. Use the game jar in versions/<v>/server-<v>.jar, not the launcher jar.`);
   }
-  const metadata = zipTexts(zip, ["version.json"]).get("version.json");
+  const metadata = files.get("version.json");
   const version = (metadata && (JSON.parse(metadata) as { id?: string }).id) ?? /server-([^/\\]+)\.jar$/.exec(jarPath)?.[1] ?? "unknown";
-  // Blocks that appear in no recipe or tag still have a loot table: their names complete the item list
-  const lootPrefix = "data/minecraft/loot_table/blocks/";
-  const blocks = zipEntries(zip)
-    .filter((e) => e.name.startsWith(lootPrefix) && e.name.endsWith(".json"))
-    .map((e) => `minecraft:${e.name.slice(lootPrefix.length, -5)}`);
-  return gameDataFromFiles(version, files, blocks);
+  return gameDataFromFiles(version, files);
 }
 
 /**
