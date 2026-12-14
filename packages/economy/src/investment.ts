@@ -96,7 +96,7 @@ export function recommend(ctx: EvaluationContext, constraints: Constraints, size
       plan.entries.some(e => constraints.allowedSites?.(e.processId, e.siteId) === false) ||
       evaluation.purchaseCostPerHour > (constraints.purchaseBudgetPerHour ?? Infinity) ||
       Object.entries(evaluation.netItemsPerHour).reduce((n, [id, v]) => n + Math.abs(v) * handling.perItem(id), 0) > (handling.limit ?? Infinity) ||
-      constraints.resources?.some(r => plan.entries.reduce((n, e) => n + e.count * r.usage(ctx.processes.get(e.processId)!), 0) > r.limit)) continue;
+      constraints.resources?.some(r => plan.entries.reduce((n, e) => n + e.count * r.usage(ctx.processes.get(e.processId)!, e.siteId), 0) > r.limit)) continue;
     consider({ plan, evaluation, objective: evaluation.profitPerHour, optimal: false });
   }
   const solve = (weight: number) => optimizePlan(ctx, {

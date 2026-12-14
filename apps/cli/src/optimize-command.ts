@@ -24,7 +24,7 @@ import { machineCalibration } from "./machine-calibration.js";
 import { volumeQuotes } from "./economy-command.js";
 import { StaticPriceSource } from "@redstack/market-static";
 import { processFromAssembly } from "@redstack/planning";
-import type { Assembly, Vec3 } from "@redstack/core";
+import { type Assembly, type ResolvedAssembly, type Vec3, placementConflicts } from "@redstack/core";
 
 interface FarmEntry {
   readonly module: string;
@@ -63,6 +63,7 @@ export async function optimizeCommand(path: string, load: (module: string) => Pr
   const processes = new Map<string, Process>();
   const maxCounts = new Map<string, number>();
   const excluded: { farm: string; site: string; reason: string }[] = [];
+  const placements = new Map<string, { assembly: ResolvedAssembly; origin: Vec3 }[]>();
   for (const f of file.farms) {
     const a = (await load(f.module.startsWith("craft:") ? f.module : resolve(base, f.module))).resolve();
     const site = {
@@ -81,6 +82,11 @@ export async function optimizeCommand(path: string, load: (module: string) => Pr
       if ((f.maxCount ?? 1) > 1) throw new Error("Specify a separate placement for each farm when checking simulation distance.");
       const check = serverPreflight(a, { origin, afkSpot: [s.afk[0] - origin[0], s.afk[1] - origin[1], s.afk[2] - origin[2]], simulationDistance: s.simulationDistance });
       if (check.uncoveredChunks) excluded.push({ farm: p.id, site: s.id, reason: `${check.uncoveredChunks} chunks outside simulation distance.` });
+      else {
+        const placed = placements.get(s.id) ?? [];
+        placed.push({ assembly: a, origin });
+        placements.set(s.id, placed);
+      }
     }
     processes.set(p.id, p);
     if (f.maxCount !== undefined || f.origins) maxCounts.set(p.id, f.maxCount ?? 1);
@@ -108,10 +114,14 @@ export async function optimizeCommand(path: string, load: (module: string) => Pr
       processingSeconds: file.workshop && workshopSeconds(file.workshop, s.processingSeconds) }];
   }));
   const ctx = { processes, sites, quotes, accounts: file.accounts };
+  const conflicts = [...placements].flatMap(([site, group]) => group.length < 2 ? [] :
+    placementConflicts(group).map(d => ({ site, ...d })));
   const r = optimizePlan(ctx, {
     maxCountPerProcess: 4,
     maxCount: (id) => maxCounts.get(id),
     allowedSites: (id, site) => !excluded.some(x => x.farm === id && x.site === site),
+    resources: conflicts.map(c => ({ name: `${c.site}: ${c.message}`, limit: 1,
+      usage: (p, site) => site === c.site && c.instances.includes(p.id) ? 1 : 0 })),
     demand: file.demand, maxFarms: file.maxFarms,
     ...(file.horizonHours !== undefined ? { horizonHours: file.horizonHours } : {}),
   });
@@ -119,7 +129,7 @@ export async function optimizeCommand(path: string, load: (module: string) => Pr
   const unpriced = machines.filter(m => m.station !== "player" && m.shared).length;
   const incomplete = r.evaluation.diagnostics.filter(d => d.code === "no-build-price" || d.code === "no-machine-materials").length + unpriced;
   if (json) {
-    console.log(JSON.stringify({ ...r, jobs: jobs(r, processes, game), machines, excluded, buildCostComplete: !incomplete,
+    console.log(JSON.stringify({ ...r, jobs: jobs(r, processes, game), machines, excluded, conflicts, buildCostComplete: !incomplete,
       evaluation: { ...r.evaluation, ...(incomplete && { paybackHours: null }) } }, null, 2));
     return;
   }
@@ -127,6 +137,7 @@ export async function optimizeCommand(path: string, load: (module: string) => Pr
   console.log(`Best plan (${r.optimal ? "optimal for this model" : "best found within the search budget"}), prices: ${source?.id ?? file.market}`);
   if (r.plan.entries.length === 0) console.log("  build nothing – no farm pays at these prices");
   for (const x of excluded) console.log(`  excluded ${x.farm} at ${x.site}: ${x.reason}`);
+  for (const c of conflicts) console.log(`  alternatives at ${c.site}: ${c.message}`);
   for (const e of r.plan.entries) {
     const p = processes.get(e.processId)!;
     console.log(`  ${p.recipe ? `${e.count.toFixed(3)} runs/h of ${p.recipe.id} (${p.recipe.station})` : `${e.count} × ${p.id}`} at ${ctx.sites.get(e.siteId)?.name ?? e.siteId}`);

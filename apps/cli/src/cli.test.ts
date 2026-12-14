@@ -110,6 +110,29 @@ it("excludes remote builds and keeps missing input prices off the profit frontie
   }
 });
 
+it("selects only the better conflicting assembly while retaining both at a separate site", () => {
+  const dir = mkdtempSync(join(tmpdir(), "redstack-placement-"));
+  try {
+    const prices = fileURLToPath(new URL("../../../examples/prices/workshop.json", import.meta.url));
+    const sites = ["near", "far"].map((id, i) => ({ id, kind: "afk", needsAccount: true,
+      simulationDistance: 4, afk: [i * 500, 100, 0] }));
+    writeFileSync(join(dir, "plan.json"), JSON.stringify({
+      prices, accounts: 2, sites, farms: [
+        { module: moduleTarget("compact-moss"), origins: { near: [0, 90, 0], far: [500, 90, 0] } },
+        { module: moduleTarget("cactus-farm"), origins: { near: [0, 90, 0], far: [532, 90, 0] } },
+      ],
+    }));
+    const { plan, conflicts } = JSON.parse(cli(["optimize", "plan.json", "-j"], dir));
+    assert.equal(conflicts.length, 1);
+    assert.equal(conflicts[0].site, "near");
+    assert.equal(conflicts[0].code, "placement-conflict");
+    assert.deepEqual(plan.entries.map((e: { siteId: string; processId: string }) => `${e.siteId}:${e.processId}`).sort(),
+      ["far:cactus-farm-16", "far:compact-moss", "near:compact-moss"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it("writes a usable viewer without a resource pack and compares the exported file", () => {
   const dir = mkdtempSync(join(tmpdir(), "redstack-cli-"));
   try {

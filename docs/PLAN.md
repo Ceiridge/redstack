@@ -112,6 +112,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Trade chains over several steps: buy, craft, craft, sell, with the cost at each step and the measured flow per hour (`redstack market chains`)
 - [x] Share hand time across recipe runs in a [workshop](WORKSHOP.md).
 - [x] Check simulation distance for farms with explicit world positions.
+- [x] Detect conflicts between fixed farm placements and make the solver choose between them at that site.
 - [x] Optimize profit with recipe choices, fuel, shared stations and finite market supply.
 - [x] Limit [villager trades](TRADING.md) by stock, price and player time.
 - [x] Size dedicated setups and charge known machine materials over the build horizon.

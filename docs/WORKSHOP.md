@@ -100,7 +100,11 @@ Static prices can set `maxBuyPerHour` and `maxSellPerHour`. An omitted limit mea
 | `horizonHours` | Amortize known building costs over this time. `buildCostComplete` flags missing prices. |
 
 `optimize` shares the item balance across sites. It can select independent processing jobs.
-It assumes free transport. It does not check collisions between farms.
+It assumes free transport. For fixed origins within a site, `conflicts` lists
+one world cell per incompatible pair. The solver can select either farm at
+that site, but not both. It checks blocks, reserved cells and frame positions.
+Two empty paths can overlap. Identical plain wall blocks can be shared.
+The check does not place extra machines or test redstone interference.
 For fixed setups it charges the known single-machine bills. Shared rows can cost less.
 Chunk coverage alone cannot prove mob spawning or operator access.
 The model limits accounts and mob caps. A site can also limit server time with `msptBudget`.

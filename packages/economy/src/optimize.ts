@@ -41,7 +41,7 @@ export interface OptimizeOptions {
   readonly installation?: readonly { intercept: number; cost: (p: Process) => number }[];
   readonly buildTime?: { hours: (p: Process) => number; available: number };
   /** Shared resources consumed per installed farm or recipe run. */
-  readonly resources?: readonly { name: string; limit: number; usage: (process: Process) => number }[];
+  readonly resources?: readonly { name: string; limit: number; usage: (process: Process, siteId: string) => number }[];
 }
 
 export interface OptimizedPlan {
@@ -188,7 +188,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     row([...buy].map(([i, j]) => [j, ctx.quotes.get(i)!.buyPrice!] as const), o.purchaseBudgetPerHour);
   }
   for (const resource of o.resources ?? []) {
-    const terms = counts.map(({ p, j }) => [j, resource.usage(p)] as const);
+    const terms = counts.map(({ p, j, s }) => [j, resource.usage(p, s.id)] as const);
     if ([resource.limit, ...terms.map(t => t[1])].some(x => !Number.isFinite(x) || x < 0)) {
       throw new Error(`Use finite nonnegative quantities for ${resource.name}.`);
     }
@@ -345,7 +345,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   }
   if (evaluation.purchaseCostPerHour > (o.purchaseBudgetPerHour ?? Infinity) + 1e-6) throw new Error("Plan exceeds purchase budget.");
   for (const resource of o.resources ?? []) {
-    const amount = plan.entries.reduce((n, e) => n + e.count * resource.usage(ctx.processes.get(e.processId)!), 0);
+    const amount = plan.entries.reduce((n, e) => n + e.count * resource.usage(ctx.processes.get(e.processId)!, e.siteId), 0);
     if (amount > resource.limit + 1e-6) throw new Error(`Plan exceeds ${resource.name}.`);
   }
   const objective = evaluation.profitPerHour - evaluation.buildCostValue / (o.horizonHours ?? Infinity) - friction;

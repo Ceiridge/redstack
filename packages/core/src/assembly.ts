@@ -93,6 +93,11 @@ export function groupCells(a: ResolvedAssembly, name: string, within?: string): 
   return [...cells.values()];
 }
 
+/** A plain wall can belong to both neighbors. Stateful blocks and redstone cannot. */
+export function canShareBlock(a: BlockSpec, b: BlockSpec): boolean {
+  return a.id === b.id && !REDSTONE_RELEVANT.has(a.id) && !Object.keys(a.props).length && !Object.keys(b.props).length;
+}
+
 /** Trace paths from selected output ports. Stop at a shared receiver after visiting it once. */
 export function downstream(a: ResolvedAssembly, source: string, ports: readonly string[]): Set<string> {
   const seen = new Set<string>();
@@ -203,9 +208,7 @@ export function flatten(root: ComponentTemplate, name: string, env: Environment)
       const pos = toAbs(b.pos);
       const k = key(pos);
       const existing = blocks.get(k);
-      // Two parts may share a plain wall: the same block without any state, and nothing redstone reacts to
-      const plain = (x: BlockSpec) => Object.keys(x.props).length === 0 && !REDSTONE_RELEVANT.has(x.id);
-      if (existing && existing.block.id === b.block.id && plain(existing.block) && plain(b.block)) continue;
+      if (existing && canShareBlock(existing.block, b.block)) continue;
       if (existing) {
         diagnostics.push({
           severity: "error",
