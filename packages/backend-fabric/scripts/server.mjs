@@ -15,12 +15,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(readFileSync(join(here, "..", "server-manifest.json"), "utf8"));
 const [cmd, dirArg, ...flags] = process.argv.slice(2);
 if (!cmd || !dirArg) {
-  console.error("usage: server.mjs <setup|start|stop> <dir> [--accept-eula]");
+  console.error("usage: server.mjs <setup|start|stop|restart> <dir> [--accept-eula]");
   process.exit(2);
 }
 const dir = resolve(dirArg);
@@ -105,6 +106,7 @@ async function start() {
     await sleep(500);
     const text = readFileSync(log, "utf8");
     if (/RCON running on/.test(text)) {
+      writeFileSync(join(dir, "server.pid"), `${child.pid}\n`);
       console.log(`Server running (pid ${child.pid}).`);
       return;
     }
@@ -127,7 +129,28 @@ async function stop() {
   console.log("Stop requested.");
 }
 
-const commands = { setup, start, stop };
+async function restart() {
+  // Only stop the local test instance started by this script and selected by the backend.
+  const env = parseEnv(readFileSync(join(dir, ".env"), "utf8"));
+  if (env.REDSTACK_RCON_HOST !== "127.0.0.1" || !env.REDSTACK_RCON_PASSWORD ||
+      ["HOST", "PORT", "PASSWORD"].some((key) => env[`REDSTACK_RCON_${key}`] !== process.env[`REDSTACK_RCON_${key}`])) {
+    throw new Error("The selected Fabric test directory does not match the local RCON settings.");
+  }
+  const pid = Number(readFileSync(join(dir, "server.pid"), "utf8"));
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Start the test instance with pnpm server start first.");
+  process.kill(pid, 0);
+  await stop();
+  for (let i = 0; i < 300; i++) {
+    try { process.kill(pid, 0); } catch (e) {
+      if (e.code !== "ESRCH") throw e;
+      return start();
+    }
+    await sleep(100);
+  }
+  throw new Error(`The test server did not stop. Check ${join(dir, "server", "server.log")}.`);
+}
+
+const commands = { setup, start, stop, restart };
 if (!commands[cmd]) {
   console.error(`unknown command: ${cmd}`);
   process.exit(2);

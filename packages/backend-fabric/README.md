@@ -47,6 +47,22 @@ The report records the service time in game ticks. Hourly rates exclude that tim
 `shift-range` checks the change in total stock per shift. `shift-stock` checks exact counts before each service and at the end.
 Use fixed shifts without `--converge` or `measure.collect`.
 
+## Test recovery
+
+```sh
+pnpm test:game hub2-chunk-reload hub2-server-restart --server-dir ../redstack-server
+```
+
+Use the local instance from `pnpm server start`. `--server-dir` or `REDSTACK_SERVER_DIR` enables the restart test.
+The script checks the local settings and waits for the old process to exit.
+Without that directory the backend skips the restart test.
+
+Add `{ type: "chunk-reload" }` or `{ type: "server-restart" }` to `actions` or `service.pause`.
+Both actions save the world and stop held use. Neither rebuilds the machine.
+For a chunk reload the player leaves the area. The backend checks each chunk before unloading and after each change.
+Use `resume-use` after the break. Check the packed output as well as total stock.
+The [carving hub](../../docs/experiments/carving-hub-v2.md#recovery-after-a-reload) kept producing while its loader stalled.
+
 ## Minecraft 26.3 specifics found while building this
 - Game rules are snake_case (`random_tick_speed`, `advance_time`, `spawn_mobs`, …)
 - The fill limit is the game rule `max_block_modifications` (Carpet's `fillLimit` is gone)

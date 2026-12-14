@@ -126,6 +126,7 @@ export function makeBackend(id: string, index = 0, prefix = "", quiet = false): 
   return new FabricCarpetBackend({
     host: process.env["REDSTACK_RCON_HOST"] ?? "127.0.0.1",
     port: Number(process.env["REDSTACK_RCON_PORT"] ?? 25575),
+    ...(process.env["REDSTACK_SERVER_DIR"] ? { serverDir: resolve(process.env["REDSTACK_SERVER_DIR"]) } : {}),
     password,
     log,
   });

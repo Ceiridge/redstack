@@ -15,6 +15,9 @@
  * Server setup: see this package's README.
  */
 
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { DIR_VECTORS, type Dir, type ItemFrame, type ResolvedAssembly, type Vec3, add, blockEntitySnbt, bounds, formatBlock, framePosition, key, sub } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import {
@@ -74,6 +77,8 @@ export interface FabricCarpetOptions {
    * blocks from the region files after `/save-all flush` instead of one `/info block` per cell.
    */
   readonly worldDir?: string;
+  /** Opt in to real restarts of a local instance managed by scripts/server.mjs. */
+  readonly serverDir?: string;
 }
 
 /** The server version this backend is set up for (see server-manifest.json). */
@@ -125,7 +130,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
   readonly id: string;
   readonly capabilities: ReadonlySet<Capability>;
 
-  readonly #opts: Required<Omit<FabricCarpetOptions, "log" | "id" | "worldDir">> & Pick<FabricCarpetOptions, "log" | "worldDir">;
+  readonly #opts: Required<Omit<FabricCarpetOptions, "log" | "id" | "worldDir" | "serverDir">> & Pick<FabricCarpetOptions, "log" | "worldDir" | "serverDir">;
 
   constructor(opts: FabricCarpetOptions) {
     this.#opts = {
@@ -137,6 +142,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       log: opts.log,
       noFakePlayer: opts.noFakePlayer ?? false,
       ...(opts.worldDir ? { worldDir: opts.worldDir } : {}),
+      ...(opts.serverDir ? { serverDir: opts.serverDir } : {}),
     };
     this.id = opts.id ?? "fabric-carpet";
     // Without a player nearby there are no random ticks and no spawns. "fake-player" stays: `use` is emulated
@@ -144,13 +150,18 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     this.capabilities = new Set<Capability>(
       this.#opts.noFakePlayer
         ? ["composting", "redstone", "block-updates", "items", "fake-player"]
-        : ["composting", "redstone", "block-updates", "items", "random-ticks", "mob-spawning", "villagers", "fake-player"],
+        : ["composting", "redstone", "block-updates", "items", "random-ticks", "mob-spawning", "villagers", "fake-player",
+          "chunk-reload", ...(opts.serverDir && this.#opts.host === "127.0.0.1" ? ["server-restart" as const] : [])],
     );
   }
 
   unsupported(s: Scenario): string[] {
     const env = s.assembly.env;
     const out: string[] = [];
+    for (const act of [...s.actions, ...(s.service?.pause ?? []), ...(s.service?.resume ?? [])]) {
+      if (act.type === "server-restart" && !this.capabilities.has(act.type)) out.push("set REDSTACK_SERVER_DIR to a managed local Fabric test instance for server-restart");
+      if (act.type === "chunk-reload" && !this.capabilities.has(act.type)) out.push("chunk-reload needs Fabric");
+    }
     if (s.service && (s.converge || s.durationTicks % s.service.everyTicks)) out.push("use whole shifts without --converge for service runs");
     if (this.#opts.noFakePlayer) {
       for (const act of [...s.actions, ...(s.service?.pause ?? []), ...(s.service?.resume ?? [])]) {
@@ -183,7 +194,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
         runs.push(await this.#runOnce(server, s, i));
       }
     } finally {
-      rcon.close();
+      server.rcon.close();
     }
 
     const expectations = evaluateExpectations(s, runs, analyzeFlow(s.assembly));
@@ -248,7 +259,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     }
     // 3. Item frames (labels), once their blocks stand: as a player hangs them, not fixed
     for (const f of a.frames ?? []) await server.ok(summonFrame(f, this.#opts.origin), /Summoned/);
-    return { w, box, lo, hi };
+    return { w, box, lo, hi, clo, chi };
   }
 
   /**
@@ -345,6 +356,9 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
    * ticks, so set grown plants in place. Needs Carpet (`/info block`).
    */
   async probe(s: Scenario, at: readonly number[], margin = 1): Promise<ProbeSnapshot[]> {
+    if (s.actions.some((a) => a.type === "server-restart" || a.type === "chunk-reload" || a.type === "resume-use")) {
+      throw new Error("Use test instead of probe for world recovery and player actions.");
+    }
     const rcon = await Rcon.connect(this.#opts.host, this.#opts.port, this.#opts.password);
     const server = new Server(rcon);
     const a = s.assembly;
@@ -508,10 +522,55 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     for (const [rule, value] of Object.entries(rules)) await server.ok(`gamerule ${rule} ${String(value)}`);
   }
 
+  /** Keep the placed world and its entities. In particular, do not call #prepareServer or #build here. */
+  async #recover(server: Server, type: "chunk-reload" | "server-restart", afk: Vec3, lo: Vec3, hi: Vec3) {
+    const { host, port, password, botName: bot, serverDir } = this.#opts;
+    const area = `${lo[0]} ${lo[2]} ${hi[0]} ${hi[2]}`;
+    const probes: string[] = [];
+    for (let x = Math.floor(lo[0] / 16); x <= Math.floor(hi[0] / 16); x++) {
+      for (let z = Math.floor(lo[2] / 16); z <= Math.floor(hi[2] / 16); z++) probes.push(`${x * 16} ${afk[1]} ${z * 16}`);
+    }
+    const verify = async (loaded: boolean) => {
+      for (const p of probes) await server.ok(`execute if loaded ${p}`, loaded ? /Test passed/ : /Test failed/);
+    };
+    await verify(true);
+    await server.command(`player ${bot} stop`);
+    const survival = /Test passed/.test(await server.command(`execute if entity @a[name=${bot},gamemode=survival]`));
+    await server.ok("save-all flush", /Saved/);
+    if (type === "chunk-reload") {
+      await server.command(`gamemode spectator ${bot}`);
+      await server.ok(`tp ${bot} ${hi[0] + 1024} ${afk[1]} ${hi[2]}`, /Teleported/);
+      try {
+        await server.ok(`forceload remove ${area}`, /removed|unmarked/i);
+        await server.sprint(400);
+        await verify(false);
+      } finally {
+        await server.ok(`forceload add ${area}`, /added|already|marked/i);
+        await server.sprint(10);
+        await this.#ensureBot(server, afk);
+        await server.command(`gamemode ${survival ? "survival" : "creative"} ${bot}`);
+      }
+    } else {
+      if (!serverDir || host !== "127.0.0.1") throw new Error("A restart needs a managed local test server.");
+      const script = fileURLToPath(new URL("../scripts/server.mjs", import.meta.url));
+      server.rcon.close();
+      await promisify(execFile)(process.execPath, [script, "restart", serverDir], {
+        env: { ...process.env, REDSTACK_RCON_HOST: host, REDSTACK_RCON_PORT: String(port), REDSTACK_RCON_PASSWORD: password },
+      });
+      server.rcon = await Rcon.connect(host, port, password);
+      await server.ok("tick freeze");
+      await server.ok(`forceload add ${area}`, /added|already|marked/i);
+      await this.#ensureBot(server, afk);
+      await server.command(`gamemode ${survival ? "survival" : "creative"} ${bot}`);
+    }
+    await verify(true);
+    return `${type}: ${probes.length} test chunks ${type === "chunk-reload" ? "unloaded and reloaded" : "loaded after a new server process started"}.`;
+  }
+
   async #runOnce(server: Server, s: Scenario, run: number): Promise<RunResult> {
     const t0 = Date.now();
     const a = s.assembly;
-    const { w, box, lo, hi } = await this.#build(server, s);
+    const { w, box, lo, hi, clo, chi } = await this.#build(server, s);
     // 3. Fake player on a platform, after the blocks: the design may provide its floor
     const afk = w(s.world.afkSpot ?? [Math.round((box.min[0] + box.max[0]) / 2), box.max[1] + 3, Math.round((box.min[2] + box.max[2]) / 2)]);
     // The platform is only needed when the design does not provide the floor itself
@@ -526,8 +585,14 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
 
     const bot = this.#opts.botName;
     if (s.measure.player) await server.command(`clear ${bot}`);
+    const events: TestEvent[] = [];
+    let tick = 0;
     const perform = async (act: Action | ServiceAction) => {
-      if (act.type === "hopper-minecart") {
+      if (act.type === "server-restart" || act.type === "chunk-reload") {
+        const message = await this.#recover(server, act.type, afk, clo, chi);
+        events.push({ type: "custom", tick, message, data: { action: act.type } });
+        this.#opts.log?.(message);
+      } else if (act.type === "hopper-minecart") {
         await server.ok(`summon minecraft:hopper_minecart ${w(act.at).join(" ")} {Motion:[${act.motion.map((v) => `${v}d`).join(",")}]}`, /Summoned/);
       } else if (act.type === "insert") await this.#insert(server, w(act.at), act.item, act.count, act.stack ?? 64);
       else if (act.type === "wait") await server.sprint(act.ticks);
@@ -611,18 +676,15 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     let t0Game = await server.gameTime();
     const service = s.service;
     let nextService = service?.everyTicks ?? Infinity;
-    const events: TestEvent[] = [];
-    let tick = 0;
     let sprintMs = 0;
     await measure(tick);
-    // Feeds spawn their share every few ticks; the remainder carries over
-    const owed = s.feeds.map(() => 0);
+    // A sprint can take an extra tick. Catch up at the next feed using actual game time.
+    let fedThrough = 0;
     const feedEvery = Math.min(...s.feeds.map((f) => f.everyTicks ?? 20), s.converge ? Math.max(20, Math.floor(s.converge.windowTicks / 2)) : s.sampleEveryTicks);
-    const spawn = async (ticks: number) => {
-      for (const [i, f] of s.feeds.entries()) {
-        owed[i]! += (f.perHour * ticks) / 72_000;
-        const n = Math.floor(owed[i]!);
-        owed[i]! -= n;
+    const spawn = async (through: number) => {
+      for (const f of s.feeds) {
+        const n = feedDue(f.perHour, fedThrough, through);
+        if (n === 0) continue;
         const [x, y, z] = w(f.at);
         if (f.into === "container") {
           const left = await this.#add(server, [x, y, z], f.item, n);
@@ -633,6 +695,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
           await server.command(`summon item ${x + 0.5} ${y + 0.5} ${z + 0.5} {Item:${itemSnbt(f.item, Math.min(64, left))},Motion:[0.0,0.0,0.0]}`);
         }
       }
+      fedThrough = through;
     };
     // Converging runs sample often enough to see their windows; a steady run measures from its steady start
     const sampleEvery = s.converge ? Math.min(s.sampleEveryTicks, Math.max(20, Math.floor(s.converge.windowTicks / 2))) : s.sampleEveryTicks;
@@ -641,7 +704,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       const sampleAt = Math.min(tick + sampleEvery, s.durationTicks, nextService);
       while (tick < sampleAt) {
         const step = s.feeds.length ? Math.min(feedEvery, sampleAt - tick) : sampleAt - tick;
-        if (s.feeds.length) await spawn(step);
+        if (s.feeds.length) await spawn(tick + step);
         const started = Date.now();
         const now = await server.sprint(step, this.#opts.log);
         sprintMs += Date.now() - started;
@@ -681,7 +744,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     }
 
     // A held right-click would go on into the next run
-    if (s.actions.some((x) => x.type === "hold-use") || s.service?.resume.some((x) => x.type === "resume-use")) await server.command(`player ${bot} stop`);
+    if (s.actions.some((x) => x.type === "hold-use" || x.type === "resume-use") || s.service?.resume.some((x) => x.type === "resume-use")) await server.command(`player ${bot} stop`);
 
     // 5. Events
     const area = `x=${lo[0]},y=${lo[1]},z=${lo[2]},dx=${hi[0] - lo[0]},dy=${hi[1] - lo[1]},dz=${hi[2] - lo[2]}`;
@@ -888,6 +951,11 @@ export function countItemsInSnbt(text: string): Array<[string, number]> {
   return [...text.matchAll(/count: (\d+)(?:, Slot: -?\d+b)?, id: "([^"]+)"/g)].map((m) => [m[2]!, Number(m[1])]);
 }
 
+/** Bill only whole items between two production deadlines. Fractions carry across sprint boundaries. */
+export function feedDue(perHour: number, previous: number, through: number): number {
+  return Math.floor(perHour * through / 72_000) - Math.floor(perHour * previous / 72_000);
+}
+
 const FACING: Readonly<Record<string, Vec3>> = {
   north: [0, 0, -1],
   south: [0, 0, 1],
@@ -917,7 +985,7 @@ export function standingCell(a: ResolvedAssembly, at: Vec3): Vec3 {
 
 /** Thin layer over RCON with error checking. */
 class Server {
-  constructor(readonly rcon: Rcon) {}
+  constructor(public rcon: Rcon) {}
 
   command(cmd: string): Promise<string> {
     return this.rcon.command(cmd);

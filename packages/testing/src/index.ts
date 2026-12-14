@@ -22,6 +22,7 @@ export type Capability =
   | "mob-spawning"
   | "villagers"
   | "chunk-reload"
+  | "server-restart"
   | "fake-player";
 
 /**
@@ -43,8 +44,13 @@ export interface TestWorld {
   readonly gamerules?: Readonly<Record<string, string | number | boolean>>;
 }
 
-/** Preparation actions. Positions in assembly coordinates. More (chunk reload) will follow. */
+/** Preparation actions. Positions in assembly coordinates. */
 export type Action =
+  /** Stop held use and leave the area until every build chunk unloads. Return without rebuilding. */
+  | { readonly type: "chunk-reload" }
+  /** Save and restart the managed local test server. Rejoin the same world. */
+  | { readonly type: "server-restart" }
+  | { readonly type: "resume-use"; readonly lookAt: Vec3; readonly intervalTicks?: number }
   /** Place an empty hopper cart at its exact position, with velocity in blocks per tick. */
   | { readonly type: "hopper-minecart"; readonly at: Vec3; readonly motion: Vec3 }
   /** Fills slots from 0 on, `stack` items per slot (default 64; 1 for shulker boxes, tools …) */
@@ -165,9 +171,8 @@ export interface Feed {
 
 /** Keep the player's inventory and top up only vacant slots between shifts. */
 export type ServiceAction =
-  | Extract<Action, { type: "stop-use" | "use" | "wait" | "drop" }>
-  | { readonly type: "refill"; readonly at: Vec3; readonly item: string; readonly slots: number }
-  | { readonly type: "resume-use"; readonly lookAt: Vec3; readonly intervalTicks?: number };
+  | Extract<Action, { type: "stop-use" | "use" | "wait" | "drop" | "resume-use" | "chunk-reload" | "server-restart" }>
+  | { readonly type: "refill"; readonly at: Vec3; readonly item: string; readonly slots: number };
 
 export interface Service {
   readonly everyTicks: number;
@@ -279,11 +284,15 @@ export function scenario(assembly: ResolvedAssembly, o: ScenarioOptions): Scenar
       if (!sinks.delete(p.join())) throw new Error(`Count each service output once in the measurement: (${p.join()}).`);
     }
   }
+  const requires = new Set<Capability>(o.requires ?? ["items", "block-updates"]);
+  for (const action of [...(o.actions ?? []), ...(o.service?.pause ?? []), ...(o.service?.resume ?? [])]) {
+    if (action.type === "chunk-reload" || action.type === "server-restart") requires.add(action.type);
+  }
   return {
     name: o.name ?? assembly.name,
     assembly,
     world: { terrain: "void", ...o.world },
-    requires: o.requires ?? ["items", "block-updates"],
+    requires: [...requires],
     durationTicks: o.durationTicks,
     warmupTicks: o.warmupTicks ?? 0,
     sampleEveryTicks: o.sampleEveryTicks ?? Math.max(20, Math.floor(o.durationTicks / 20)),

@@ -5,6 +5,18 @@ Measured on the Fabric + Carpet test server, Minecraft 26.3. Scenarios: `example
 wide with glass walls, items spawned in its source cell (`feeds` spawn a share every 20 ticks, like a farm's
 drops), hoppers in the floor ("taps") empty into chests below.
 
+## Feed calibration
+
+The `water-mixed-load` test initially delivered 8,858.2 ± 0 items/h in three runs.
+Was the water channel too slow? A control fed a chest directly at 9,000 items/h for 4,800 ticks.
+The expected count was 600 items. At intervals of 20, 80 and 400 ticks the chest held 570, 592 and 598 items.
+Fabric ran one extra tick per sprint. The feeder counted only the requested ticks.
+
+The feeder now uses elapsed production time for the next batch.
+Each control delivered 600 items. The same channel delivered 8,984.2 ± 0 items/h in three runs.
+Nine items were still in transit at the last sample. The test kept the original 1% tolerance.
+See the [feed regression test](../../packages/backend-fabric/src/feed.test.ts) and [water fixtures](../designs/water-routing.md).
+
 ## Results so far
 
 | Question | Result |

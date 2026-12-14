@@ -41,6 +41,13 @@ describe("measurement maths", () => {
 });
 
 describe("expectations", () => {
+  it("requires recovery support even for interruptions inside service actions", () => {
+    const s = scenario(assembly("test", () => {}).resolve(), {
+      durationTicks: 200, requires: ["items"], actions: [{ type: "chunk-reload" }],
+      service: { everyTicks: 100, collect: [], returnBoxesAt: [0, 0, 0], pause: [{ type: "server-restart" }], resume: [] },
+    });
+    assert.deepEqual(s.requires, ["items", "chunk-reload", "server-restart"]);
+  });
   const run = (rates: Record<string, number>) => ({ run: 0, ticks: 1, measuredPerHour: rates, samples: [], events: [], wallClockMs: 0 });
   const s = scenario(assembly("empty", () => {}).resolve(), {
     durationTicks: 1,
