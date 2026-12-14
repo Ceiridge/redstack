@@ -29,7 +29,7 @@ import {
   patternCrafterFeeds,
   streamJoints,
 } from "@redstack/stdlib";
-import { type Scenario, scenario } from "@redstack/testing";
+import { type Scenario, commission, scenario } from "@redstack/testing";
 import { cactusFarm, cactusRingFarm } from "./cactus-farm.js";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
@@ -327,19 +327,17 @@ export function shulkerLoaderScenario(): Scenario {
     const line = f.add(HopperLine({ length: 3, exit: "down" }));
     line.attach("out", loader.port("in"));
     for (let i = 0; i < 3; i++) f.connect(f.add(SupplyChest).offsetFrom(line, [0, 1, -i]).port("out"), line.port("in"));
-    f.connect(loader.port("out"), f.add(Chest).at([0, -2, 2]).port("in"));
+    f.connect(loader.port("out"), f.add(Chest, { item: "minecraft:cobblestone", stackSize: 1728 }).at([0, -2, 2]).port("in"));
+    f.expose("spares", loader.port("boxes"));
+    f.contract({ startup: "Stock the box hopper.", full: "unknown", endpoints: {
+      spares: { role: "boxes", item: "minecraft:shulker_box", slots: 4, stack: 1 },
+    } });
   }).resolve();
-  const supplies = [...r.instances.values()].filter((i) => i.template.typeName === "SupplyChest").map((i) => i.origin);
-  return scenario(r, {
+  return commission(r, {
     durationTicks: 3 * 14_000,
     sampleEveryTicks: 2_000,
-    actions: [
-      ...supplies.map((at) => ({ type: "insert" as const, at, item: "minecraft:cobblestone", count: 27 * 64 })),
-      { type: "insert", at: [0, 2, 0], item: "minecraft:shulker_box", count: 4, stack: 1 },
-    ],
-    measure: { items: ["minecraft:cobblestone", "minecraft:shulker_box"] },
-    expectations: [{ type: "matches-flow-model", tolerance: 0.05 }, { type: "no-ground-items" }],
-  });
+    minimum: { "minecraft:cobblestone": 8550 }, fullBoxes: { "minecraft:cobblestone": 3 }, tolerance: 0.05, clean: true,
+  }).suite.production!();
 }
 
 /** Fast shulker loader: a supply chest above each filling hopper, two boxes. */
@@ -347,22 +345,18 @@ export function fastShulkerLoaderScenario(): Scenario {
   const r = assembly("fast-shulker-loader", (f) => {
     const loader = f.add(FastShulkerLoader).at([0, 0, 0]);
     for (const at of [[-1, 1, 0], [0, 1, 1]] as const) f.connect(f.add(SupplyChest).at(at).port("out"), loader.port("in"));
-    loader.to(Chest);
+    loader.to(Chest({ item: "minecraft:cobblestone", stackSize: 1728 }));
+    f.expose("spares", loader.port("boxes"));
+    f.contract({ startup: "Stock the box hopper.", full: "unknown", endpoints: {
+      spares: { role: "boxes", item: "minecraft:shulker_box", slots: 4, stack: 1 },
+    } });
   }).resolve();
-  const chest = r.instances.get("Chest#1")!.origin;
-  return scenario(r, {
+  return commission(r, {
     // Two chests hold exactly two boxes; end shortly after the second is full
     durationTicks: 14_200,
     sampleEveryTicks: 200,
-    actions: [
-      { type: "insert", at: [-1, 1, 0], item: "minecraft:cobblestone", count: 27 * 64 },
-      { type: "insert", at: [0, 1, 1], item: "minecraft:cobblestone", count: 27 * 64 },
-      { type: "insert", at: [0, 1, -1], item: "minecraft:shulker_box", count: 4, stack: 1 },
-    ],
-    // The box being filled and the chest of full boxes
-    measure: { containers: [[0, 0, 0], chest], items: ["minecraft:cobblestone", "minecraft:shulker_box"] },
-    expectations: [{ type: "rate-at-least", item: "minecraft:cobblestone", perHour: 17_000 }, { type: "no-ground-items" }],
-  });
+    minimum: { "minecraft:cobblestone": 17_000 }, fullBoxes: { "minecraft:cobblestone": 2 }, clean: true,
+  }).suite.production!();
 }
 
 /** Shulker unloader: two full boxes in, items (and empty boxes) out into a double chest. */
@@ -428,26 +422,22 @@ export function itemFilterScenario(): Scenario {
  * whatever its upper one gets), so a furnace only gets input once the
  * buffers before it are full (~384 items each): long warm-up.
  */
-export function smelterScenario(): Scenario {
+export function smelterTrials() {
   const r = assembly("smelter", (f) => {
     const s = f.add(SmelterArray({ count: 4 })).at([0, 0, 0]);
     for (const x of [0, 2]) f.connect(f.add(SupplyChest).at([x, 3, 0]).port("out"), s.port("in"));
-    f.connect(f.add(SupplyChest({ item: "minecraft:coal" })).at([0, 2, 1]).port("out"), s.port("fuel"));
-    s.to(Chest);
+    f.connect(f.add(SupplyChest({ item: "minecraft:coal", role: "fuel" })).at([0, 2, 1]).port("out"), s.port("fuel"));
+    s.to(Chest({ item: "minecraft:stone" }));
   }).resolve();
-  return scenario(r, {
+  return commission(r, {
     durationTicks: 40_000,
     warmupTicks: 16_000,
     sampleEveryTicks: 4_000,
-    actions: [
-      { type: "insert", at: [0, 3, 0], item: "minecraft:cobblestone", count: 27 * 64 },
-      { type: "insert", at: [2, 3, 0], item: "minecraft:cobblestone", count: 27 * 64 },
-      { type: "insert", at: [0, 2, 1], item: "minecraft:coal", count: 27 * 64 },
-    ],
-    measure: { items: ["minecraft:stone"] },
-    expectations: [{ type: "matches-flow-model", tolerance: 0.05 }, { type: "no-ground-items" }],
+    minimum: { "minecraft:stone": 1368 }, clean: true, tolerance: 0.05,
   });
 }
+
+export function smelterScenario(): Scenario { return smelterTrials().suite.production!(); }
 
 /** Crafter: planks into chests – and never buttons, plates, sticks or crafting tables. */
 export function crafterScenario(): Scenario {
@@ -743,6 +733,8 @@ export const scenarios: Record<string, () => Scenario> = {
   "classic-filter-1": () => classicFilterRate(1),
   "classic-filter-2": () => classicFilterRate(2),
   smelter: smelterScenario,
+  "smelter-without-coal": () => smelterTrials().suite["without-coal"]!(),
+  "smelter-refill-coal": () => smelterTrials().suite["refill-coal"]!(),
   "crafter-chest": crafterScenario,
   "torch-clock-12": () => torchClockScenario(12),
   "torch-clock-20": () => torchClockScenario(20),

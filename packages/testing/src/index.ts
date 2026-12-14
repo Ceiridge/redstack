@@ -12,6 +12,8 @@
 import type { Diagnostic, ResolvedAssembly, Vec3 } from "@redstack/core";
 import { type FlowAnalysis, analyzeFlow } from "@redstack/flow";
 export * from "./operation.js";
+export * from "./commission.js";
+export * from "./repair.js";
 export * from "./variants.js";
 
 /** What a backend can simulate. Scenarios require capabilities, backends provide them. */

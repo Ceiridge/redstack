@@ -6,7 +6,7 @@
 
 import { B, type Vec3, assembly } from "@redstack/core";
 import { ItemFilter, WhitelistFilter } from "@redstack/stdlib";
-import { type Scenario, scenario } from "@redstack/testing";
+import { type Scenario, scenario, separationTest } from "@redstack/testing";
 
 const SEEDS = "minecraft:pumpkin_seeds";
 /** Foreign items: a 64-stack product, a 64-stack block, a 16-stack item, an unstackable, the filler and the reference */
@@ -21,19 +21,18 @@ const STACK: Record<string, number> = { "minecraft:egg": 16, "minecraft:shears":
 function bench(west: ReadonlyArray<{ id: string; count: number }>) {
   return assembly("whitelist-bench", (f) => {
     f.add(WhitelistFilter, { item: SEEDS, out: "down", junk: "north", reference: "minecraft:cake" }).at([0, 0, 0]);
-    f.block(B.chest()).at([0, 2, -1]);
-    f.block(B.chest()).at([0, -1, 0]);
+    f.group("rejects", f.block(B.chest()).at([0, 2, -1]));
+    // The filter's locked hopper holds the last seed until the next one comes.
+    f.group("accepted", [f.block(B.chest()).at([0, -1, 0]), [0, 0, 0]]);
+    f.contract({ startup: "Feed both chests.", full: "overflow", endpoints: {
+      rejects: { role: "rejects" }, accepted: { role: "probe", item: SEEDS },
+    } });
     f.block(B.hopper().outputTo("east")).at([-1, 2, 0]);
     f.block(B.chest().withSlots(west.map((s, slot) => ({ slot, id: s.id, count: s.count })))).at([-1, 3, 0]);
     f.block(B.hopper().outputTo("west")).at([1, 2, 0]);
     f.block(B.chest()).at([1, 3, 0]);
   }).resolve();
 }
-
-const OUT: Vec3 = [0, -1, 0];
-const JUNK: Vec3 = [0, 2, -1];
-/** The filter's locked hopper holds the last seed until the next one comes */
-const HELD: Vec3 = [0, 0, 0];
 
 /**
  * Full speed: the west chest holds 16 stacks of seeds with one foreign stack after every second one. 1,024 seeds and
@@ -47,25 +46,14 @@ export function whitelistFullSpeed(): Scenario {
     const foreign = FOREIGN[(i >> 1) % FOREIGN.length]!;
     if (i % 2 === 1) slots.push({ id: foreign, count: STACK[foreign] ?? 64 });
   }
-  const foreign = slots.filter((s) => s.id !== SEEDS);
-  const count = (id: string) => foreign.filter((s) => s.id === id).reduce((n, s) => n + s.count, 0);
-  return scenario(bench(slots), {
+  return separationTest(bench(slots), {
     name: "whitelist-full-speed",
     durationTicks: 11_500,
-    warmupTicks: 0,
     sampleEveryTicks: 500,
-    measure: { containers: [OUT, JUNK, HELD], items: [SEEDS, ...FOREIGN], groups: { out: [OUT, HELD], junk: [JUNK] } },
-    expectations: [
-      // 1,425 items at 8 game ticks each end at about tick 11,400: everything that passed, at full hopper speed
-      { type: "rate-at-least", item: "*", perHour: 8_800 },
-      { type: "stock-range", item: `${SEEDS}@out`, min: 16 * 64, max: 16 * 64, at: "end" },
-      { type: "stock-range", item: `${SEEDS}@junk`, min: 0, max: 0 },
-      ...FOREIGN.flatMap((id) => [
-        { type: "stock-range" as const, item: `${id}@out`, min: 0, max: 0 },
-        { type: "stock-range" as const, item: `${id}@junk`, min: count(id), max: count(id), at: "end" as const },
-      ]),
-      { type: "no-ground-items" },
-    ],
+  }, {
+    product: SEEDS, count: 1024, minimum: 8800,
+    rejects: { "minecraft:carved_pumpkin": 128, "minecraft:pumpkin": 128, "minecraft:egg": 16,
+      "minecraft:shears": 1, "minecraft:cobblestone": 64, "minecraft:dirt": 64 },
   });
 }
 
@@ -83,22 +71,15 @@ export function whitelistRestart(): Scenario {
     actions.push({ type: "insert", at: west, item: SEEDS, count: 64 });
     actions.push({ type: "wait", ticks: 1_200 });
   }
-  return scenario(bench([]), {
+  return separationTest(bench([]), {
     name: "whitelist-restart",
     durationTicks: 400,
-    warmupTicks: 0,
     sampleEveryTicks: 200,
     actions,
-    measure: { containers: [OUT, JUNK, HELD], items: [SEEDS, ...FOREIGN], groups: { out: [OUT, HELD], junk: [JUNK] } },
-    expectations: [
-      { type: "stock-range", item: `${SEEDS}@out`, min: FOREIGN.length * 64, max: FOREIGN.length * 64, at: "end" },
-      { type: "stock-range", item: `${SEEDS}@junk`, min: 0, max: 0 },
-      ...FOREIGN.flatMap((id) => [
-        { type: "stock-range" as const, item: `${id}@out`, min: 0, max: 0 },
-        { type: "stock-range" as const, item: `${id}@junk`, min: STACK[id] ?? 64, max: STACK[id] ?? 64, at: "end" as const },
-      ]),
-      { type: "no-ground-items" },
-    ],
+  }, {
+    product: SEEDS, count: 384,
+    rejects: { "minecraft:carved_pumpkin": 64, "minecraft:pumpkin": 64, "minecraft:egg": 16,
+      "minecraft:shears": 1, "minecraft:cobblestone": 64, "minecraft:dirt": 64 },
   });
 }
 

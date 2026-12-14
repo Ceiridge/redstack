@@ -22,8 +22,8 @@
  */
 
 import { B, type ComponentBuilder, M, type Vec3, assembly, component, hopperItemsPerHour, operatorArea, withDefault } from "@redstack/core";
-import { FlatStream, TorchClock, crafterSetup, inputLift, meteredHold, torchClockPeriod } from "@redstack/stdlib";
-import { type Scenario, scenario } from "@redstack/testing";
+import { FlatStream, TorchClock, crafterSetup, farm, inputLift, meteredHold, torchClockPeriod } from "@redstack/stdlib";
+import { type Scenario, commission } from "@redstack/testing";
 
 /** The operator's floor: smooth stone unless a palette restyles it */
 const SMOOTH_FLOOR = withDefault(M.floor, "smooth_stone");
@@ -109,12 +109,6 @@ export const HubCell = component(
   },
 );
 
-export interface HubCells {
-  readonly paperChests: readonly Vec3[];
-  readonly nuggetChests: readonly Vec3[];
-  readonly outputs: readonly Vec3[];
-}
-
 function placeCore(f: ComponentBuilder, cells: number) {
   const last = PITCH * (cells - 1);
   const row = f.row(HubCell, cells, [PITCH, 0, 0]);
@@ -150,7 +144,7 @@ function placeCore(f: ComponentBuilder, cells: number) {
 /** Droppers per input in the hub: 4 × 6,000/h, enough for five cells with 7 % to spare; the hold stops them */
 const DROPPERS = 4;
 
-export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
+export function placeNameTagHub(f: ComponentBuilder, cells: number) {
   const { last, chestXs, paper, nuggets, tags } = placeCore(f, cells);
   const { place, occupy, floor } = operatorArea(f);
   const dust = (p: Vec3) => {
@@ -241,17 +235,17 @@ export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
   // Floor of the operating area
   floor([-13, FLOOR, -5], [3, 8], SMOOTH_FLOOR);
 
-  const paperChests = Array.from({ length: DROPPERS }, (_, i): Vec3 => [paperChest[0], paperChest[1], paperChest[2] + i]);
-  const nuggetChests = Array.from({ length: DROPPERS }, (_, i): Vec3 => [nuggetChest[0], nuggetChest[1], nuggetChest[2] - i]);
   f.note("Step 1 – Dig the room (see Size) and paste the schematic with Litematica. It places blocks only: the items and locked slots inside the crafters (step 2) are by hand.");
   f.note(`Step 2 – Seed all ${cells} crafters (marked): 1 copper nugget top middle, 1 paper middle left, lock the other 7 slots. Do it before any paper or nuggets go in.`);
   f.note("Step 3 – Switch on the three levers (marked): the crafters' clock and the clocks of the two inputs. Leave them on.");
   f.note(`Step 4 – Fill the paper chests with paper and the nugget chests with copper nuggets (craft them in your inventory: 1 copper ingot gives 9). The first fill is about ${(700 * cells).toLocaleString("en-US")} paper and ${(2_000 * cells).toLocaleString("en-US")} nuggets (each crafter keeps 704 paper and 1,984 nuggets in its tap, hoppers and slot, and the next one gets some only once it is full); then ${TAGS_PER_CELL.toLocaleString("en-US")} per crafter and hour.`);
   f.note("While it runs, keep at least two blocks away from the foot of the two lifts and from the streams under the input chests: a player picks up loose items through the walls, so paper and nuggets on their way would land in your inventory.");
   f.note(`Step 5 – Take the name tags from the double chests: up to ${capacity.toLocaleString("en-US")} per hour. Full output chests pause the crafters. The inputs pause when the buffers fill.`);
-  f.note("Paper goes into these chests.", paperChests[0]);
+  f.note("Paper goes into these chests.", paperChest);
   f.receive("delivered", outputs, chestXs.map((_, i) => tags.port(`tap${i}`)), outputs.length * 27 * 64);
-  f.note("Copper nuggets go into these chests.", nuggetChests[0]);
+  f.contract({ startup: "Seed the crafters before enabling the three clocks.", full: "hold", mechanisms: ["crafter"],
+    endpoints: { delivered: { role: "delivery", item: "minecraft:name_tag", slots: 27 } } });
+  f.note("Copper nuggets go into these chests.", nuggetChest);
   f.note("Name tags arrive in these double chests, the eastern ones first.", outputs.at(-2)!);
   for (let n = 0; n < outputs.length; n += 2) f.label(outputs.slice(n, n + 2), "minecraft:name_tag");
   f.note("The crafters' clock: switch it on once after seeding (step 3).", [CLOCK_X, 1, -5]);
@@ -264,40 +258,52 @@ export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
   f.delivers("minecraft:name_tag", capacity, "game-mechanic", "Limited by the metering clocks and the crafter period. Two cells measured 8,999/h on Fabric.");
   f.needs("minecraft:paper", capacity, "game-mechanic", "one per name tag");
   f.needs("minecraft:copper_nugget", capacity, "game-mechanic", "one per name tag; 1 copper ingot crafts into 9");
-  return { paperChests, nuggetChests, outputs };
 }
 
 export function nameTagHub(cells = 2) {
   return assembly(`name-tag-hub-${cells}`, (f) => void placeNameTagHub(f, cells));
 }
 
-export function hubScenario(cells: number, hours = 1): Scenario {
-  let c: HubCells | undefined;
-  const r = assembly(`name-tag-hub-${cells}-test`, (f) => void (c = placeNameTagHub(f, cells))).resolve();
+/** A cold bank fills the taps before it can feed all crafters at once. */
+export function planTags(target = 9000, serviceHours = 0.25) {
+  const item = "minecraft:name_tag";
+  return farm("name-tag-hub", {
+    production: { [item]: target }, hours: 1, serviceHours, packing: "loose", operator: "walk",
+    machine: function* (_, env) {
+      const limit = DROPPERS * Math.min(hopperItemsPerHour(env), 72_000 / torchClockPeriod(12));
+      for (let cells = 1; cells <= Math.ceil(limit / TAGS_PER_CELL); cells++) {
+        const perHour = Math.min(limit, cells * TAGS_PER_CELL);
+        yield {
+          name: `${cells}-cells`, packing: "loose", outputSlots: { [item]: 8 * 27 },
+          products: [{ item, name: "tags", perHour }],
+          inputs: [
+            { item: "minecraft:paper", perHour, slots: DROPPERS * 27, reserve: 704 * cells },
+            { item: "minecraft:copper_nugget", perHour, slots: DROPPERS * 27, reserve: 1984 * cells },
+          ],
+          build: f => placeNameTagHub(f, cells),
+        };
+      }
+    },
+  });
+}
+
+export function tagTrials(cells: number, hours = 1) {
   const perHour = TAGS_PER_CELL * cells;
-  const levers = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:lever" && b.block.props["powered"] === true).map((b) => b.pos);
-  return scenario(r, {
-    name: `name-tag-hub-${cells}`,
-    requires: ["items", "redstone", "block-updates"],
+  return commission(nameTagHub(cells).resolve(), {
     // Away from every loose item: at (-6,-6,-1), beside the paper lift's foot, the fake player picked up all the paper
     // (name-tag-hub-2 on Fabric: 0/h)
     world: { afkSpot: AFK },
     durationTicks: 24_000 + 72_000 * hours,
     warmupTicks: 24_000,
     sampleEveryTicks: 2_400,
-    actions: [
-      ...c!.paperChests.map((at) => ({ type: "insert" as const, at, item: "minecraft:paper", count: 27 * 64 })),
-      ...c!.nuggetChests.map((at) => ({ type: "insert" as const, at, item: "minecraft:copper_nugget", count: 27 * 64 })),
-      { type: "wait", ticks: 20 },
-      ...levers.map((at) => ({ type: "use" as const, at })),
-    ],
-    feeds: [
-      ...c!.paperChests.map((at) => ({ at, item: "minecraft:paper", perHour: (perHour * 1.2) / c!.paperChests.length, everyTicks: 1_200, into: "container" as const })),
-      ...c!.nuggetChests.map((at) => ({ at, item: "minecraft:copper_nugget", perHour: (perHour * 1.2) / c!.nuggetChests.length, everyTicks: 1_200, into: "container" as const })),
-    ],
-    measure: { containers: [], collect: c!.outputs, items: ["minecraft:name_tag"] },
-    expectations: [{ type: "rate-at-least", item: "minecraft:name_tag", perHour: Math.min(perHour, 24_000) * 0.97 }],
+    startupTicks: 20, feedEveryTicks: 1200, collect: true,
+    replenish: { "minecraft:paper": perHour * 1.2, "minecraft:copper_nugget": perHour * 1.2 },
+    minimum: { "minecraft:name_tag": Math.min(perHour, 24_000) * 0.97 },
   });
+}
+
+export function hubScenario(cells: number, hours = 1): Scenario {
+  return tagTrials(cells, hours).suite.production!();
 }
 
 export const scenarios: Record<string, () => Scenario> = {
@@ -306,12 +312,7 @@ export const scenarios: Record<string, () => Scenario> = {
   "name-tag-hub-4": () => hubScenario(4),
   // Nobody empties the output for two hours while the inputs stay topped up: the crafters must pause, the inputs
   // must hold, and nothing may pile up at the streams' ends (only items on their way may be loose)
-  "name-tag-hub-2-paused": () => {
-    const base = hubScenario(2, 2);
-    const full = 4 * 54 * 64;
-    return { ...base, name: "name-tag-hub-2-paused", measure: { ...base.measure, containers: base.measure.collect ?? [], collect: [] },
-      expectations: [{ type: "stock-range", item: "minecraft:name_tag", min: full, max: full, at: "end" }, { type: "no-ground-items" }] };
-  },
+  "name-tag-hub-2-paused": () => ({ ...tagTrials(2, 2).suite.full!(), name: "name-tag-hub-2-paused" }),
 };
 
 export default nameTagHub(2);
