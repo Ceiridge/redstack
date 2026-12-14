@@ -971,6 +971,22 @@ export function standingCell(a: ResolvedAssembly, at: Vec3): Vec3 {
   throw new Error(`No free cell next to (${at.join(",")}) to use it from; give "from" explicitly.`);
 }
 
+/** A slow sprint can still make progress. Check game time only on long waits. */
+export function sprintWatch(ticks: number, startMs: number) {
+  const limit = startMs + 30_000 + ticks * 50; // At most real time plus startup.
+  let checkAt = startMs + 30_000;
+  let previous: number | undefined;
+  return async (now: number, gameTime: () => Promise<number>) => {
+    if (now >= limit) return false;
+    if (now < checkAt) return true;
+    const current = await gameTime();
+    if (current === previous) return false;
+    previous = current;
+    checkAt = now + 30_000;
+    return true;
+  };
+}
+
 /** Thin layer over RCON with error checking. */
 class Server {
   constructor(public rcon: Rcon) {}
@@ -1043,7 +1059,7 @@ class Server {
   async sprint(ticks: number, log?: (m: string) => void): Promise<number> {
     if (ticks <= 0) return this.gameTime();
     await this.ok(`tick sprint ${ticks}`, /sprinting/i);
-    const deadline = Date.now() + 30_000 + ticks; // generous: >1000 ticks/s expected
+    const advancing = sprintWatch(ticks, Date.now());
     for (let i = 0; ; i++) {
       const state = await this.rcon.command("tick query");
       if (!/sprinting/i.test(state)) {
@@ -1053,7 +1069,7 @@ class Server {
         }
         return this.gameTime();
       }
-      if (Date.now() > deadline) {
+      if (!await advancing(Date.now(), () => this.gameTime())) {
         await this.rcon.command("tick sprint stop");
         await this.ok("tick freeze", /frozen/i);
         throw new Error(`Sprint of ${ticks} ticks did not finish in time; stopped.`);
