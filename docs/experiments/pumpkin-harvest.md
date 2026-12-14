@@ -4,7 +4,7 @@
 
 ## Can all nine farmland blocks survive harvest?
 
-The discovery estimate of 17.578125 fruit per stem per hour assumes a fully tilled bed.
+The original discovery estimate of 17.578125 fruit per stem per hour assumed a fully tilled bed.
 The first question was whether the observer could clear a pumpkin before the farmland changed.
 `pumpkin-harvest-soil` starts one cell with random ticks off.
 After the pistons retract, the test replaces all four mud blocks with wet farmland.
@@ -44,22 +44,53 @@ Both tests recovered every input. Their stock counts measure collection rather t
 `pumpkin-harvest-pause` left the lever powered at random tick speed 96 for 1,201 ticks.
 The chest stayed empty. No loose items or blocked hoppers remained.
 
+## Why did the first saved file run while paused?
+
+The first strict replay collected ten pumpkins during the pause test.
+The source build passed. I tested whether strict placement skipped the updates that extend the pistons.
+I read the 219-block file with `readSnapshot` and ran `FabricCarpetBackend.probe` with random ticks off.
+Each probe sampled the row after 40 ticks.
+
+| Placement | Lever actions | Powered dust crosses | Extended bases | Heads |
+|---|---|---:|---:|---:|
+| With updates | None | 4 | 16 | 16 |
+| Strict | None | 4 | 0 | 0 |
+| Strict | Off for 40 ticks then on | 4 | 16 | 16 |
+
+The [settler](../../apps/cli/src/settle.ts) keeps the designed piston state and skips transient heads.
+The first design saved retracted pistons with the pause line high.
+Without updates the sites stayed open until fruit growth triggered a piston.
+The revised design saves the extended bases and all 16 heads explicitly.
+The [regression test](../../examples/src/pumpkin-harvest.test.ts) checks each pair.
+Strict replay of the 235-block file delivered zero while paused and all 64 pumpkins after restart.
+
 ## Natural growth
 
 Each build starts with mature stems. A nearby player keeps the farm ticking at random tick speed 3.
 The tests sample the chest every 18,000 requested ticks. The one-stem trial runs for six game hours per repeat.
 The four-stem trial runs for three. Three repeats give about 237 and 475 expected deliveries respectively.
-The acceptance band is ±15% around each model mean. The discovery rate lies 33% above the mud model.
+The acceptance band is ±15% around each model mean. The original discovery rate lies 33% above the mud model.
+
+The first trials used normal block updates before the saved-state fix.
 
 | Stems | Model pumpkins/h | Chest rate/h | Per stem/h | Whole server ms/tick |
 |---:|---:|---:|---:|---:|
+| 1 | 13.18 | 13.78 ± 1.83 | 13.78 | 0.124 ± 0.012 |
 | 4 | 52.73 | 52.00 ± 7.00 | 13.00 | 0.123 ± 0.005 |
 
 Values show means and sample standard deviations across runs. Timings include the test world and player.
-The four-stem row delivered 98.6% of the mud estimate and 74.0% of the discovery estimate.
+The four-stem row delivered 98.6% of the mud estimate and 74.0% of the original discovery estimate.
 The four-stem chest received 148, 182 and 147 pumpkins.
 The [rate estimator](../../packages/testing/src/index.ts) adjusts the starting count for items in transit.
 It credited 141, 180 and 147 pumpkins. Each run lasted 216,001 ticks.
+
+## Final four-stem build
+
+The revised source build delivered **56.22 ± 3.01 pumpkins/h** across three more runs.
+The chest received 178, 160 and 169 pumpkins. Server time averaged 0.136 ± 0.029 ms/tick.
+The change to the starting position of the pistons addressed strict placement.
+The observed spread gives no reason to credit it with faster growth.
+
 The CLI accepted `out/reports/pumpkin-harvest-growth-4.report.json` as a measured reference:
 
 ```sh

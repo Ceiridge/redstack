@@ -2,8 +2,8 @@
 
 ## Survey
 
-The target is **17.578125 pumpkins per mature stem per hour**.
-[`discover source:pumpkin`](../../packages/recipes/src/sources.ts) assumes nine wet farmland blocks and instant harvest.
+The original target was **17.578125 pumpkins per mature stem per hour**.
+The first discovery study assumed nine wet farmland blocks and instant harvest.
 At 20 TPS and random tick speed 3 a stem gets `72000 × 3 / 4096` random ticks per hour.
 One in three trials produces a pumpkin on that soil. All four directions must work.
 
@@ -52,7 +52,8 @@ The four mud blocks give no growth bonus.
 The wet center and four wet corners give `f = 1 + 3 + 4 × 0.75 = 7`.
 The success chance is `1 / (floor(25 / 7) + 1) = 1/4`.
 The estimate is **13.18359375 pumpkins/h per stem** at speed 3 before downtime or missed drops.
-That is 75% of the discovery target even with perfect collection.
+That is 75% of the original target even with perfect collection.
+[`discover source:pumpkin`](../../packages/recipes/src/sources.ts) now uses the mud layout.
 
 ## Operate
 
@@ -63,19 +64,20 @@ That is 75% of the discovery target even with perfect collection.
 5. Switch the lever **on to pause**. The repeaters hold the four pistons down at each stem.
 6. Empty the east chest before it fills. One chest holds 1,728 pumpkins.
 
-The saved lever starts powered. Each repeater isolates its stem from the common pause line.
+The saved lever starts powered. The schematic includes extended heads above the mud.
+In survival, let the pistons extend into these spaces. Each repeater isolates its stem from the common pause line.
 The line needs 13 dust positions for four stems. A fifth needs 17 and exceeds signal range.
 
 ## Static comparison
 
 `redstack compare` used the bulk price of 72 per pumpkin from the local 2026-12-11 Donut sheet.
-The sheet lacks some build prices. A second comparison set `buy` and `sell` to 1 for every listed item.
-The resulting build units count materials except water. They do not represent money.
+The sheet lacks some build prices. A second comparison set `buy` and `sell` to 1 except for free piston heads.
+The block count includes the extended heads. The material count excludes heads and water.
 
 | Stems | Blocks | X × Y × Z | Floor area | Build units | Units/stem | Units per pumpkin/h | Model pumpkins/h | Bulk value/h | Chest full after |
 |---:|---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 54 | 5 × 6 × 6 | 30 | 53 | 53 | 4.02 | 13.18 | 949 | 131.1 h |
-| 4 | 219 | 17 × 6 × 6 | 102 | 215 | 53.75 | 4.08 | 52.73 | 3,797 | 32.8 h |
+| 1 | 58 | 5 × 6 × 6 | 30 | 53 | 53 | 4.02 | 13.18 | 949 | 131.1 h |
+| 4 | 235 | 17 × 6 × 6 | 102 | 215 | 53.75 | 4.08 | 52.73 | 3,797 | 32.8 h |
 
 ```sh
 pnpm build

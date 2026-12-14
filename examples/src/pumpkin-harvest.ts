@@ -15,8 +15,10 @@ const PumpkinCell = component({ name: "PumpkinCell", status: "game-tested" }, (c
   const sensor = c.block(B.observer().watching("down")).above(stem);
   for (const side of SIDES) {
     const soil = c.block(B.of("mud")).nextTo(root, side);
-    c.keepClear(soil.up);
-    c.block(B.piston().pushing("down")).above(soil, 2);
+    // Strict paste sends no neighbor updates. Save the actual paused state:
+    // the heads reserve the fruit sites until the player releases the lever.
+    c.block(B.of("piston_head", { type: "normal", short: false }).pushing("down")).above(soil);
+    c.block(B.piston().pushing("down").with({ extended: true })).above(soil, 2);
   }
 
   // Keep the corners tilled. The air below each light also lets light reach the stem.

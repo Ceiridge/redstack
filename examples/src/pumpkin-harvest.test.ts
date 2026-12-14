@@ -36,18 +36,23 @@ for (const [make, count] of [[small, 1], [farm, 4]] as const) {
         const cell = add(pos, [x, 0, z]);
         const soil = add(cell, DIR_VECTORS.down);
         const roof = at(add(cell, DIR_VECTORS.up));
-        if (x || z) assert.ok(r.clear.has(key(cell)));
         if (Math.abs(x) + Math.abs(z) === 1) {
           assert.ok(!sites.has(key(cell)), "Two stems compete for a pumpkin site.");
           sites.add(key(cell));
           assert.equal(at(soil)?.id, "minecraft:mud");
           assert.equal(roof?.id, "minecraft:piston");
           assert.equal(roof.props.facing, "down");
+          assert.equal(roof.props.extended, true, "Strict paste must start paused without neighbor updates.");
+          assert.equal(at(cell)?.id, "minecraft:piston_head");
+          assert.equal(at(cell)?.props.facing, "down");
         } else {
           assert.equal(at(soil)?.id, "minecraft:farmland");
           assert.equal(at(soil)?.props.moisture, 7);
           assert.ok(water.some(({ pos: [a, b, c] }) => b === soil[1] && Math.max(Math.abs(a - soil[0]), Math.abs(c - soil[2])) <= 4));
-          if (x && z) assert.equal(roof?.id, "minecraft:glowstone");
+          if (x && z) {
+            assert.ok(r.clear.has(key(cell)));
+            assert.equal(roof?.id, "minecraft:glowstone");
+          }
         }
 
         // Check the physical path independently of the flow ports.
