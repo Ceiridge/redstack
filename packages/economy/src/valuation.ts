@@ -61,6 +61,10 @@ export interface Conversion {
   readonly automatic: boolean;
   /** Game ticks per run where the station sets the pace (furnaces) */
   readonly ticks?: number;
+  /** Sustained limit for this conversion id across all workshop sites and input choices. */
+  readonly maxRunsPerHour?: number;
+  /** Stock and price rules from a villager trade file. These do not imply an available offer. */
+  readonly trade?: { readonly maxUses: number; readonly priceMultiplier: number };
   /** Where the numbers come from: the game's recipe data, a game rule (expected values of random drops), a measurement */
   readonly basis?: "game-data" | "game-mechanic" | "measured" | "estimate";
   readonly note?: string;
