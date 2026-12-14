@@ -67,6 +67,7 @@ async function suite(input: string, names: string[]) {
 
 export async function targets(cmd: Command, input: string, args: string[], values: Options) {
   let target = input, rest = args;
+  if (cmd === "find" && input === "all" && values.ideas) return { target: "", rest: [] };
   if (cmd === "profit" && values.all || cmd === "find" && input === "all") {
     const paths = production.map(moduleTarget);
     return { target: paths[0]!, rest: paths.slice(1) };
@@ -88,7 +89,7 @@ export async function targets(cmd: Command, input: string, args: string[], value
   if (cmd === "build" || cmd === "all" || cmd === "render") {
     const [file, variant] = target.split("#");
     const name = file!.startsWith("craft:") ? file!.replace(/[:@+~]/g, "-") : basename(file!, extname(file!));
-    const preview = file!.startsWith("craft:") || [...aliases.values(), "auto-console", "auto-console-corner", "cane-harvest", "pumpkin-harvest"].includes(name);
+    const preview = file!.startsWith("craft:") || [...aliases.values(), "auto-console", "auto-console-corner", "cane-harvest", "pumpkin-harvest", "raid-farm"].includes(name);
     const stem = name === aliases.get("station") && !variant ? `${name}-filtered` : name;
     const suffix = variant ? `-${variant.replace(/[^\w-]/g, "_")}` : "";
     if (cmd !== "render") {

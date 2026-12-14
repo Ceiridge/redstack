@@ -6,7 +6,7 @@ import { findGameJar, FUELS, type GameData, loadGameData } from "@redstack/recip
 import { checkOptions, loadAssembly } from "./assembly-io.js";
 import { jobTarget } from "./craft-target.js";
 import { machineCalibration } from "./machine-calibration.js";
-import { DEFAULT_SHEET, volumeQuotes } from "./economy-command.js";
+import { DEFAULT_SHEET, siteMarket, volumeQuotes } from "./economy-command.js";
 import type { Options } from "./help.js";
 
 const mc = (s: string) => s.includes(":") ? s : `minecraft:${s}`;
@@ -42,7 +42,9 @@ export async function marketInputs(game: GameData, farms: Process[], o: Options)
   if (!(fee >= 0 && fee <= 1)) throw new Error("Specify a fee from 0 to 1.");
   const source = o.prices ?? o.market ?? DEFAULT_SHEET;
   const ids = new Set([...game.items, ...farms.flatMap(f => [...Object.keys(f.inputsPerHour), ...Object.keys(f.outputsPerHour)])]);
-  const all = o.prices ? await StaticPriceSource.fromPath(source, fee).quotes([...ids]) : volumeQuotes(source, !!o.top, game);
+  if (o.prices && (o.assume || o.sell)) throw new Error("Specify assumed orders with a Donut market sheet.");
+  const all = o.prices ? await StaticPriceSource.fromPath(source, fee).quotes([...ids]) :
+    siteMarket(volumeQuotes(source, !!o.top, game), 1, o.assume, o.sell);
   const goal = o.item && mc(o.item);
   const rate = Number(o["min-rate"] ?? 0);
   if (!Number.isFinite(rate) || rate < 0 || (rate && !goal)) throw new Error("Use --item with a nonnegative --min-rate.");

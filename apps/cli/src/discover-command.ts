@@ -3,7 +3,8 @@ import { dirname } from "node:path";
 import { type ResolvedAssembly, VANILLA_26_3, hopperItemsPerHour } from "@redstack/core";
 import type { Conversion, ItemRates, Process, Quote, Workshop } from "@redstack/economy";
 import { itemFacts } from "@redstack/mechanics";
-import { type FarmSource, type GameData, farmSources, findGameJar, loadGameData } from "@redstack/recipes";
+import { type FarmSource, type GameData, farmSources, findGameJar, loadGameData, populationLoot,
+  hardRaidSources, renewableSources, spawnerSource } from "@redstack/recipes";
 import { planPacking } from "@redstack/stdlib";
 import type { Scenario, TestReport } from "@redstack/testing";
 import { readReport, reportMetrics } from "./compare-reports-command.js";
@@ -32,13 +33,16 @@ function positive(text: string | undefined, flag: string, fallback: number, max:
 
 /** A kill rate is a site-wide observation, never a multiplier per spawning platform. */
 export function killSource(game: GameData, spec: string): FarmSource {
-  const m = /^(?:minecraft:)?([a-z0-9_]+)=([\d.]+)$/.exec(spec);
-  const row = game.entityLoot.drops.find(d => d.id === `minecraft:${m?.[1]}`);
-  if (!row || !m) throw new Error("Specify a supported environmental kill rate, e.g. --kills creeper=300. See discover list.");
-  const n = positive(m[2], "kills", 0, 1e7);
-  return { id: `kills:${m[1]}`, name: row.id, unit: "observed site", inputsPerHour: {}, outputsPerHour: scale(row.outputs, n),
-    playerActionsPerHour: 0, basis: "estimate", evidence: `Vanilla ${game.version} entity loot × ${n} qualifying kills/h supplied by the operator.`,
-    requirements: [...row.requirements, "Verify site kill rate, collection, mob cap and AFK coverage. See docs/ENTITY-LOOT.md."] };
+  const rates = new Map<string, number>();
+  for (const pair of spec.split(",")) {
+    const m = /^(?:minecraft:)?([a-z0-9_]+)=([\d.]+)$/.exec(pair);
+    if (!m || rates.has(m[1]!)) throw new Error("Specify each supported mob once, e.g. --kills creeper=300,skeleton=120.");
+    rates.set(m[1]!, positive(m[2], "kills", 0, 1e7));
+  }
+  const { outputs, needs } = populationLoot(game, Object.fromEntries(rates));
+  return { id: `kills:${[...rates.keys()].join("+")}`, name: spec, unit: "observed site", inputsPerHour: {}, outputsPerHour: outputs,
+    playerActionsPerHour: 0, basis: "estimate", evidence: `Vanilla ${game.version} entity loot × ${spec} qualifying kills/h supplied by the operator.`,
+    requirements: [...needs, "Verify site kill rate, collection, mob cap and AFK coverage. See docs/ENTITY-LOOT.md."] };
 }
 
 export function hypothesis(s: FarmSource, recovery: number): Process {
@@ -148,7 +152,7 @@ export function discover(sources: FarmSource[], game: GameData, quotes: Readonly
   if (metadata.size !== sources.length || study.benchmark && metadata.has(study.benchmark.id)) throw new Error("Use unique mechanism and benchmark IDs.");
   const candidates = sources.map(s => hypothesis(s, study.recovery));
   const caps = new Map(sources.map(s => {
-    const max = s.id.startsWith("kills:") ? 1 : study.units;
+    const max = /^(kills|raid|spawner):/.test(s.id) ? 1 : study.units;
     const manual = s.playerActionsPerHour ?? 0;
     return [s.id, manual && study.handActions !== undefined ? Math.min(max, Math.floor(study.handActions / manual)) : max];
   }));
@@ -204,11 +208,12 @@ export function discover(sources: FarmSource[], game: GameData, quotes: Readonly
 export async function discoverCommand(target: string, o: Options) {
   const game = loadGameData(findGameJar(process.env, process.cwd()));
   if (o.automatic && o["hand-actions"] !== undefined) throw new Error("Choose --automatic or --hand-actions.");
-  const catalog = farmSources(game).filter(s => !o.automatic || s.playerActionsPerHour === 0);
+  const catalog = [...farmSources(game), ...renewableSources(game), ...hardRaidSources(game)]
+    .filter(s => !o.automatic || s.playerActionsPerHour === 0);
   if (target === "list") {
     if (o.json) return console.log(JSON.stringify({ version: game.version, sources: catalog, entityLoot: game.entityLoot }, null, 2));
     for (const s of catalog) console.log(`${s.id} (${s.unit}; ${s.basis}): ${rates(s.outputsPerHour)}\n  ${s.evidence}\n  ${s.requirements.join(" ")}`);
-    console.log("Environmental drops per kill. Supply an observed site rate with --kills.");
+    console.log("Environmental drops per kill. Use --kills for observed rates or spawner:<mob> for one ideal default spawner.");
     for (const row of game.entityLoot.drops) console.log(`  ${row.id}: ${JSON.stringify(row.outputs)}. ${row.requirements.join(" ")}`);
     return;
   }
@@ -217,7 +222,8 @@ export async function discoverCommand(target: string, o: Options) {
     hours: positive(o.hours, "hours", 1, 1e4) };
   const limit = positive(o.limit, "limit", 10, 1e4, true);
   if (o.kills && (o.units || o.supply || target !== "all")) throw new Error("Use --kills alone for one observed mob site.");
-  let sources = o.kills ? [killSource(game, o.kills)] : catalog.filter(s => target === "all" || s.id === target);
+  let sources = o.kills ? [killSource(game, o.kills)] : target.startsWith("spawner:") ? [spawnerSource(game, target.slice(8))] :
+    catalog.filter(s => target === "all" || s.id === target || target === "raid" && s.id.startsWith("raid:"));
   if (!sources.length) throw new Error(`Unknown source ${target}. Run redstack discover list.`);
   const supplierPath = o.supply && moduleTarget(o.supply);
   const referencePath = o.against ? moduleTarget(o.against) : supplierPath;
@@ -241,7 +247,7 @@ export async function discoverCommand(target: string, o: Options) {
   if (built) processes.push(built.process);
   const { source, demand, quotes, goal, rate } = await marketInputs(game, processes, o);
   const result = discover(sources, game, quotes, processors(o.stations ?? "auto"), { ...study, goal, rate, benchmark: built?.process });
-  const report = { ...result, market: source, goal, demand,
+  const report = { ...result, market: source, goal, demand, assumedSales: o.sell, assumedPurchases: o.assume,
     reference: built && { module: o.against ?? o.supply, blocks: built.design.blocks.size, size: buildFigures(built.design).box, measurement } };
   const json = JSON.stringify(report, null, 2);
   if (o.out) {
@@ -251,6 +257,7 @@ export async function discoverCommand(target: string, o: Options) {
   }
   if (o.json) return console.log(json);
   console.log(`Minecraft ${game.version}. Design estimates, ${fmt(study.recovery * 100)}% net collection. Compare units before choosing a footprint.`);
+  if (o.assume || o.sell) console.log(`Assumed purchases: ${o.assume ?? "none"}. Assumed sales: ${o.sell ?? "none"}.`);
   if (!report.optimal) console.log("Search budget reached. The reported plans are the best found so far.");
   if (report.benchmark) console.log(`Reference ${report.benchmark.id}: ${report.benchmark.profitPerHour === null ? "infeasible" : `${fmt(report.benchmark.profitPerHour)}/h`}.`);
   if (report.recommendation && report.recommendation === report.benchmark?.id) console.log("Keep the reference. No study earns more under these limits.");

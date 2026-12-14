@@ -12,7 +12,7 @@ import type { ResolvedAssembly } from "@redstack/core";
 import { type GameData, findGameJar, loadGameData } from "@redstack/recipes";
 import { type ItemMarket, type Quote, evaluatePlan, sellerFloor, sellTier } from "@redstack/economy";
 import type { FlowAnalysis } from "@redstack/flow";
-import { loadMarketSheet, marketFromRows } from "@redstack/market-donut";
+import { assumedOrders, assumedSales, loadMarketSheet, marketFromRows } from "@redstack/market-donut";
 import { StaticPriceSource } from "@redstack/market-static";
 import { formatProcess, processFromAssembly } from "@redstack/planning";
 
@@ -29,6 +29,25 @@ export interface EconomyOptions {
 }
 
 export const DEFAULT_SHEET = "out/donut-market.csv";
+
+export function siteMarket(quotes: ReadonlyMap<string, Quote>, share: number, assume?: string, sales?: string) {
+  const market = new Map<string, Quote>();
+  const cap = (rate?: number) => rate === undefined ? undefined : rate * share;
+  for (const [i, q] of quotes) market.set(i, { ...q, maxBuyPerHour: cap(q.maxBuyPerHour), maxSellPerHour: cap(q.maxSellPerHour) });
+  if (assume !== undefined) for (const [i, order] of assumedOrders(assume)) {
+    const q = market.get(i);
+    if (!q) throw new Error(`Add ${i} to the market sheet first.`);
+    market.set(i, { ...q, ...order });
+  }
+  if (sales !== undefined) for (const [i, order] of assumedSales(sales)) {
+    const q = market.get(i);
+    if (!q) throw new Error(`Add ${i} to the market sheet first.`);
+    const bulkPrice = q.maxSellPerHour === undefined ? q.sellPrice : q.bulkPrice;
+    if (bulkPrice !== undefined && order.sellPrice < bulkPrice) throw new Error(`Use a sale price at least as high as bulk for ${i}.`);
+    market.set(i, { ...q, ...order, channel: "orders", bulkPrice });
+  }
+  return market;
+}
 
 /** Thin orders do not set a sustained seller floor. Keep unmeasured bids
  * available for lead generation only, never as an hourly supply. */

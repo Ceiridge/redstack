@@ -24,6 +24,27 @@ The last four commands use the local `out/donut-market.csv` capture.
 `--item` limits sales to one item. `--min-rate` requires that much net production per hour.
 `--json` prints the full study. `-o` writes it to a new JSON file.
 
+## Compare events and mobs
+
+```sh
+pnpm redstack discover --kills creeper=300,skeleton=120 --top
+pnpm redstack discover spawner:skeleton --top
+pnpm redstack discover raid --assume ominous_bottle=1100@34 --sell totem_of_undying=18500@120
+pnpm redstack discover event:lava_bucket --units 40 --hand-actions 150
+```
+
+The first three studies each cover one site. Extra units do not multiply them.
+The spawner assumes four successful spawns per cycle and immediate removal.
+Check actual kills. The raid study compares one and two bottles per Hard raid.
+It searches straight spawn strips near a bed, derives the fall height and
+clock period, and prices the environmental loot. It includes witch drops
+that the [existing build](experiments/raid-farm.md) discards.
+The sales and purchases above are assumptions. They need real fills.
+
+The catalog also includes eggs, armadillo scutes and dripstone cauldrons.
+Cauldrons require buckets and manual collection. Use [`find --ideas`](SITE-SEARCH.md)
+to compare estimated build time, space and handling before choosing a layout.
+
 ## Read the result
 
 - Each [source](SOURCES.md) describes a harvest method and its conditions.
@@ -33,7 +54,7 @@ The last four commands use the local `out/donut-market.csv` capture.
 - `--recovery` scales net drops after replanting. The default assumes full recovery.
   Allow for harvest delays and missed drops. Keep enough planting stock for bad harvests.
 - `--automatic` excludes harvest methods with a required manual pick, break or placement.
-  In 26.3 this leaves 19 of 41 methods. It does not prove that a machine works.
+  In 26.3 this leaves 19 of 41 plant methods plus eggs and scutes. Test the machine separately.
   `--hand-actions` sets an hourly budget for these tasks instead. Allow for travel between plants.
 - `--supply` uses one built bone meal farm. The crop can run only as fast as the farm delivers meal.
   The report gives the active fraction of each crop unit in `source.supply.duty`.

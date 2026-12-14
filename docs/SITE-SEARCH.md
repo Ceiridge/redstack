@@ -1,9 +1,58 @@
 # Find a production site or a short trade
 
-`find` ranks operating profit per real hour for one AFK account.
-It subtracts purchases and maker tax. It assumes that you already own the machines.
-Use `--uptime` for stops and `--stacks` for handling capacity.
-The model does not charge a wage or include construction costs.
+`find` answers two questions for one AFK account:
+
+- `recommended`: What should I build before the opportunity ends?
+- `combined`: What earns the most per real hour if I already own the machines?
+
+Both subtract purchases and maker tax. Set `--uptime` for stops.
+The model does not charge a wage.
+
+## Choose a new build
+
+```sh
+pnpm redstack find --lifetime 2
+pnpm redstack find --lifetime 24 --build-speed 1200 --block-cost 0 --space-scale 50000 --stack-scale 1000
+pnpm redstack find --ideas --assume ominous_bottle=1100@34 --sell totem_of_undying=18500@120
+```
+
+The second command shows the defaults. The opportunity starts when construction starts.
+`--lifetime` is its duration in hours. `--build-speed` counts placements per hour.
+`--block-cost` charges the same amount per placement. Include time to obtain materials
+and commission machines in your speed estimate.
+
+```text
+runningHours = max(0, lifetime - blocks / buildSpeed)
+windowProfit = runningHours × profitPerHour - blocks × blockCost
+effort = volume / spaceScale + stacksPerHour / stackScale
+score = windowProfit / (lifetime + runningHours × effort)
+```
+
+Read `windowProfit` for money. The score ranks alternatives. A smaller scale
+gives space or handling more weight. Neither scale excludes a design.
+The search sizes whole farms and fixed machines. It can choose to build nothing.
+It uses linear bounds on the construction penalty and checks the actual score
+after each solve. If `recommended.optimal` is false, the search stopped before
+it proved the best score for this catalog.
+
+The report adds the bounding volumes of the selected builds. It lists each
+size and its basis in `build.parts`. The estimate for a thermal lane uses the
+compact 80-smoker station. Other missing machines use 5 × 5 × 5 blocks.
+The sum excludes shared routes, extra storage, site clearance and travel.
+Check the output service intervals before committing to a long shift.
+
+`--ideas` starts with harvest and raid rules. It skips assembly generation
+and uses estimated workshop cycles and sizes. You can also name an existing
+supplier. The default collection assumption is 90% for each idea.
+`ideas` lists the conditions and planting tiles. `#` marks a root, `.` a
+reserved cell. The pattern search checks wraparound neighbors. For example,
+it fits 20 cane roots around five water cells in a repeating 5 × 5 tile.
+This proves the planting density only. Build and test the winning collector.
+
+On the December 11 sheet, two hours favored one filtered carving station and
+a shears crafter: 237 placements, 760 m³, projected profit 1,063,733.
+At 24 hours the search added the paper shuttle: 8,113 placements, 56,164 m³,
+projected profit 29,787,950. Both assume full market access and timely service.
 
 ## Search one site
 
@@ -21,7 +70,7 @@ Use `-o out/site.json` to save a new report.
 
 | Limit | Meaning |
 |---|---|
-| `--modules` | Total built assemblies. Default: one. The solver can mix or repeat designs. |
+| `--modules` | Cap for both comparisons. Default: one for operations. For new builds, use the time available. |
 | `--stations` | Extra machines outside those assemblies. Default: 64 of each automatic kind. Use `crafting=0` for built modules alone. |
 | `--hours` | Real hours covered by purchases and storage. Default: one. |
 | `--uptime` | Fraction of that time available for production. Default: 1. |
@@ -29,7 +78,8 @@ Use `-o out/site.json` to save a new report.
 | `--stacks` | Input and output stacks per hour. A tool uses a whole slot. Internal transfers cost no slots. Default: unlimited. |
 | `--share` | Fraction of measured hourly purchases and order sales available to you. Default: 1. |
 | `--assume` | Your own bid before tax and supply per real hour. These replace the price and volume for those purchases. |
-| `--units` | Optional [harvest study](DISCOVERY.md) for each automatic source. `--recovery` applies to these projections only. |
+| `--sell` | Assumed sale price and hourly order volume. Excess goes to the shop if available. |
+| `--units` | Optional [harvest study](DISCOVERY.md) for each automatic source. `--recovery` applies to these projections and `--ideas`. |
 
 `combined` shares supplies and sales across all selected machines.
 It can use farm products and purchases in the same chain.
@@ -38,6 +88,7 @@ These are alternatives. Do not add their profits.
 
 The solver assigns whole machines to fixed recipes. Recipe runs per hour are averages.
 The carving and raid examples share one operating position.
+A raid reserves the site against other farms. Check any extra machines for spawn surfaces.
 `optimal` applies only to the listed processes and limits.
 The search uses the [workshop](WORKSHOP.md) limit of 300 expanded recipes.
 It recycles supplied equipment only.
@@ -52,11 +103,16 @@ Use [site planning](WORKSHOP.md) for known positions and load limits.
 ## Read the market cases
 
 - `baseline` uses shop sales and measured order flows. These flows cover the whole market.
-- `scenario` adds only the purchases in `--assume`. The baseline stays visible.
+- `scenario` uses `--assume` for purchases and `--sell` for sales.
+  The buyer pays maker tax. `--share` scales measured flows only.
 - `bidScenario` tests cheaper bids for items with measured flow.
   The baseline uses the higher [seller floor](ECONOMY.md). Check what your own orders receive.
 - `leads` shows direct sales from one assembly with missing purchase rates.
   Each price limit assumes that all other prices stay fixed.
+- `recommended.orderRisk` keeps production and purchase prices fixed but
+  removes limited buyers. It reports the remaining margin and the hours
+  of premium sales needed to cover construction over the whole opportunity.
+  Products without a bulk buyer count as unsold.
 
 The December 11 capture priced paper at 430.
 The [shuttle](experiments/sugar-cane-shuttle.md) delivered 2,646 paper/h on Fabric.

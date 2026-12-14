@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { type Process, type Quote, conversionMargins } from "@redstack/economy";
 import { gameDataFromFiles } from "@redstack/recipes";
-import { pricedInputs } from "./economy-command.js";
-import { bidTest, searchSite, siteMarket } from "./find-command.js";
+import { pricedInputs, siteMarket } from "./economy-command.js";
+import { bidTest, searchSite } from "./find-command.js";
 import { fillBook, scanBatches } from "./order-batches.js";
 
 const mc = (id: string) => `minecraft:${id}`;
@@ -25,6 +25,24 @@ const market = (...quotes: Quote[]) => new Map(quotes.map(v => [v.item, v]));
 const limits = { hours: 1, uptime: 1, share: 1, modules: 1, units: 0, recovery: 1, limit: 5, stacks: undefined, capital: undefined };
 const keep = (p: Process) => p;
 const workshop = { stations: { crafting: 2 } };
+
+it("uses an explicit buyer only up to the assumed flow and keeps the shop for the rest", () => {
+  const original = market(q("totem_of_undying", { sellPrice: 750 }));
+  const prices = siteMarket(original, 0.1, undefined, "totem_of_undying=18500@100");
+  const farm = { id: "raid-farm", name: "raid", site: { needsPlayerNearby: true }, inputsPerHour: {},
+    outputsPerHour: { [mc("totem_of_undying")]: 110 } };
+  const project = { size: () => ({ area: 100, volume: 1000, blocks: 800, basis: "fixture" }),
+    prefs: { lifetime: 10, blocksPerHour: 800, volumeScale: 10000, stackScale: 1000, costPerBlock: 1000 } };
+  const study = searchSite(game, [farm], prices, workshop, { ...limits, modules: 5 }, keep, project);
+  assert.equal(study.combined.profitPerHour, 1857500);
+  const risk = study.recommended!.orderRisk!;
+  assert.equal(risk.fallbackPerHour, 82500);
+  assert.equal(risk.windowProfitWithoutOrders, -57500);
+  assert.equal(risk.hoursToRecoverBuildCost, 57500 / 1775000);
+  assert.equal(original.get(mc("totem_of_undying"))!.sellPrice, 750);
+  assert.throws(() => siteMarket(original, 1, undefined, "totem_of_undying=10@100"), /bulk/);
+  assert.throws(() => siteMarket(original, 1, undefined, "totem_of_undying=18500@0"), /sale/);
+});
 
 it("uses the sustained seller floor for craft margins but honors observed fills", () => {
   for (const observed of [false, true]) {

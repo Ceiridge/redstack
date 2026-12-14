@@ -45,6 +45,21 @@ export function assumedOrders(spec: string) {
   return orders;
 }
 
+/** The seller fills someone else's order and pays no maker tax. */
+export function assumedSales(spec: string) {
+  const orders = new Map<string, { sellPrice: number; maxSellPerHour: number }>();
+  for (const pair of spec.split(",")) {
+    const m = /^(?:minecraft:)?([a-z0-9_]+)=([\d.]+)@([\d.]+)$/.exec(pair);
+    const item = `minecraft:${m?.[1]}`;
+    const sellPrice = Number(m?.[2]), maxSellPerHour = Number(m?.[3]);
+    if (!m || orders.has(item) || ![sellPrice, maxSellPerHour].every(n => Number.isFinite(n) && n > 0)) {
+      throw new Error("Specify each sale once as item=price@itemsPerHour, e.g. totem_of_undying=18500@120.");
+    }
+    orders.set(item, { sellPrice, maxSellPerHour });
+  }
+  return orders;
+}
+
 export const donutProfile: MarketProfile = {
   id: "donutsmp",
   name: "DonutSMP",

@@ -1,11 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type ItemMarket, type Process, type Quote, type Workshop, farmChain, optimizePlan, processingSteps, sizeWorkshop, workshopSeconds } from "@redstack/economy";
-import { assumedOrders, loadCaptures, loadMarketSheet, marketFromRows, orderBook, readCaptures } from "@redstack/market-donut";
-import { type GameData, FUELS, farmSources, findGameJar, loadGameData } from "@redstack/recipes";
+import { type Footprint, type ItemMarket, type OptimizedPlan, type Preferences, type Process, type Quote, type Workshop,
+  farmChain, investment, optimizePlan, processingSteps, recommend, sizeWorkshop, workshopSeconds } from "@redstack/economy";
+import { loadCaptures, loadMarketSheet, marketFromRows, orderBook, readCaptures } from "@redstack/market-donut";
+import { type GameData, FUELS, farmSources, findGameJar, loadGameData, principles } from "@redstack/recipes";
 import { buildFigures } from "./compare-command.js";
+import { jobTarget } from "./craft-target.js";
 import { availableScrap, hypothesis, logistics, marketBalance } from "./discover-command.js";
-import { DEFAULT_SHEET, hourlyQuotes, pricedInputs } from "./economy-command.js";
+import { DEFAULT_SHEET, hourlyQuotes, pricedInputs, siteMarket } from "./economy-command.js";
 import type { Options } from "./help.js";
 import { machineCalibration } from "./machine-calibration.js";
 import { checkedFarm, jobs, processors } from "./profit-command.js";
@@ -21,11 +23,11 @@ function limits(o: Options) {
     if (!(n > 0 && n <= max) || whole && !Number.isSafeInteger(n)) throw new Error(`Use a positive ${whole ? "integer" : "value"} up to ${max} for --${key}.`);
     return n;
   }
-  if (o.recovery !== undefined && o.units === undefined) throw new Error("Specify --units for a harvest study with --recovery.");
+  if (o.recovery !== undefined && o.units === undefined && !o.ideas) throw new Error("Specify --units or --ideas for a harvest study with --recovery.");
   return {
     hours: number("hours", 1, 10000), uptime: number("uptime", 1, 1), share: number("share", 1, 1),
     modules: number("modules", 1, 100, true), units: o.units === undefined ? 0 : number("units", 1, 1e6, true),
-    recovery: number("recovery", 1, 1), capital: o.capital === undefined ? undefined : number("capital", 1, 1e15),
+    recovery: number("recovery", o.ideas ? 0.9 : 1, 1), capital: o.capital === undefined ? undefined : number("capital", 1, 1e15),
     stacks: o.stacks === undefined ? undefined : number("stacks", 1, 1e9),
     limit: number("limit", 5, 1e4, true),
   };
@@ -33,22 +35,35 @@ function limits(o: Options) {
 
 type Limits = ReturnType<typeof limits>;
 
+function preferences(o: Options): Preferences {
+  const prefs = { lifetime: Number(o.lifetime ?? 24), blocksPerHour: Number(o["build-speed"] ?? 1200),
+    costPerBlock: Number(o["block-cost"] ?? 0), volumeScale: Number(o["space-scale"] ?? 50000), stackScale: Number(o["stack-scale"] ?? 1000) };
+  if (prefs.lifetime * prefs.blocksPerHour > 1e8) throw new Error("Choose a lifetime and speed below 100 million placements.");
+  return prefs;
+}
+
+function footprint(game: GameData, calibration: ReturnType<typeof machineCalibration> | undefined, layouts: Map<string, Footprint>) {
+  return (p: Process): Footprint => {
+    const known = layouts.get(p.id);
+    if (known) return known;
+    const target = jobTarget(game, p);
+    if (target && calibration) {
+      const { blocks, box: [x, y, z] } = calibration.inspect(target);
+      return { blocks, volume: x * y * z, area: x * z, basis: target };
+    }
+    // Reserve room for the bank and feeds, even when there is no generated machine.
+    if (p.recipe && ["smoking", "blasting", "smelting"].includes(p.recipe.station)) {
+      return { blocks: 23, volume: 59, area: 5, basis: "estimate: compact 80-smoker bank per lane, rounded up" };
+    }
+    if (p.recipe) return { blocks: 40, volume: 125, area: 25, basis: "estimate: generic 5x5x5 cell" };
+    throw new Error(`Missing build size for ${p.id}.`);
+  };
+}
+
 const budgets = (l: Limits) => ({
   purchaseBudgetPerHour: l.capital === undefined ? undefined : l.capital / l.hours,
   handling: l.stacks === undefined ? undefined : { limit: l.stacks, perItem: stacksPerItem },
 });
-
-export function siteMarket(quotes: Market, share: number, assume?: string) {
-  const market = new Map<string, Quote>();
-  const cap = (rate?: number) => rate === undefined ? undefined : rate * share;
-  for (const [i, q] of quotes) market.set(i, { ...q, maxBuyPerHour: cap(q.maxBuyPerHour), maxSellPerHour: cap(q.maxSellPerHour) });
-  if (assume !== undefined) for (const [i, order] of assumedOrders(assume)) {
-    const q = market.get(i);
-    if (!q) throw new Error(`Add ${i} to the market sheet first.`);
-    market.set(i, { ...q, ...order });
-  }
-  return market;
-}
 
 /** A measured flow is market-wide. An own order below the seller floor
  * needs a separate fill test, even when the market carries enough units. */
@@ -71,12 +86,12 @@ function active(p: Process, uptime: number): Process {
 }
 
 // An operator cannot carve or fight at several machines at once.
-const operator = (p: Process) => /^(pumpkin-carving-|raid-farm)/.test(p.id) ? 1 : 0;
+const operator = (p: Process): number => /^(pumpkin-carving-|raid-farm|raid:)/.test(p.id) ? 1 : 0;
 
 /** Match all balances at one account. Isolated comparisons exclude unrelated
  * trades; only the combined site may share a feed or sell a side product. */
 export function searchSite(game: GameData, farms: Process[], quotes: Market, workshop: Workshop, l: Limits,
-  calibrate: (p: Process) => Process) {
+  calibrate: (p: Process) => Process, project?: { size: (p: Process) => Footprint; prefs: Preferences; maxModules?: number }) {
   const site = { id: "base", name: "Base", kind: "afk" as const, needsAccount: true,
     processingSeconds: workshopSeconds(workshop), machineLimits: workshop.stations };
   const sites = new Map([[site.id, site]]);
@@ -84,22 +99,51 @@ export function searchSite(game: GameData, farms: Process[], quotes: Market, wor
     .map(p => active(calibrate(p), l.uptime));
   const built = farms.map(p => active(p, l.uptime));
   const steps = expand(built);
-  const run = (processes: Map<string, Process>, market: Market, max: number) => {
-    const plan = optimizePlan({ accounts: 1, processes, quotes: market, sites }, {
-      maxCountPerProcess: max, maxFarms: max, ...budgets(l),
-      resources: [{ name: "operating position", usage: operator, limit: 1 }],
-    });
+  const resources = [{ name: "operating position", usage: operator, limit: 1 }];
+  // Another farm can divert the entire raid. Treat the village as an
+  // exclusive site until a combined build passes a spawn-surface check.
+  const raid = (p: Process) => /^(raid-farm|raid:)/.test(p.id);
+  if (built.some(raid)) {
+    const limit = project ? Math.max(l.modules, Math.ceil(project.prefs.lifetime * project.prefs.blocksPerHour /
+      Math.min(...built.map(p => project.size(p).blocks)))) : l.modules;
+    const ids = new Set(built.map(f => f.id));
+    resources.push({ name: "raid spawn clearance", usage: p => !ids.has(p.id) ? 0 : raid(p) ? limit : 1, limit });
+  }
+  const summarize = (plan: OptimizedPlan, processes: Map<string, Process>, market: Market) => {
     const e = plan.evaluation;
     const modules = plan.plan.entries.filter(x => !processes.get(x.processId)!.recipe);
     const balance = marketBalance(e.netItemsPerHour, e.unsoldPerHour, market);
+    const stacksPerHour = balance.reduce((n, b) => n + (b.buy + b.premium + b.bulk + b.unsold) * stacksPerItem(b.item), 0);
+    const build = project && modules.every(x => farms.some(p => p.id === x.processId)) ?
+      investment({ accounts: 1, processes, quotes: market, sites }, plan.plan, project.size, project.prefs, e.profitPerHour, stacksPerHour) : undefined;
+    // Keep the installed machines and input prices fixed. If the orders
+    // disappear, only the bulk buyer takes the remaining production.
+    const premiumPerHour = balance.reduce((sum, b) => sum + (b.maxSellPerHour === undefined ? 0 :
+      b.premium * ((b.sellPrice ?? 0) - (b.bulkPrice ?? 0))), 0);
+    const fallbackPerHour = e.profitPerHour - premiumPerHour;
+    const orderRisk = build && premiumPerHour > 0 ? {
+      premiumPerHour, fallbackPerHour,
+      windowProfitWithoutOrders: build.runningHours * fallbackPerHour - build.buildCost,
+      hoursToRecoverBuildCost: Math.max(0, (build.buildCost - build.runningHours * fallbackPerHour) / premiumPerHour),
+    } : undefined;
     return {
       optimal: plan.optimal, modules, jobs: jobs(plan, processes, game), machines: sizeWorkshop([...processes.values()], plan.plan, sites),
       profitPerHour: e.profitPerHour, revenuePerHour: e.revenuePerHour, purchaseCostPerHour: e.purchaseCostPerHour,
       profit: e.profitPerHour * l.hours, capital: e.purchaseCostPerHour * l.hours,
-      stacksPerHour: balance.reduce((n, b) => n + (b.buy + b.premium + b.bulk + b.unsold) * stacksPerItem(b.item), 0),
+      stacksPerHour, build, orderRisk,
       balance: balance.map(b => ({ ...b, breakEvenBuyPrice: b.buy ? b.buyPrice! + e.profitPerHour / b.buy : undefined })),
       ...logistics(e.netItemsPerHour, l.hours),
     };
+  };
+  const seeds: OptimizedPlan["plan"][] = [];
+  const run = (processes: Map<string, Process>, market: Market, max: number) => {
+    const plan = optimizePlan({ accounts: 1, processes, quotes: market, sites }, {
+      maxCountPerProcess: max, maxFarms: max, ...budgets(l), resources,
+      // Avoid idle trades at the seller floor. Keep the unadjusted cash result.
+      handling: { limit: l.stacks, perItem: stacksPerItem, price: 1e-6 },
+    });
+    if (market === quotes && built.every(f => processes.has(f.id))) seeds.push(plan.plan);
+    return summarize(plan, processes, market);
   };
   const joint = (pool: Process[]) => run(new Map(pool.map(p => [p.id, p])), quotes, l.modules);
   const isolated = (p: Process, pool: Process[], max: number) => {
@@ -114,7 +158,21 @@ export function searchSite(game: GameData, farms: Process[], quotes: Market, wor
     const p = active(hypothesis(s, l.recovery), l.uptime);
     return { unit: s.unit, evidence: s.evidence, ...isolated(p, expand([p]), l.units) };
   }).sort(ranked) : [];
-  return { combined: joint([...built, ...steps]), workshopOnly: joint(expand([])), designs, harvests };
+  const pool = [...built, ...steps];
+  const fromScratch = () => {
+    if (!project) return;
+    const { size, prefs, maxModules } = project;
+    const processes = new Map(pool.map(p => [p.id, p]));
+    const { best, certified, iterations } = recommend({ accounts: 1, processes, quotes, sites }, {
+      maxCountPerProcess: 1, maxFarms: maxModules,
+      maxCount: id => Math.max(0, Math.floor(prefs.lifetime * prefs.blocksPerHour / size(processes.get(id)!).blocks)),
+      resources, purchaseBudgetPerHour: budgets(l).purchaseBudgetPerHour, maxNodes: 400,
+    }, size, prefs, { limit: l.stacks, perItem: stacksPerItem }, seeds.filter(s => s.entries.every(e => processes.has(e.processId))));
+    return { ...summarize(best, processes, quotes), optimal: certified, iterations };
+  };
+  const combined = joint(pool);
+  const recommended = fromScratch();
+  return { combined, workshopOnly: joint(expand([])), designs, harvests, recommended };
 }
 
 export async function findCommand(paths: string[], o: Options) {
@@ -128,22 +186,30 @@ export async function findCommand(paths: string[], o: Options) {
   const bids = pricedInputs(raw, game);
   const quotes = hourlyQuotes(bids, source, true);
   const farms: Process[] = [];
-  const layouts = [];
-  for (const path of paths) {
+  const ideas = o.ideas ? principles(game) : [];
+  const layouts: (Footprint & { id: string; box?: readonly number[]; outputHours?: number })[] = [];
+  for (const idea of ideas) {
+    farms.push(hypothesis(idea.source, l.recovery));
+    layouts.push({ id: idea.source.id, ...idea.size });
+  }
+  for (const path of paths.filter(Boolean)) {
     const { process, design } = await checkedFarm(path);
     if (farms.some(f => f.id === process.id)) throw new Error(`Duplicate design ${process.id}.`);
     farms.push(process);
-    const { blocks, box, unattendedHours } = buildFigures(design);
-    layouts.push({ id: process.id, blocks, box, outputHours: unattendedHours / l.uptime });
+    const { blocks, box, volume, unattendedHours } = buildFigures(design);
+    layouts.push({ id: process.id, blocks, box, volume, area: box[0] * box[2], basis: "assembly", outputHours: unattendedHours / l.uptime });
   }
   const base = siteMarket(quotes, l.share);
-  const estimate = (market: Market) => searchSite(game, farms, market, workshop, l, calibration.apply);
+  const project = { size: footprint(game, o.ideas ? undefined : calibration, new Map(layouts.map(x => [x.id, x]))), prefs: preferences(o),
+    maxModules: o.modules === undefined ? undefined : l.modules };
+  const calibrate = o.ideas ? (p: Process) => p : calibration.apply;
+  const estimate = (market: Market) => searchSite(game, farms, market, workshop, l, calibrate, project);
   const baseline = estimate(base);
   const testBids = bidTest(base, raw);
   const atBid = testBids.discounts.length ? estimate(testBids.market) : undefined;
   const bidScenario = atBid && atBid.combined.profit > baseline.combined.profit + 1e-6 ?
     { discounts: testBids.discounts, ...atBid } : undefined;
-  const market = o.assume === undefined ? base : siteMarket(quotes, l.share, o.assume);
+  const market = o.assume === undefined && o.sell === undefined ? base : siteMarket(quotes, l.share, o.assume, o.sell);
   const scenario = market === base ? undefined : estimate(market);
   // Price missing supplies without changing the eligible market. Report the
   // quantities that would have to be observed for one complete assembly.
@@ -165,9 +231,10 @@ export async function findCommand(paths: string[], o: Options) {
   }).sort((a, b) => b.profitPerHour - a.profitPerHour);
   const book = o.capture ? orderBook(readCaptures(loadCaptures(o.capture)).prices) : undefined;
   const snapshot = book && { source: o.capture, from: book.from, to: book.to, items: book.tiers.size,
-    ...scanBatches(game, workshop, l, book.tiers, market, bids, calibration.apply) };
-  const report = { game: game.version, basis: "operating estimate", source, limits: l, workshop, layouts, baseline,
-    assumptions: o.assume, scenario, bidScenario, leads, snapshot };
+    ...scanBatches(game, workshop, l, book.tiers, market, bids, calibrate) };
+  const report = { game: game.version, basis: "operating estimate", source, limits: l, preferences: project.prefs,
+    recommendationModules: project.maxModules ?? "auto", workshop, layouts, ideas, baseline,
+    assumptions: o.assume, assumedSales: o.sell, scenario, bidScenario, leads, snapshot };
   const json = JSON.stringify(report, null, 2);
   if (o.out) {
     if (!o.out.endsWith(".json")) throw new Error("Write the search to a new .json file.");
@@ -176,13 +243,31 @@ export async function findCommand(paths: string[], o: Options) {
   }
   if (o.json) return console.log(json);
   console.log(`One account, ${l.hours} h, uptime ${fmt(l.uptime * 100)}%, ${fmt(l.share * 100)}% of measured flow. Operating estimates before construction and service labor.`);
-  console.log(`Up to ${l.modules} built modules plus ${JSON.stringify(workshop.stations)}. Combined layouts and storage need verification.`);
+  if (o.ideas) console.log(`${ideas.length} design hypotheses, ${fmt(l.recovery * 100)}% recovery. Estimated sizes and machine cycles. Check AFK coverage, lanes and storage.`);
+  console.log(`Operating comparison: up to ${l.modules} built modules plus ${JSON.stringify(workshop.stations)}. Combined layouts and storage need verification.`);
+  console.log(`New builds: ${report.recommendationModules} modules, ${JSON.stringify(project.prefs)}. Space and handling are soft preferences.`);
   const show = (name: string, r: typeof baseline) => {
     const p = r.combined;
-    console.log(`\n${name}: ${fmt(p.profitPerHour)}/h (${fmt(p.profit)} total), inputs ${fmt(p.capital)}, handling ${fmt(p.stacksPerHour)} stacks/h.${p.optimal ? "" : " Search limit reached."}`);
+    const choice = r.recommended!, b = choice.build!;
+    const parts = b.parts.map(x => `${x.count} × ${x.id.replace(/^run:\d+:minecraft:/, "")}`).join(", ");
+    console.log(`\n${name}. New build: ${parts || "skip construction"}.${choice.optimal ? "" : " Search limit reached."}`);
+    if (parts) console.log(`  ${fmt(choice.profitPerHour)}/h, ${fmt(b.windowProfit)} over the opportunity, score ${fmt(b.score)}. Estimated ${fmt(b.buildHours)} h to build, ${fmt(b.volume)} m³, ${fmt(b.profitPerVolume!)}/h/m³, ${fmt(choice.stacksPerHour)} stacks/h.`);
+    if (choice.orderRisk) console.log(`  If limited buyers leave: ${fmt(choice.orderRisk.fallbackPerHour)}/h with the same inputs. ${fmt(choice.orderRisk.windowProfitWithoutOrders)} over the opportunity.`);
+    for (const x of choice.balance) if (x.buy) console.log(`  Supply ${fmt(x.buy)}/h ${short(x.item)} at ${fmt(x.buyPrice!)} each.`);
+    for (const x of choice.modules) {
+      const idea = ideas.find(i => i.source.id === x.processId);
+      if (idea) {
+        const n = x.count * idea.units;
+        const method = idea.tile ? `${idea.tile.rows.join("/")} ${idea.source.requirements[0]}` : idea.source.requirements.join(" ");
+        console.log(`  ${x.processId}: ${n} ${n === 1 ? "unit" : "units"}. ${method}`);
+      }
+      const hours = layouts.find(a => a.id === x.processId)?.outputHours;
+      if (hours !== undefined && hours < b.runningHours) console.log(`  Service ${x.processId} output every ${fmt(hours)} h or expand storage.`);
+    }
+    console.log(`Operating comparison: ${fmt(p.profitPerHour)}/h (${fmt(p.profit)} total), inputs ${fmt(p.capital)}, handling ${fmt(p.stacksPerHour)} stacks/h.${p.optimal ? "" : " Search limit reached."}`);
     for (const x of p.modules) {
       const { outputHours } = report.layouts.find(a => a.id === x.processId)!;
-      console.log(`  ${x.count} × ${x.processId}${outputHours < l.hours ? `: service output after ${fmt(outputHours)} h or expand storage` : ""}`);
+      console.log(`  ${x.count} × ${x.processId}${outputHours !== undefined && outputHours < l.hours ? `: service output after ${fmt(outputHours)} h or expand storage` : ""}`);
     }
     for (const m of p.machines) console.log(`  ${m.machines} × ${m.station}: ${m.jobs.map(j => short(j.recipeId)).join(", ")}`);
     for (const x of p.balance) console.log(x.buy ? `  Buy ${fmt(x.buy)}/h ${short(x.item)} at ${fmt(x.buyPrice!)}` :
@@ -193,7 +278,7 @@ export async function findCommand(paths: string[], o: Options) {
     for (const d of r.harvests.filter(d => d.profit > 0).slice(0, l.limit)) console.log(`    ${d.modules[0]!.count} × ${d.id}: ${fmt(d.profitPerHour)}/h`);
   };
   show("Measured market flows", baseline);
-  if (scenario) show(`Assuming ${o.assume}`, scenario);
+  if (scenario) show(`Assuming purchases ${o.assume ?? "as listed"}, sales ${o.sell ?? "as listed"}`, scenario);
   if (bidScenario) show("What if own orders fill below the seller floor? Verify prices and rates first", bidScenario);
   if (leads.length) console.log("\nCheck supply first (one module, unmeasured rates):");
   for (const d of leads.slice(0, l.limit)) console.log(`  ${d.id}: ${fmt(d.profitPerHour)}/h if ${d.balance.filter(b => b.buy).map(b =>

@@ -53,6 +53,7 @@ it("compares the full catalog, a shared smoker workshop and finite orders agains
       "paper,,430,500000,2334392", "sugar_cane,60,381,500000,1552534", "pumpkin,72,81,500000,16788971",
       "pumpkin_seeds,24,,,", "kelp,24,47,84749416,", "coal_block,330,925,773094,", "dried_kelp_block,750,,,",
       "iron_ingot,15,1500,10000,16422", "shears,12,200,1000,", "name_tag,600,,,",
+      "ominous_bottle,,1100,90000,", "totem_of_undying,750,15400,80000,", "saddle,1500,,,", "redstone,150,,,",
     ].join("\n"));
     writeFileSync(join(dir, "orders.jsonl"), JSON.stringify({ title: "Orders (Page 1)", time: "2026-12-11T16:24:13Z",
       items: [{ slot: 1, id: "minecraft:shears", count: 1, tooltip: ["Shears", "$ 10.2K each", "6/832 Delivered"] }] }));
@@ -66,6 +67,15 @@ it("compares the full catalog, a shared smoker workshop and finite orders agains
     assert.equal(report.snapshot.batches[0].sold, 342);
     assert.equal(report.snapshot.batches[0].profit, 2441880);
     assert.equal(report.snapshot.batches[0].jobs[0].craft, "craft:shears");
+    const ideas = JSON.parse(cli(["find", "--ideas", "--market", "market.csv", "--assume", "ominous_bottle=1100@34",
+      "--sell", "totem_of_undying=18500@120", "--lifetime", "6", "--json"], dir));
+    assert.ok(ideas.ideas.some((s: {method: string}) => s.method === "sweep-cart"));
+    assert.ok(ideas.layouts.every((s: {basis: string}) => s.basis.startsWith("estimate")));
+    assert.equal(ideas.scenario.recommended.modules.length, 1);
+    assert.equal(ideas.scenario.recommended.modules[0].processId, "raid:hard/2");
+    assert.equal(ideas.scenario.recommended.modules[0].count, 1);
+    assert.ok(ideas.scenario.recommended.build.windowProfit > 1e7);
+    assert.equal(ideas.baseline.recommended.purchases["minecraft:ominous_bottle"], undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
