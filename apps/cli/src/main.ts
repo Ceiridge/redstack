@@ -50,6 +50,7 @@ import { toSvg, toVizModel } from "@redstack/viz";
 import { economyCommand } from "./economy-command.js";
 import { marketCommand } from "./market-command.js";
 import { probeCommand } from "./probe-command.js";
+import { preflightCommand } from "./preflight-command.js";
 import { shrinkCommand } from "./shrink-command.js";
 import { squeezeCommand } from "./squeeze-command.js";
 import { compareCommand } from "./compare-command.js";
@@ -62,7 +63,7 @@ import { checkOptions, loadAssembly, testSummary, toAssembly, viewer } from "./a
 
 function usage(): never {
   console.error(
-    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|squeeze|compare|search|compare-reports|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n] [--fixed id,id] [--static]",
+    "usage: redstack <check|preflight|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|squeeze|compare|search|compare-reports|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--profile preset|file.json] [--origin x,y,z] [--afk x,y,z] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n] [--fixed id,id] [--static]",
   );
   process.exit(2);
 }
@@ -81,6 +82,9 @@ async function main(): Promise<void> {
       settle: { type: "boolean", default: false },
       prices: { type: "string" },
       backend: { type: "string" },
+      profile: { type: "string" },
+      origin: { type: "string" },
+      afk: { type: "string" },
       "server-dir": { type: "string" },
       parallel: { type: "string" },
       converge: { type: "boolean", default: false },
@@ -108,9 +112,14 @@ async function main(): Promise<void> {
     },
   });
   const [cmd, target, ...rest] = positionals;
-  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "squeeze", "compare", "search", "compare-reports", "release"];
+  const commands = ["check", "preflight", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "squeeze", "compare", "search", "compare-reports", "release"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
   if (values["server-dir"]) process.env["REDSTACK_SERVER_DIR"] = resolve(values["server-dir"]);
+  if (cmd === "preflight") {
+    process.exitCode = preflightCommand((await loadAssembly(target)).resolve(), values) ? 0 : 1;
+    return;
+  }
+  if (values.profile !== undefined || values.afk !== undefined || values.origin !== undefined) throw new Error("Use preflight for --profile, --origin and --afk.");
   if (cmd === "search" || cmd === "compare-reports") {
     const ok = cmd === "search" ? await searchCommand(target, rest, values) : compareReportsCommand([target, ...rest], values);
     process.exitCode = ok ? 0 : 1;

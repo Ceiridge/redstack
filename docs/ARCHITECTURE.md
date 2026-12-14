@@ -4,6 +4,7 @@ Modules build on each other. Arrows mean "depends on". No module knows the modul
 
 ```
 apps/cli ─┬─> nucleation ──> core           (+ nucleation, third-party)
+          ├─> stdlib                        (server profiles and AFK coverage)
           ├─> flow ────────> core
           ├─> viz ──> core, flow
           ├─> backend-fabric ──> testing, core, flow

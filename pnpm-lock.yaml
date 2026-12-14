@@ -53,6 +53,9 @@ importers:
       '@redstack/recipes':
         specifier: workspace:*
         version: link:../../packages/recipes
+      '@redstack/stdlib':
+        specifier: workspace:*
+        version: link:../../packages/stdlib
       '@redstack/testing':
         specifier: workspace:*
         version: link:../../packages/testing

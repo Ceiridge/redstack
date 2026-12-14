@@ -12,6 +12,9 @@
       "path": "../../packages/core"
     },
     {
+      "path": "../../packages/stdlib"
+    },
+    {
       "path": "../../packages/flow"
     },
     {

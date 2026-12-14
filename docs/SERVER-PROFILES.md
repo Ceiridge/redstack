@@ -4,6 +4,16 @@ A server profile supplies the settings that components use to calculate rates.
 `ServerAssembly` also checks whether one stationary player can cover the build.
 Both steps run offline.
 
+## Check an existing build
+
+```sh
+pnpm redstack preflight examples/dist/pumpkin-carving-hub-v2.js --profile donutGuess --origin=0,100,-16
+```
+
+Use `--afk=0,0,0` to set the player position relative to the build.
+Use `--json` for the full report. `--profile` accepts a preset or a JSON file.
+The command warns about differences from the design. To change the rates, build the components with the new profile.
+
 ## Try a custom Paper profile
 
 Save this example as `examples/server.json`. The numbers are test inputs.
@@ -47,10 +57,6 @@ The flow model gives `72,000 / 12 × 2 = 12,000` items per game hour.
 The hopper line limits the supply of 18,000 items per hour.
 The model assumes one successful transfer each cycle.
 Real throughput also depends on the items and the receiving inventory.
-
-If the CLI rejects a valid assembly, check `NODE_PRESERVE_SYMLINKS`.
-With `1`, Node can load separate copies of the `Assembly` class from workspace links.
-Use `node --no-preserve-symlinks apps/cli/dist/main.js check examples/server-line.mjs` in that shell.
 
 ## Fill in a profile
 
