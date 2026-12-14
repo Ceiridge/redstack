@@ -27,6 +27,15 @@ it("keeps a feasible seed at the node limit and rejects partial, duplicated and 
   assert.throws(() => recommend(ctx, { maxCountPerProcess: 1 }, p => ({ ...size(p), blocks: 0.1 }), prefs, handling), /footprint/);
 });
 
+it("keeps a standalone business when the installed portfolio cannot be built in time", () => {
+  const ctx = setup([farm("large", 140), farm("small", 40)]);
+  const seed = { entries: ["large", "small"].map(processId => ({ processId, siteId: "base", count: 1 })) };
+  const r = recommend(ctx, { maxCountPerProcess: 1, maxNodes: 1 }, size, { ...prefs, lifetime: 3 }, handling, [seed]);
+  assert.equal(r.certified, false);
+  assert.deepEqual(r.best.plan.entries, [seed.entries[1]]);
+  assert.equal(r.metrics.windowProfit, 60);
+});
+
 it("optimizes opportunity value against exhaustive portfolios including saturation, unsold items and not building", () => {
   const ctx = setup([farm("large", 140), farm("small", 40)]);
   for (const lifetime of [0.5, 2, 5, 10, 50]) for (const volumeScale of [10, 100, 10000]) {

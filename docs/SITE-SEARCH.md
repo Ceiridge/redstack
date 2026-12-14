@@ -33,7 +33,10 @@ gives space or handling more weight. Neither scale excludes a design.
 The search sizes whole farms and fixed machines. It can choose to build nothing.
 It uses linear bounds on the construction penalty and checks the actual score
 after each solve. If `recommended.optimal` is false, the search stopped before
-it proved the best score for this catalog.
+it proved the best score for this catalog. It also checks each design's
+production chain and individual parts of operating plans as starting points.
+This keeps a profitable small line in contention even when the complete site
+takes longer than the opportunity to build.
 
 The report adds the bounding volumes of the selected builds. It lists each
 size and its basis in `build.parts`. The estimate for a thermal lane uses the
@@ -51,8 +54,11 @@ This proves the planting density only. Build and test the winning collector.
 
 On the December 11 sheet, two hours favored one filtered carving station and
 a shears crafter: 237 placements, 760 m³, projected profit 1,063,733.
-At 24 hours the search added the paper shuttle: 8,113 placements, 56,164 m³,
-projected profit 29,787,950. Both assume full market access and timely service.
+At 24 hours the search added the paper shuttle: 9,793 placements, 56,164 m³,
+projected profit 27,368,858. Both assume full market access and timely service.
+`layouts[].setupPlacements` counts extra cells in the `setupPlacements` group
+that are absent from the schematic. The three-layer shuttle needs 1,680 cane
+placements after the lanes fill. The planted eight-layer version includes them.
 
 Try a shorter opportunity with the [Hard raid build](experiments/raid-farm.md#packed-output-with-glass-rings):
 
@@ -61,11 +67,55 @@ pnpm redstack find --lifetime 2 --build-speed 600 --assume ominous_bottle=1100@3
 ```
 
 At 600 placements/h the raid farm alone needs 2.64 hours. The search
-chooses the carving station and shears instead. The installed raid farm
-still wins the operating comparison at 2,432,749/h. At 1,200 placements/h
+chooses the carving station and shears instead. An installed raid farm
+earns 2,432,749/h in this scenario. At 1,200 placements/h
 the recommendation changes to the raid farm. The projection prorates
 average rates. Allow for the first raid, unfinished boxes and site preparation
 before relying on a short window.
+
+## Find the order price and sales rate that change the decision
+
+```sh
+pnpm redstack find --assume ominous_bottle=1100@34 --sell totem_of_undying=18500@130
+pnpm redstack find --switches
+```
+
+`--sell` checks each named premium sale. `--switches` checks all limited
+sales used by the selected plans on the scenario market, or on the baseline
+when there is no scenario. Read `thresholds` in that market's JSON:
+
+1. Remove one order. Keep the shop, other sales and all purchase terms.
+   Re-optimize to find `fallback`.
+2. At the stated demand, find the price where a plan can tie the fallback.
+   Then hold the original price fixed and vary hourly demand instead.
+   Each candidate gives a possible crossover. Solve again there: a smaller
+   plan or a different recipe can win earlier. Each threshold lists its own
+   `parts`. The two thresholds are separate tests.
+3. If the order loses, also try unlimited demand at that price and up to
+   four doublings of the premium at the original demand. A missing threshold
+   is not a prediction. `certified` requires a solved fallback and a bound
+   at the crossover within solver tolerance. Partial schedules can leave
+   an estimated range instead.
+
+`combined` compares hourly margins. `recommended` compares weighted scores.
+`hoursFromNow` asks a different question: keep the current plan in operation
+for the whole window, but let this order expire. How long must it last to
+match the fallback? Include construction before the first sale. Keep
+buying the same inputs after expiry and sell surplus at bulk if possible.
+This assumes constant average production and no delay before the first boxes.
+
+At 18,500 per totem and up to 130 sales/h, with 34 bottles/h offered
+at 1,100 before tax, the default 24-hour build is the raid farm plus a
+redstone block crafter. It ties the alternative without this order at
+55.75 premium sales/h or at 8,381.36 per totem with the original cap.
+If the buyer leaves early, the plan needs 9.75 hours of premium sales
+after 1.34 hours of construction. These are separate comparisons.
+
+The extra crafter saves handling space but lowers profit by about 3,200/h.
+The [raid farm alone](experiments/raid-farm.md#sale-sensitivity) earns
+2,604,321/h, or 59,066,007 over the opportunity. Its score is only 0.1%
+below the combination. It is the simpler choice until the extra machine
+and transfer from packed boxes have passed an in-game test.
 
 ## Search one site
 
@@ -97,6 +147,9 @@ Use `-o out/site.json` to save a new report.
 `combined` shares supplies and sales across all selected machines.
 It can use farm products and purchases in the same chain.
 `workshopOnly` buys its inputs. `designs` ranks each build with its own processing chain.
+`standalone` ranks one copy of each profitable design with no extra machines.
+`standaloneBuild` names the highest scoring one that fits the construction window.
+Both use the same flow, cash and handling limits as the combined search.
 These are alternatives. Do not add their profits.
 
 The solver assigns whole machines to fixed recipes. Recipe runs per hour are averages.
@@ -128,7 +181,7 @@ Use [site planning](WORKSHOP.md) for known positions and load limits.
   Products without a bulk buyer count as unsold.
 
 The December 11 capture priced paper at 430.
-The [shuttle](experiments/sugar-cane-shuttle.md) delivered 2,646 paper/h on Fabric.
+The three-layer [shuttle](experiments/sugar-cane-shuttle.md) delivered 2,646 paper/h on Fabric.
 That gives 1,137,780/h at 100% uptime. Its output fills after 1.31 hours.
 
 At 47 per kelp and 925 per coal block the [80-smoker station](designs/kelp-smoker-station.md) adds 1,359,336/h after tax.
@@ -137,7 +190,7 @@ The sheet lacks both supply rates.
 Together the machines need about 1,053 stacks of external transfers per hour.
 Their combined 2,497,116/h is a projection.
 
-The cheaper bid case gives 5,313,167/h with the shuttle and 64 extra crafters.
+The cheaper bid case gives 5,313,167/h with the three-layer shuttle and 64 extra crafters.
 It needs about 64,689 sugar cane at 381 and 112,000 pumpkins at 81 each hour.
 Those are bids before tax. The case needs about 10,813 stack transfers per hour.
 At the seller floor the two purchase trades earn no margin.

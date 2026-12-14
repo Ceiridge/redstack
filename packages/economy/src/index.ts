@@ -356,5 +356,6 @@ export * from "./chains.js";
 export * from "./milp.js";
 export * from "./optimize.js";
 export * from "./investment.js";
+export * from "./orders.js";
 export * from "./valuation.js";
 export * from "./processing.js";

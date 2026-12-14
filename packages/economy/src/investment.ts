@@ -28,12 +28,13 @@ export function investment(ctx: EvaluationContext, plan: Plan, size: Size, prefs
   const runningHours = Math.max(0, prefs.lifetime - buildHours);
   const windowProfit = runningHours * profitPerHour - buildCost;
   const effort = volume / prefs.volumeScale + stacksPerHour / prefs.stackScale;
+  const weightedHours = prefs.lifetime + runningHours * effort;
   return {
     parts, blocks, volume, area, buildHours, buildCost, runningHours, windowProfit,
     breakEvenHours: profitPerHour > 0 ? buildHours + buildCost / profitPerHour : null,
     profitPerVolume: volume ? profitPerHour / volume : null,
     profitPerArea: area ? profitPerHour / area : null,
-    score: windowProfit / (prefs.lifetime + runningHours * effort),
+    score: windowProfit / weightedHours, scorePerHourlyProfit: runningHours / weightedHours,
   };
 }
 
@@ -77,7 +78,11 @@ export function recommend(ctx: EvaluationContext, constraints: Constraints, size
     return test;
   };
   // Only accept feasible seeds, even if a caller supplies a plan from another market.
-  for (const plan of seeds) {
+  // An installed site can be more expensive than the whole time budget.
+  // Its individual lines may still be profitable as standalone businesses.
+  const candidates = seeds.flatMap(plan => plan.entries.length > 1 ?
+    [plan, ...plan.entries.map(entry => ({ entries: [entry] }))] : [plan]);
+  for (const plan of candidates) {
     const evaluation = evaluatePlan(plan, ctx);
     if (evaluation.diagnostics.some(d => d.severity === "error" || d.code === "mspt-budget" || d.code === "mob-cap-shared")) continue;
     if (plan.entries.some(e => !Number.isFinite(e.count) || e.count <= 0)) continue;

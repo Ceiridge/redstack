@@ -51,6 +51,7 @@ Use `--json` for all changes with inventory data. Use [--align](NUCLEATION.md) t
 pnpm redstack market coverage --all
 pnpm redstack find --hours 5 --share 0.1 --stacks 250
 pnpm redstack find --lifetime 12 --build-speed 900 --space-scale 25000
+pnpm redstack find --switches
 pnpm redstack find --ideas --assume ominous_bottle=1100@34 --sell totem_of_undying=18500@120
 pnpm redstack find --capture path/to/orders.jsonl --capital 1000000
 pnpm redstack discover list

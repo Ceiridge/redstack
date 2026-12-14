@@ -26,6 +26,67 @@ const limits = { hours: 1, uptime: 1, share: 1, modules: 1, units: 0, recovery: 
 const keep = (p: Process) => p;
 const workshop = { stations: { crafting: 2 } };
 
+it("re-optimizes order thresholds when a smaller site wins before the full-size one", () => {
+  const farm = (id: string, units: number, cash: number, cost: number): Process => ({
+    id, name: id, site: { needsPlayerNearby: true }, inputsPerHour: { [mc("coal")]: cost },
+    outputsPerHour: { [mc("paper")]: units, [mc("kelp")]: cash },
+  });
+  const farms = [farm("other", 0, 100, 0), farm("small", 10, 50, 0), farm("large", 70, 0, 70)];
+  const prices = market(q("paper", { sellPrice: 21, bulkPrice: 1, maxSellPerHour: 50 }),
+    q("kelp", { sellPrice: 1 }), q("coal", { buyPrice: 1 }));
+  const study = searchSite(game, farms, prices, workshop, limits, keep, undefined, "all");
+  assert.equal(study.combined.profitPerHour, 1000);
+  const r = study.thresholds![0]!.combined;
+  assert.equal(r.status, "gain");
+  assert.equal(r.fallback.value, 100);
+  assert.equal(r.priceToTie.value, 3);
+  assert.equal(r.salesPerHourToTie.value, 2);
+  assert.equal(r.priceToTie.parts[0]!.id, "large");
+  assert.equal(r.salesPerHourToTie.parts[0]!.id, "small");
+  assert.ok(r.priceToTie.certified && r.salesPerHourToTie.certified);
+  assert.ok(Math.abs(r.orderHours! - 0.1) < 1e-8);
+});
+
+it("includes construction, time, volume and unsold handling in the order crossover", () => {
+  const p = { id: "paper", name: "paper", site: { needsPlayerNearby: true }, inputsPerHour: {}, outputsPerHour: { [mc("paper")]: 64 } };
+  const alt = { ...p, id: "other", outputsPerHour: { [mc("kelp")]: 64 } };
+  const project = { size: (f: Process) => ({ area: 1, volume: f.id === p.id ? 200 : 100,
+    blocks: f.id === p.id ? 50 : 10, basis: "test" }), maxModules: 1,
+    prefs: { lifetime: 10, blocksPerHour: 10, costPerBlock: 2, volumeScale: 100, stackScale: 1 } };
+  const study = (price: number) => searchSite(game, [p, alt], market(q("paper", { sellPrice: price, maxSellPerHour: 32 }),
+    q("kelp", { sellPrice: 1 })), workshop, limits, keep, project, new Set([mc("paper")])).thresholds![0]!;
+  const { combined, recommended } = study(10);
+  assert.equal(combined.priceToTie!.value, 2);
+  const score = (9 * 64 - 20) / (10 + 9 * 2);
+  const needed = (score * (10 + 5 * 3) + 100) / 5;
+  assert.ok(Math.abs(recommended!.priceToTie!.value - needed / 32) < 1e-8);
+  assert.ok(Math.abs(recommended!.salesPerHourToTie!.value - needed / 10) < 1e-8);
+  assert.ok(Math.abs(recommended!.hoursFromNow! - (5 + 5 * needed / 320)) < 1e-8);
+  const weaker = study(3).recommended!;
+  assert.equal(weaker.status, "no-gain");
+  assert.ok(Math.abs(weaker.priceToTie!.value - needed / 32) < 1e-8);
+  assert.ok(Math.abs(weaker.salesPerHourToTie!.value - needed / 3) < 1e-8);
+  const low = study(1).recommended!;
+  assert.equal(low.volumeAloneInsufficient, true);
+  assert.equal(low.salesPerHourToTie, undefined);
+});
+
+it("compares one standalone build with a working site and a processing chain under the same budgets", () => {
+  const field = { id: "field", name: "field", site: { needsPlayerNearby: true },
+    inputsPerHour: {}, outputsPerHour: { [mc("pumpkin")]: 100 } };
+  const other = { ...field, id: "other", inputsPerHour: { [mc("coal")]: 10 }, outputsPerHour: { [mc("paper")]: 80 } };
+  const prices = market(q("pumpkin", { sellPrice: 1 }), q("pumpkin_seeds", { sellPrice: 1 }),
+    q("coal", { buyPrice: 1 }), q("paper", { sellPrice: 1 }));
+  const study = (capital: number) => searchSite(game, [field, other], prices, workshop, { ...limits, capital, modules: 2 },
+    keep, { size: p => ({ blocks: p.id === "field" ? 9 : 1, volume: 1, area: 1, basis: "test" }),
+      prefs: { lifetime: 1, blocksPerHour: 10, costPerBlock: 0, volumeScale: 100, stackScale: 100 } });
+  const r = study(10);
+  assert.equal(r.standalone[0]!.profitPerHour, 100);
+  assert.equal(r.standaloneBuild, "other");
+  assert.ok(r.combined.profitPerHour > 400);
+  assert.equal(study(9).standaloneBuild, "field");
+});
+
 it("uses an explicit buyer only up to the assumed flow and keeps the shop for the rest", () => {
   const original = market(q("totem_of_undying", { sellPrice: 750 }));
   const prices = siteMarket(original, 0.1, undefined, "totem_of_undying=18500@100");
