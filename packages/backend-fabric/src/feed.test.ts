@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { feedDue, sprintWatch } from "./index.js";
+import { countItemsInSnbt, feedDue, sprintWatch } from "./index.js";
+
+it("counts single unstackables in filled raid boxes without counting unrelated component IDs", () => {
+  const data = `[{components: {"minecraft:container": [{item: {id: "minecraft:saddle"}, slot: 0}, ` +
+    `{item: {id: "minecraft:totem_of_undying"}, slot: 1}, {item: {count: 23, id: "minecraft:redstone"}, slot: 2}]}, ` +
+    `count: 1, Slot: 0b, id: "minecraft:shulker_box"}, {components: {effect: {id: "other"}}, count: 1, Slot: 1b, id: "minecraft:stick"}]`;
+  assert.deepEqual(countItemsInSnbt(data), [["minecraft:saddle", 1], ["minecraft:totem_of_undying", 1],
+    ["minecraft:redstone", 23], ["minecraft:shulker_box", 1], ["minecraft:stick", 1]]);
+});
 
 it("allows a slow stock intake while game time advances, but stops a stalled sprint", async () => {
   const advancing = sprintWatch(8400, 0);

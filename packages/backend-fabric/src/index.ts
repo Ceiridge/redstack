@@ -929,10 +929,10 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
 
 /**
  * Every item entry in `/data get` output, nested container contents included:
- * `{count: 64, Slot: 0b, id: "minecraft:stone"}` and `item: {count: 64, id: "…"}`.
+ * A nested stack of one uses `item: {id: "…"}` without a count in Java 26.3.
  */
 export function countItemsInSnbt(text: string): Array<[string, number]> {
-  return [...text.matchAll(/count: (\d+)(?:, Slot: -?\d+b)?, id: "([^"]+)"/g)].map((m) => [m[2]!, Number(m[1])]);
+  return [...text.matchAll(/(?:count: (\d+)(?:, Slot: -?\d+b)?, |item: \{)id: "([^"]+)"/g)].map((m) => [m[2]!, Number(m[1] ?? 1)]);
 }
 
 /** Bill only whole items between two production deadlines. Fractions carry across sprint boundaries. */
