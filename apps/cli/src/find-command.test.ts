@@ -4,7 +4,7 @@ import { type Process, type Quote, conversionMargins } from "@redstack/economy";
 import { gameDataFromFiles } from "@redstack/recipes";
 import { pricedInputs, siteMarket } from "./economy-command.js";
 import { bidTest, searchSite } from "./find-command.js";
-import { fillBook, scanBatches } from "./order-batches.js";
+import { fillBook, manualLots, scanBatches } from "./order-batches.js";
 
 const mc = (id: string) => `minecraft:${id}`;
 const game = gameDataFromFiles("26.3", new Map([
@@ -25,6 +25,41 @@ const market = (...quotes: Quote[]) => new Map(quotes.map(v => [v.item, v]));
 const limits = { hours: 1, uptime: 1, share: 1, modules: 1, units: 0, recovery: 1, limit: 5, stacks: undefined, capital: undefined };
 const keep = (p: Process) => p;
 const workshop = { stations: { crafting: 2 } };
+
+it("screens more than 300 routes without losing the last profitable chain or claiming certification", () => {
+  const variants = Array.from({ length: 350 }, (_, i) => ({
+    ...game.conversions.find(c => c.id === mc("iron_ingot_from_iron_block"))!, id: `variant:${i}`,
+    inputs: [{ options: [mc("iron_block")], count: 1 }], outputs: { [mc("iron_ingot")]: i === 349 ? 9 : 1 },
+  }));
+  const data = { ...game, conversions: [...variants, game.conversions.find(c => c.id === mc("shears"))!] };
+  const result = searchSite(data, [], market(q("iron_block", { buyPrice: 200, maxBuyPerHour: 2 }),
+    q("shears", { sellPrice: 100 })), workshop, limits, keep);
+  assert.equal(result.screening[0]!.candidates, 351);
+  assert.equal(result.combined.profitPerHour, 500);
+  assert.equal(result.combined.optimal, false);
+});
+
+it("prefers a more expensive ingredient when the cheap one cannot fill the order", () => {
+  const recipe = game.conversions.find(c => c.id === mc("pumpkin_seeds"))!;
+  const data = { ...game, conversions: [{ ...recipe, inputs: [{ options: [mc("pumpkin"), mc("carved_pumpkin")], count: 1 }] }] };
+  const result = scanBatches(data, workshop, limits, new Map([[mc("pumpkin_seeds"), [{ price: 10, count: 80 }]]]),
+    market(q("pumpkin", { buyPrice: 1, maxBuyPerHour: 1 }), q("carved_pumpkin", { buyPrice: 10, maxBuyPerHour: 20 })), new Map(), keep);
+  assert.equal(result.batches[0]!.profit, 600);
+  assert.equal(result.batches[0]!.inputs[0]!.item, mc("carved_pumpkin"));
+});
+
+it("pools dyed boxes without reusing the buyer, spending unmeasured stock or ignoring two-way handling", () => {
+  const data = { ...game, conversions: [{ id: "wash", kind: "washing", automatic: false, basis: "game-mechanic" as const,
+    inputs: [{ options: ["blue", "green", "red"].map(c => mc(`${c}_shulker_box`)), count: 1 }], outputs: { [mc("shulker_box")]: 1 } }] };
+  const quotes = market(q("red_shulker_box", { buyPrice: 1 }), q("blue_shulker_box", { buyPrice: 5, maxBuyPerHour: 9 }),
+    q("green_shulker_box", { buyPrice: 2, maxBuyPerHour: 2 }));
+  const scan = (capital: number, stacks: number) => manualLots(data, { ...limits, capital, stacks },
+    new Map([[mc("shulker_box"), [{ price: 10, count: 5 }, { price: 4, count: 80 }]]]), quotes)[0]!;
+  assert.equal(scan(100, 100).profit, 31);
+  assert.equal(scan(100, 100).withoutTopTier, 1);
+  assert.equal(scan(10, 100).sold, 3);
+  assert.equal(scan(100, 5).sold, 2);
+});
 
 it("re-optimizes order thresholds when a smaller site wins before the full-size one", () => {
   const farm = (id: string, units: number, cash: number, cost: number): Process => ({
@@ -168,6 +203,7 @@ it("counts a tiny high bid once and values surplus only at the shop", () => {
   const result = scanBatches(game, workshop, limits, new Map([[mc("pumpkin_seeds"), tiers]]),
     market(q("pumpkin", { buyPrice: 30, maxBuyPerHour: 50 }), q("pumpkin_seeds", { sellPrice: 4 })), new Map(), keep);
   assert.equal(result.batches[0]!.profit, 97);
+  assert.equal(result.batches[0]!.withoutTopTier, 6);
   assert.equal(result.batches[0]!.made, 4);
 });
 

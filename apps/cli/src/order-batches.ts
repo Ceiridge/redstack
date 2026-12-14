@@ -6,6 +6,7 @@ import { jobTarget } from "./craft-target.js";
 type Level = { price: number; count: number };
 type Window = { hours: number; uptime: number; capital?: number; stacks?: number };
 type Step = { product: string; yield: number; process: Process };
+type Inspect = (target: string) => { blocks: number; box: readonly [number, number, number]; unattendedHours: number };
 
 export const stacksPerItem = (item: string) => 1 / itemFacts(item.split("{")[0]!).maxStackSize;
 
@@ -40,7 +41,7 @@ function batch(steps: Step[], runs: number, market: ReadonlyMap<string, ItemMark
     const p = step.process;
     seconds += count * p.recipe!.seconds;
     if (seconds > window.hours * window.uptime * 3600 + 1e-8) return;
-    jobs.push({ id: p.recipe!.id, runs: count });
+    jobs.push({ id: p.recipe!.id, runs: count, seconds: count * p.recipe!.seconds });
     for (const [i, n] of Object.entries(p.inputsPerHour)) need.set(i, (need.get(i) ?? 0) + n * count);
   }
   let cost = 0;
@@ -85,17 +86,87 @@ function bestBatch(steps: Step[], levels: readonly Level[], shop: number, market
     return { product: last.product, ...b, ...sales, profit: sales.revenue - b.cost, breakEvenAverage: b.cost / sales.sold,
       orderPremium: sales.revenue - b.made * shop, exhaustiveSizes: trials.size === low };
   };
-  return [...trials].map(evaluate).filter(b => b.profit > 1e-6 && b.orderPremium > 0)
+  const best = [...trials].map(evaluate).filter(b => b.profit > 1e-6 && b.orderPremium > 0)
     .sort((a, b) => b.profit - a.profit || a.cost - b.cost)[0];
+  if (best) return { ...best, withoutTopTier: fillBook(levels.slice(1), best.made, shop).revenue - best.cost };
 }
 
-type Batch = NonNullable<ReturnType<typeof bestBatch>>;
+function describeBatch(batch: NonNullable<ReturnType<typeof bestBatch>>, targets: (string | undefined)[], hours: number, inspect?: Inspect) {
+  const jobs = batch.jobs.map((j, k) => {
+    const craft = targets[k];
+    if (!craft || !inspect) return { ...j, craft };
+    const { blocks, box, unattendedHours } = inspect(craft);
+    const serviceStops = Math.max(0, Math.ceil(j.seconds / (3600 * unattendedHours) - 1e-9) - 1);
+    return { ...j, craft, blocks, box, unattendedHours, serviceStops };
+  });
+  const volume = jobs.every(j => "box" in j) ? jobs.reduce((n, { box: [x, y, z] }) => n + x * y * z, 0) : undefined;
+  return { ...batch, jobs, volume, windowProfitPerHourPerVolume: volume ? batch.profit / hours / volume : undefined };
+}
+type Batch = ReturnType<typeof describeBatch>;
+
+/** Pool interchangeable inputs against the SAME remaining orders. For
+ * one-for-one swaps with equal stack sizes the cheapest units go first.
+ * Report required actions, never assume the player can sustain that rate. */
+export function manualLots(game: GameData, window: Window, book: ReadonlyMap<string, readonly Level[]>,
+  quotes: ReadonlyMap<string, Quote>) {
+  return game.conversions.flatMap(c => {
+    if (c.automatic || c.basis !== "game-mechanic" || c.mixed || c.inputs.length !== 1 ||
+        c.inputs[0]!.count !== 1 || Object.keys(c.outputs).length !== 1) return [];
+    const [product, n] = mainOutput(c);
+    const levels = book.get(product);
+    if (n !== 1 || !levels?.length) return [];
+    const q = quotes.get(product);
+    const shop = q?.bulkPrice ?? (q?.channel === "shop" ? q.sellPrice : undefined) ?? 0;
+    const offers = [...new Set(c.inputs[0]!.options)].flatMap(item => {
+      const m = quotes.get(item);
+      if (item === product || m?.buyPrice === undefined || !m.maxBuyPerHour || stacksPerItem(item) !== stacksPerItem(product)) return [];
+      return [{ item, price: m.buyPrice, available: Math.floor(m.maxBuyPerHour * window.hours) }];
+    }).sort((a, b) => a.price - b.price);
+    let remaining = Math.floor((window.stacks ?? Infinity) * window.hours / (2 * stacksPerItem(product)));
+    let cash = window.capital ?? Infinity;
+    const inputs = [];
+    let sold = 0, cost = 0;
+    for (const { item, price, available } of offers) {
+      const depth = levels.reduce((total, l) => total + (l.price > Math.max(shop, price) ? l.count : 0), 0);
+      const count = Math.min(available, depth - sold, remaining, price ? Math.floor(cash / price) : Infinity);
+      if (count <= 0) continue;
+      sold += count;
+      cost += count * price;
+      cash -= count * price;
+      remaining -= count;
+      inputs.push({ item, count, price });
+    }
+    if (!sold) return [];
+    const sales = fillBook(levels, sold, shop);
+    return [{ id: c.id, product, note: c.note, inputs, cost, ...sales, profit: sales.revenue - cost,
+      withoutTopTier: fillBook(levels.slice(1), sold, shop).revenue - cost,
+      stacks: sold * stacksPerItem(product) * 2, requiredUsesPerActiveHour: sold / (window.hours * window.uptime) }];
+  }).sort((a, b) => b.profit - a.profit);
+}
+
+/** Try every directly purchased material and the cheapest conversion
+ * route for each material independently. A thin cheap bid can lose to a
+ * dearer substitute with enough supply. Never mix materials in one slot. */
+function* choices(c: Conversion, market: ReadonlyMap<string, ItemMarket>, valuation: ReturnType<typeof valueItems>,
+  slot = 0, chosen: { item: string; make: boolean }[] = []): Generator<typeof chosen> {
+  const input = c.inputs[slot];
+  if (!input) {
+    yield chosen;
+    return;
+  }
+  for (const item of new Set(input.options)) {
+    if (market.has(item)) yield* choices(c, market, valuation, slot + 1, [...chosen, { item, make: false }]);
+    if (valuation.items.get(item)?.costRoute?.kind === "convert") {
+      yield* choices(c, market, valuation, slot + 1, [...chosen, { item, make: true }]);
+    }
+  }
+}
 
 /** Scan every deterministic, single-output automatic crafting recipe as
  * the final step, both buying its ingredients and making cheap intermediates.
  * A second pass may use unmeasured bids. Those never enter the first list. */
 export function scanBatches(game: GameData, workshop: Workshop, window: Window, book: ReadonlyMap<string, readonly Level[]>,
-  quotes: ReadonlyMap<string, Quote>, bids: ReadonlyMap<string, ItemMarket>, calibrate: (p: Process) => Process) {
+  quotes: ReadonlyMap<string, Quote>, bids: ReadonlyMap<string, ItemMarket>, calibrate: (p: Process) => Process, inspect?: Inspect) {
   const recipes = game.conversions.filter(c => c.kind === "crafting" && c.automatic && !c.mixed &&
     Object.keys(c.outputs).length === 1 && Number.isSafeInteger(mainOutput(c)[1]) && c.inputs.every(i => Number.isSafeInteger(i.count)));
   const byId = new Map(recipes.map(c => [c.id, c]));
@@ -105,7 +176,7 @@ export function scanBatches(game: GameData, workshop: Workshop, window: Window, 
     const market = new Map<string, ItemMarket>();
     for (const [i, q] of quotes) {
       const buy = q.buyPrice ?? (speculative ? bids.get(i)?.buy : undefined);
-      if (buy !== undefined) market.set(i, { buy, buyPerHour: q.maxBuyPerHour });
+      if (buy !== undefined && (q.maxBuyPerHour ?? Infinity) * window.hours >= 1) market.set(i, { buy, buyPerHour: q.maxBuyPerHour });
     }
     const valuation = valueItems(recipes, [], market, { mode: "bulk" });
     if (!valuation.converged) throw new Error("Craft costs did not converge. Check circular recipes.");
@@ -115,8 +186,11 @@ export function scanBatches(game: GameData, workshop: Workshop, window: Window, 
       const q = quotes.get(product);
       const shop = q?.bulkPrice ?? (q?.channel === "shop" ? q.sellPrice : undefined) ?? 0;
       if (!lanes || !levels?.length || levels[0]!.price <= shop) continue;
-      for (const make of [false, true]) {
-        const cost = (i: string) => (make ? valuation.items.get(i)?.cost : market.get(i)?.buy) ?? Infinity;
+      for (const choice of choices(recipe, market, valuation)) {
+        const cost = (i: string) => valuation.items.get(i)?.cost ?? Infinity;
+        const minimum = choice.reduce((sum, { item, make }, k) =>
+          sum + recipe.inputs[k]!.count * (make ? cost(item) : market.get(item)!.buy!), 0);
+        if (minimum >= levels[0]!.price * recipe.outputs[product]!) continue;
         const steps = new Map<string, Step>();
         const visiting = new Set<string>();
         const visit = (c: Conversion): boolean => {
@@ -125,12 +199,13 @@ export function scanBatches(game: GameData, workshop: Workshop, window: Window, 
           if (visiting.has(item)) return false;
           visiting.add(item);
           const inputs: Record<string, number> = {};
-          for (const slot of c.inputs) {
-            const i = slot.options.reduce((a, b) => cost(a) <= cost(b) ? a : b);
+          for (const [k, slot] of c.inputs.entries()) {
+            const selected = c === recipe ? choice[k] : undefined;
+            const i = selected?.item ?? slot.options.reduce((a, b) => cost(a) <= cost(b) ? a : b);
             if (!Number.isFinite(cost(i)) || visiting.has(i)) return false;
             inputs[i] = (inputs[i] ?? 0) + slot.count;
             const route = valuation.items.get(i)?.costRoute;
-            if (make && route?.kind === "convert" && !visit(byId.get(route.conversion)!)) return false;
+            if ((selected?.make ?? true) && route?.kind === "convert" && !visit(byId.get(route.conversion)!)) return false;
           }
           visiting.delete(item);
           const process = calibrate({ id: c.id, name: c.id, site: { needsPlayerNearby: false }, inputsPerHour: inputs,
@@ -138,16 +213,16 @@ export function scanBatches(game: GameData, workshop: Workshop, window: Window, 
           steps.set(item, { product: item, yield: count, process });
           return steps.size <= lanes;
         };
-        if (!visit(recipe) || make && steps.size === 1 && recipe.inputs.every(s => s.options.length === 1)) continue;
+        if (!visit(recipe)) continue;
         const candidate = bestBatch([...steps.values()], levels, shop, market, window);
         if (!candidate || candidate.inputs.some(i => i.unmeasured) !== speculative) continue;
         const list = lists[speculative ? 1 : 0];
         if (candidate.profit <= (list.get(product)?.profit ?? 0)) continue;
         const targets = [...steps.values()].map(s => jobTarget(game, s.process));
-        list.set(product, { ...candidate, jobs: candidate.jobs.map((j, k) => ({ ...j, craft: targets[k] })) });
+        list.set(product, describeBatch(candidate, targets, window.hours, inspect));
       }
     }
   }
   const rank = (m: Map<string, Batch>) => [...m.values()].sort((a, b) => b.profit - a.profit);
-  return { recipes: recipes.length, batches: rank(lists[0]), leads: rank(lists[1]) };
+  return { recipes: recipes.length, batches: rank(lists[0]), leads: rank(lists[1]), manual: manualLots(game, window, book, quotes) };
 }

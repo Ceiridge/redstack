@@ -28,6 +28,11 @@ it("joins Hard waves and spawner cycles to vanilla environmental loot with no pl
   skip: !process.env.REDSTACK_GAME_JAR && "Set REDSTACK_GAME_JAR to the 26.3 game JAR.",
 }, () => {
   const game = loadGameData(process.env.REDSTACK_GAME_JAR!);
+  const wash = game.conversions.find(c => c.kind === "washing")!;
+  assert.equal(wash.automatic, false);
+  assert.equal(wash.inputs[0]!.options.length, 16);
+  assert.ok(!wash.inputs[0]!.options.includes("minecraft:shulker_box"));
+  assert.deepEqual(wash.outputs, { "minecraft:shulker_box": 1 });
   const wet = game.conversions.find(c => c.id === "mechanic:wet_dirt")!;
   assert.deepEqual(wet.inputs[0]!.options, ["minecraft:dirt", "minecraft:coarse_dirt", "minecraft:rooted_dirt"]);
   assert.equal(wet.outputs["minecraft:glass_bottle"], 1);

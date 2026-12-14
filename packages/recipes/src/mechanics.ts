@@ -22,6 +22,14 @@ const COPPER_STAGES = ["", "exposed_", "weathered_", "oxidized_"] as const;
 
 export function mechanics(tags: ReadonlyMap<string, readonly string[]>, items: ReadonlySet<string>, mud: readonly string[] = []): Conversion[] {
   const out: Conversion[] = [];
+  // CauldronInteractions.shulkerBoxInteraction consumes one water level.
+  // Use only empty boxes: transmuteCopy preserves the original contents.
+  const dyed = tags.get(mc("shulker_boxes"))?.filter(i => i.endsWith("_shulker_box"));
+  if (dyed?.length) out.push({
+    id: "mechanic:wash_shulker_box", kind: "washing", automatic: false, basis: "game-mechanic",
+    inputs: [{ options: dyed, count: 1 }], outputs: { [mc("shulker_box")]: 1 },
+    note: "Wash an empty dyed box in a water cauldron by hand. Refill from a local water source every three uses.",
+  });
   if (mud.length) {
     if (mud.some(i => typeof i !== "string" || !items.has(i))) throw new Error("Check convertible_to_mud: expected direct block item IDs.");
     out.push({ id: "mechanic:wet_dirt", kind: "wetting", inputs: [

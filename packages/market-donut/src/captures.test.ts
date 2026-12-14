@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { amountsIn, capturedItemId, compareOrderScans, mergeCaptured, orderBook, orderFlows, pageKind, parseCaptures, readCaptures } from "./captures.js";
+import { amountsIn, capturedItemId, compareOrderScans, mergeCaptured, orderBook, orderFlows, orderScanPair, pageKind, parseCaptures, priceBandFlows, readCaptures } from "./captures.js";
 
 // Tooltips as captured on DonutSMP, 2026-12-07 (shortened)
 const nav = { slot: 53, id: "minecraft:arrow", count: 1, tooltip: ["Next page", "Click to view next page"] };
@@ -138,6 +138,11 @@ test("two full scans count new orders on mixed pages, drop stale orders and reta
   const sugar = result.rows.find(r => r.item === "minecraft:sugar_cane")!;
   assert.equal(sugar.orderPerDay, 3000 / 4 * 24);
   assert.equal(sugar.orderPrice, 400);
+  const pair = orderScanPair(a, b);
+  const flow = (price: number) => priceBandFlows(pair, new Map([[sugar.item, price]])).get(sugar.item)!.low;
+  assert.equal(flow(390), 750);
+  assert.equal(flow(400), 500);
+  assert.equal(flow(401), 0);
   assert.equal(sugar.orderOpen, 6000);
   assert.equal(result.rows[0]!.orderPrice, undefined);
   assert.equal(result.rows[0]!.worth, 10);

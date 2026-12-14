@@ -412,7 +412,7 @@ export function mergeCaptured(rows: readonly MarketRow[], prices: readonly Captu
 /** Explicit full-market mode. Take the last page-1 run from each file so
  * earlier searches do not count as additional orders. Contiguous pages are
  * necessary but only the caller knows whether they reached the end. */
-export function compareOrderScans(rows: readonly MarketRow[], before: readonly CapturedPage[], after: readonly CapturedPage[]) {
+export function orderScanPair(before: readonly CapturedPage[], after: readonly CapturedPage[]) {
   function scan(pages: readonly CapturedPage[]) {
     const orders = pages.filter(p => pageKind(p.title) === "orders");
     const start = orders.map(p => p.title).lastIndexOf("Orders (Page 1)");
@@ -435,6 +435,17 @@ export function compareOrderScans(rows: readonly MarketRow[], before: readonly C
   const a = scan(before), b = scan(after);
   const hours = (Date.parse(b.time) - Date.parse(a.time)) / 3_600_000;
   if (hours < MIN_FLOW_HOURS) throw new Error(`Supply scans in chronological order at least ${MIN_FLOW_HOURS} hours apart.`);
+  return { a, b, hours };
+}
+
+/** Lower-bound delivery rate into orders at or above the specified bid.
+ * Keep lower orders in both snapshots to establish coverage and elapsed time. */
+export function priceBandFlows(pair: ReturnType<typeof orderScanPair>, bids: ReadonlyMap<string, number>) {
+  return orderFlows([...pair.a.prices, ...pair.b.prices], i => (bids.get(i) ?? Infinity) - 1e-8, true);
+}
+
+export function compareOrderScans(rows: readonly MarketRow[], before: readonly CapturedPage[], after: readonly CapturedPage[]) {
+  const { a, b, hours } = orderScanPair(before, after);
   const active = new Set(b.prices.filter(p => p.open! > 0).map(p => p.item));
   const base = rows.map(({ item, worth, ahPrice }) => ({ item, worth, ahPrice }));
   const prices = [...a.prices, ...b.prices].filter(p => active.has(p.item));

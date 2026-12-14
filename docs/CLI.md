@@ -55,6 +55,7 @@ pnpm redstack find --switches
 pnpm redstack find --hours 5 --visit-minutes 5
 pnpm redstack find --ideas --assume ominous_bottle=1100@34 --sell totem_of_undying=18500@120
 pnpm redstack find --capture path/to/orders.jsonl --capital 1000000
+pnpm redstack find --market out/donut-market-2026-12-15.csv --previous path/to/2026-12-11.jsonl --capture path/to/2026-12-15.jsonl --hours 5
 pnpm redstack discover list
 pnpm redstack discover raid --assume ominous_bottle=1100@34
 pnpm redstack discover --top --units 840 --recovery 0.9 --against sugar-cane-shuttle

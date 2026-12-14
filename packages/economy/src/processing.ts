@@ -161,7 +161,8 @@ export function processingCycle(c: Conversion, w: Workshop, inputs: ItemRates, o
 
 /** The market can supply a recipe ingredient, but cannot create an unreachable production loop. */
 export function processingSteps(farms: readonly Process[], conversions: readonly Conversion[], fuels: readonly Fuel[],
-  quotes: ReadonlyMap<string, Quote>, workshop: Workshop, demand: ItemRates = {}): Process[] {
+  quotes: ReadonlyMap<string, Quote>, workshop: Workshop, demand: ItemRates = {},
+  screen?: (steps: Process[]) => Process[]): Process[] {
   const capacity = workshopSeconds(workshop);
   const available = new Set<string>();
   const wanted = new Set([...Object.keys(demand), ...farms.flatMap(f => Object.keys(f.inputsPerHour))]);
@@ -254,7 +255,7 @@ export function processingSteps(farms: readonly Process[], conversions: readonly
           ins[fuel.item] = (ins[fuel.item] ?? 0) + n;
           if (fuel.remainder) outs[fuel.remainder] = (outs[fuel.remainder] ?? 0) + n;
         }
-        if (result.length >= 300) throw new Error(`More than 300 processing options at ${c.id}. Narrow the price sheet or processor kinds.`);
+        if (!screen && result.length >= 300) throw new Error(`More than 300 processing options at ${c.id}. Narrow the price sheet or processor kinds.`);
         result.push({
           id: `run:${result.length}:${c.id}`, name: c.id,
           recipe: { id: c.id, station, ...processingCycle(c, workshop, inputs, outs, n), yieldBasis: c.basis,
@@ -267,7 +268,7 @@ export function processingSteps(farms: readonly Process[], conversions: readonly
     };
     expand(0, {});
   }
-  return result;
+  return screen ? screen(result) : result;
 }
 
 /** A farm comparison must not credit a separate buy/craft/sell business.

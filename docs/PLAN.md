@@ -121,6 +121,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Weight service visits separately. Limit sales to measured pickups without reducing the transport load.
 - [x] Find the most profitable standalone build for each opportunity length at fixed prices (`standaloneTimeline`).
 - [x] Re-optimize after losing one buyer. Find the order price, hourly demand and duration needed to match the alternative (`find --switches`).
+- [x] Screen full markets before layout generation. Check [finite lots](experiments/december-orders.md) against price bands and loss of the best bid.
 - [x] Search periodic planting patterns and Hard raid strips from [game rules](DISCOVERY.md) before generating layouts.
 - [ ] Verify shared routes, service time and server load for combined sites.
 - [ ] Measure idle fuel waste and transfer costs between sites.

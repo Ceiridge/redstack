@@ -101,6 +101,36 @@ it("ranks by net profit per enclosing volume and limits service by the first emp
   }
 });
 
+it("caps finite purchases by the highest open bid and ignores deliveries to cheaper buyers", {
+  skip: !process.env.REDSTACK_GAME_JAR && "Set REDSTACK_GAME_JAR to the 26.3 game JAR.",
+}, () => {
+  const dir = mkdtempSync(join(tmpdir(), "redstack-band-"));
+  try {
+    writeFileSync(join(dir, "market.csv"), [
+      "item,worth,order_price,order_open,order_per_day",
+      "iron_ingot,15,1500,10000,24000", "shears,12,200,1000,",
+    ].join("\n"));
+    for (const day of [11, 12]) {
+      const time = `2026-12-${day}T08:00:00Z`;
+      const ingot = (slot: number, price: number, n: number) => ({ slot, id: "minecraft:iron_ingot", count: 1,
+        tooltip: ["Iron Ingots", `$ ${price} each`, `${day === 11 ? 0 : n}/10000 Delivered`] });
+      writeFileSync(join(dir, `${day}.jsonl`), [
+        { time, title: "Orders (Page 1)", items: [{ slot: 1, id: "minecraft:shears", count: 1,
+          tooltip: ["Shears", "$ 10.2K each", "6/832 Delivered"] }] },
+        { time, title: "Orders (Page 2)", items: [ingot(1, 2000, 144), ingot(2, 1500, 9600)] },
+      ].map(p => JSON.stringify(p)).join("\n"));
+    }
+    const report = JSON.parse(cli(["find", "craft:shears", "--market", "market.csv", "--previous", "11.jsonl",
+      "--capture", "12.jsonl", "--json"], dir));
+    const batch = report.snapshot.batches[0];
+    assert.equal(batch.sold, 3);
+    assert.equal(batch.inputs[0].price, 2000.01 * 1.02);
+    assert.equal(batch.withoutTopTier, 3 * 12 - batch.cost);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it("compares the full catalog, a shared smoker workshop and finite orders against the same market", {
   skip: !process.env.REDSTACK_GAME_JAR && "Set REDSTACK_GAME_JAR to the 26.3 game JAR.",
 }, () => {
@@ -135,6 +165,8 @@ it("compares the full catalog, a shared smoker workshop and finite orders agains
     assert.equal(report.snapshot.batches[0].sold, 342);
     assert.equal(report.snapshot.batches[0].profit, 2441880);
     assert.equal(report.snapshot.batches[0].jobs[0].craft, "craft:shears");
+    assert.equal(report.snapshot.batches[0].volume, 100);
+    assert.equal(report.snapshot.batches[0].windowProfitPerHourPerVolume, 24418.8);
     const ideas = JSON.parse(cli(["find", "--ideas", "--market", "market.csv", "--assume", "ominous_bottle=1100@34",
       "--sell", "totem_of_undying=18500@120", "--lifetime", "6", "--json"], dir));
     assert.ok(ideas.ideas.some((s: {method: string}) => s.method === "sweep-cart"));

@@ -112,11 +112,11 @@ The model limits accounts and mob caps. A site can also limit server time with `
 ## Check the limits
 
 `pnpm redstack market coverage --all` reads the JAR and checks one material per supported craft line.
-Minecraft 26.3 gives 2,612 conversions and 1,202 standard craft grids.
-Manual conversions include wetting dirt, tilling rooted dirt and scraping
+Minecraft 26.3 gives 2,613 conversions and 1,202 standard craft grids.
+Manual conversions include washing dyed shulker boxes, wetting dirt, tilling rooted dirt and scraping
 solid copper blocks. The mud recipe reads `convertible_to_mud` from the JAR
 and returns the empty bottle. These steps require manual work.
-The compact line and seeded row together passed 1,022 static checks.
+The generated lines passed 1,091 static checks.
 The report lists skipped recipe types and trades. A static pass does not measure throughput.
 
 `profit` starts with one crafter, furnace, smoker, blast furnace, brewing stand and composter.
@@ -127,7 +127,8 @@ The model assumes continuous fuel use. An idle furnace can waste fuel.
 Fast furnaces halve the burn ticks and round down before charging fuel.
 Other mechanics need a cycle time or a measured farm. Only `optimize` accepts explicit trade offers.
 
-The solver considers up to 300 expanded recipe choices. A larger search needs a narrower market or fewer processor kinds.
+The direct solver accepts up to 300 expanded recipe choices.
+For larger markets, use the [route screen in `find`](SITE-SEARCH.md#large-markets).
 An optimal result applies to the supplied farms and model. Random yields use means.
 For startup, the solver checks which inputs the selected farms can get from purchases and installed equipment.
 If nothing can supply the first input, the solver rejects the loop.

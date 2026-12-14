@@ -238,10 +238,24 @@ It needs about 64,689 sugar cane at 381 and 112,000 pumpkins at 81 each hour.
 Those are bids before tax. The case needs about 10,874 stack transfers per hour.
 At the seller floor the two purchase trades earn no margin.
 
+## Large markets
+
+Above 300 processing options, `find` screens routes before it builds layouts.
+It first checks the workshop alone. A second pass treats farm outputs as free inputs.
+Each pass keeps the ten products with the highest estimated gain per lane.
+The screen also keeps cheap routes to farm inputs.
+The site solver then charges farm costs and shares stock across the selected jobs.
+
+The screen prices the main output only. It can miss alternatives with scarce inputs or valuable side products.
+`screening` lists the number of options before and after each cut.
+The report marks these plans with `optimal: false`.
+The separate order scan below checks recipes outside that shortlist.
+
 ## Check small orders
 
 ```sh
 pnpm redstack find --capture path/to/orders.jsonl --hours 1 --share 0.1 --capital 1000000 --stacks 100
+pnpm redstack find --previous path/to/2026-12-11.jsonl --capture path/to/2026-12-15.jsonl --market out/donut-market-2026-12-15.csv --hours 5
 ```
 
 Use a fresh [market capture](../mods/market-capture/README.md).
@@ -249,20 +263,35 @@ The capture supplies sale prices and open quantities. The sheet supplies input c
 The scanner uses the newest capture day. Check the printed time range.
 Identical item, price and order size count once at the smallest open amount.
 The scanner fills higher bids first. Only the shop takes excess output.
+For finite lots it bids 0.01 above the highest open order and pays maker tax.
+It keeps a higher input cost from the sheet. Explicit `--assume` orders take precedence.
+
+`--previous` needs two complete scans in time order.
+The hourly model caps flow at deliveries into orders at or above the sheet price.
+Finite lots use the highest open bid for the input flow check.
+Sales of finite lots still use the actual remaining quantities.
+The rates cover the whole market. They cannot predict fills on your own orders.
 
 `snapshot.batches` uses inputs with measured or explicit supply.
 `snapshot.leads` needs at least one unmeasured input.
+`snapshot.manual` checks one-for-one game interactions. It pools alternative inputs against one order book.
+`requiredUsesPerActiveHour` gives the pace you need. The model excludes labor and tool wear.
+`withoutTopTier` removes every order at the highest price. It reprices the same stock at the remaining bids.
 Each result spends the same budget independently. Profit covers one batch.
 Check the order again before buying. The scanner cannot reserve it.
 
 The scanner checks automatic crafting recipes with one deterministic output.
-It compares bought ingredients with the cheapest route through intermediate crafts.
+It tries each material for each final ingredient. It compares direct buying with the cheapest route through intermediate crafts.
 Each step uses one dedicated lane. Steps run in sequence.
 The scanner rounds each craft up and charges unused pieces.
 It checks every small batch up to 128 runs.
 For larger orders it also checks sizes near price and capacity limits.
 `exhaustiveSizes` says whether it checked every size for the selected route.
-Timing excludes market waits and startup.
+For supported machines the report adds their full bounding volumes.
+`windowProfitPerHourPerVolume` uses the entire `--hours` window.
+`serviceStops` counts visits during a primed run. It excludes the final pickup.
+Timing excludes market waits and startup. Input costs exclude stock left in the machine.
+See the [December 15 examples](experiments/december-orders.md).
 
 On December 11 one order still took 826 shears at 10,200 each.
 One hour of market flow supplied at most 684 whole iron ingots at 1,530 each.
