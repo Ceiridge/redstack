@@ -9,6 +9,7 @@ export * from "./environment.js";
 export * from "./registry.js";
 export * from "./component.js";
 export * from "./assembly.js";
+export * from "./extension.js";
 export * from "./diagnostics.js";
 export * from "./checks.js";
 export * from "./mechanics-checks.js";
