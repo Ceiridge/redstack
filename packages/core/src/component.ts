@@ -33,7 +33,7 @@ import {
 } from "./geometry.js";
 import { type MaterialChoices, type MaterialSlot, chooseMaterial, isMaterialSlot } from "./materials.js";
 import { type CrosstalkBlock, type CrosstalkWorld, crosstalkAround } from "./crosstalk.js";
-import { type FreeItem, type LayoutEnd, type LayoutLink, type LayoutPlacement, solveLayout } from "./layout.js";
+import { type FreeItem, type LayoutEnd, type LayoutLink, type LayoutPlacement, type LayoutSolution, solveLayout } from "./layout.js";
 import { type HopperCell, type RouteResult, type RoutingWorld, conductsRedstone, dustPoweredCells, hopperSplit, hopperTarget, hopperTree, poweredCells, routeHoppers } from "./routing.js";
 import { M } from "./materials.js";
 import { type WireOptions, routeWire } from "./wiring.js";
@@ -498,12 +498,18 @@ type PlacementSpec =
   | { kind: "at"; pos: Vec3 }
   | { kind: "offset"; from: Instance; offset: Vec3 }
   | { kind: "attach"; myPort: string; target: PortRef; cellIndex: number }
-  | { kind: "free"; rotations?: readonly number[]; within?: { readonly min: Vec3; readonly max: Vec3 } };
+  | ({ kind: "free" } & FreeOptions);
 
 type ChildPlacement = { readonly origin: Vec3; readonly rotation: Rotation };
 
 /** Options for placing an instance by the layout search. */
 export interface FreeOptions {
+  /** Also search the east-west reflection of this part (including nested components). */
+  readonly mirror?: boolean;
+  /** Origin constraints, in the parent's frame. Distance is Manhattan distance. */
+  readonly below?: Instance;
+  readonly near?: Instance;
+  readonly maxDistance?: number;
   /** Allowed quarter turns (default all four) */
   readonly rotations?: readonly number[];
   /** Box for the instance's origin (default: around the fixed parts) */
@@ -538,7 +544,12 @@ function internalTemplate(t: ComponentTemplate): ComponentTemplate {
 /** Handle to a child component. */
 export class Instance {
   readonly id: string;
-  readonly template: ComponentTemplate;
+  readonly #base: ComponentTemplate;
+  #reflection?: ComponentTemplate;
+  /** @internal */ _reflected = false;
+  get template(): ComponentTemplate {
+    return this._reflected ? this.#reflection ??= mirrorTemplate(this.#base) : this.#base;
+  }
   readonly #parent: ComponentBuilder;
   /** @internal */ _placement: PlacementSpec = { kind: "none" };
   /** @internal */ _rotation: Rotation | undefined;
@@ -558,13 +569,15 @@ export class Instance {
   /** @internal */
   _placedTemplate(): ComponentTemplate {
     const t = this._internal ? internalTemplate(this.template) : this.template;
-    return this.#aliases.size ? { ...t, groups: new Map([...(t.groups ?? []), ...this.#aliases]) } : t;
+    const groups = new Map(t.groups);
+    for (const [name, cells] of this.#aliases) groups.set(name, this._reflected ? cells.map(([x, y, z]) => [-x, y, z] as Vec3) : cells);
+    return this.#aliases.size ? { ...t, groups } : t;
   }
 
   constructor(parent: ComponentBuilder, id: string, template: ComponentTemplate) {
     this.#parent = parent;
     this.id = id;
-    this.template = template;
+    this.#base = template;
   }
 
   /**
@@ -573,7 +586,9 @@ export class Instance {
    * as compactly as it can.
    */
   free(opts: FreeOptions = {}): this {
-    this._placement = { kind: "free", ...(opts.rotations ? { rotations: opts.rotations } : {}), ...(opts.within ? { within: opts.within } : {}) };
+    if (opts.maxDistance !== undefined && (!opts.near || !Number.isSafeInteger(opts.maxDistance) || opts.maxDistance < 0)) throw new Error("Specify near and a nonnegative maxDistance.");
+    for (const ref of [opts.near, opts.below]) if (ref && (ref === this || ref.#parent !== this.#parent)) throw new Error("Choose another part of this assembly as the anchor.");
+    this._placement = { kind: "free", ...opts };
     return this;
   }
 
@@ -756,6 +771,9 @@ interface RoutedRequest {
 }
 
 export interface LayoutOptions {
+  readonly maxSize?: Vec3;
+  readonly maxBlocks?: number;
+  readonly maxFrames?: number;
   /** Objective weights: cost = volume × bounding-box volume + hoppers × routed hoppers (defaults 1 and 5) */
   readonly weights?: { readonly volume?: number; readonly hoppers?: number };
   /** Default box for free instances' origins */
@@ -977,8 +995,14 @@ export class ComponentBuilder {
    * The search runs when the component is finished, before the router.
    */
   layout(opts: LayoutOptions): void {
+    for (const v of [...(opts.maxSize ?? []), opts.maxBlocks, opts.maxFrames]) {
+      if (v !== undefined && (!Number.isSafeInteger(v) || v < 0)) throw new Error("Layout budgets must be nonnegative integers.");
+    }
     this.#layoutOpts = opts;
   }
+
+  /** @internal Also check the final build after routing, labels and decoration. */
+  get layoutLimits(): LayoutOptions { return this.#layoutOpts; }
 
   /**
    * With `via: "water"`, feed loose items from above and place the receiving hopper at least one block lower.
@@ -1297,6 +1321,7 @@ export class ComponentBuilder {
     try {
       return this.#finishPlaced(status, params);
     } finally {
+      for (const child of this.#children) child._reflected = false;
       this.#variant = {};
       this.#counters.clear();
       for (const [k, v] of counters) this.#counters.set(k, v);
@@ -1781,6 +1806,36 @@ export class ComponentBuilder {
   #solveLayout(fixed: ReadonlyMap<string, { origin: Vec3; rotation: Rotation }>, diagnostics: Diagnostic[]): void {
     const free = this.#children.filter((c) => c._placement.kind === "free");
     if (free.length === 0) return;
+    const mirrors = free.filter(c => c._placement.kind === "free" && c._placement.mirror);
+    const combinations = 2 ** mirrors.length;
+    const budget = this.#layoutOpts.maxNodes ?? 5000;
+    if (combinations > Math.min(256, budget)) throw new Error("Too many mirror combinations. Group components or narrow the mirror search.");
+    const reflect = (mask: number) => mirrors.forEach((c, i) => { c._reflected = !!(mask & (1 << i)); });
+    let best: { mask: number; solution: LayoutSolution } | undefined;
+    let nodes = 0, exhaustive = true;
+    for (let mask = 0; mask < combinations; mask++) {
+      reflect(mask);
+      const solution = this.#layoutTrial(fixed, free, Math.floor(budget / combinations));
+      nodes += solution.nodes;
+      exhaustive &&= solution.placements ? solution.optimal : solution.impossible;
+      if (solution.placements && (!best || solution.cost < best.solution.cost)) best = { mask, solution };
+    }
+    reflect(best?.mask ?? 0);
+    if (!best) {
+      const names = free.map(f => f.id).join(", ");
+      diagnostics.push({ severity: "error", code: "layout-failed", message: exhaustive
+        ? `No layout exists for ${names}: check constraints, overlap, connections and routes.`
+        : `No layout found for ${names} within ${nodes} search nodes; raise maxNodes or narrow the boxes (within).` });
+      return;
+    }
+    const sol = best.solution;
+    for (const [id, p] of sol.placements) this.#freePlaced.set(id, p);
+    const reflected = mirrors.filter(c => c._reflected).map(c => c.id);
+    diagnostics.push({ severity: "info", code: "layout",
+      message: `Layout: ${free.length} component(s) placed, volume ${sol.volume}, ${sol.hoppers} routed hopper(s), ${nodes} search nodes – ${exhaustive ? "optimal for the objective" : "best found within the search budget, not proven optimal"}.${reflected.length ? ` Mirrored: ${reflected.join(", ")}.` : ""}` });
+  }
+
+  #layoutTrial(fixed: ReadonlyMap<string, ChildPlacement>, free: Instance[], maxNodes: number) {
 
     // Rigid groups: everything docked onto a free instance (directly or
     // through others) moves and turns with it. Placements relative to the
@@ -1883,40 +1938,51 @@ export class ComponentBuilder {
     for (const c of this.#connections) link("touch", c.from, c.to);
     for (const r of this.#routes) for (const f of r.from) for (const t of r.to) link("route", f, t);
 
-    const sol = solveLayout({
+    const safe = this.#crosstalkGuard(fixedChildren, relative, instById);
+    const { maxBlocks, maxSize } = this.#layoutOpts;
+    return solveLayout({
       fixedBlocks: allFixed,
       fixedClear: [...base.clear].map((k) => k.split(",").map(Number) as unknown as Vec3),
       items,
       links,
       ...(this.#layoutOpts.weights ? { weights: this.#layoutOpts.weights } : {}),
       ...(this.#layoutOpts.routeRadius !== undefined ? { routeRadius: this.#layoutOpts.routeRadius } : {}),
-      ...(this.#layoutOpts.maxNodes !== undefined ? { maxNodes: this.#layoutOpts.maxNodes } : {}),
+      maxNodes,
       ...(this.#layoutBox ? { box: this.#layoutBox } : {}),
-      admissible: this.#crosstalkGuard(fixedChildren, relative, instById),
+      admissible: (id, placements) => {
+        const origin = (item: Instance) => {
+          const root = memberOf.get(item.id);
+          if (!root) return fixed.get(item.id)?.origin;
+          const p = placements.get(root.id);
+          return p && add(p.origin, relative.get(root.id)!.get(p.rotation)!.get(item.id)!.origin);
+        };
+        for (const item of free) {
+          const pl = item._placement;
+          if (pl.kind !== "free" || (!pl.below && !pl.near)) continue;
+          const here = placements.get(item.id)?.origin;
+          if (!here) continue;
+          const above = pl.below && origin(pl.below), near = pl.near && origin(pl.near);
+          if (above && here[1] >= above[1]) return false;
+          if (near && here.reduce((n, v, i) => n + Math.abs(v - near[i]!), 0) > (pl.maxDistance ?? 4)) return false;
+        }
+        return safe(id, placements);
+      },
       evaluate: (placements) => {
         const routed = this.#routeAll(placedChildren(placements)).filter((r) => !r.unplaced);
         if (routed.some((r) => !r.hoppers && !r.channel)) return undefined;
         const hoppers = routed.flatMap((r) => r.hoppers ?? []);
         const cells = routed.flatMap((r) => r.channel ? [...r.channel.blocks.map((b) => b.pos), ...r.channel.clear] : []);
+        if (maxBlocks !== undefined || maxSize) {
+          const positions = [...allFixed, ...hoppers.map(h => h.pos), ...routed.flatMap(r => r.channel?.blocks.map(b => b.pos) ?? [])];
+          for (const [id, p] of placements) {
+            const shape = items.find(i => i.id === id)!.options.find(o => o.rotation === p.rotation)!.shape;
+            for (const v of shape.blocks) positions.push(add(p.origin, v));
+          }
+          if (maxBlocks !== undefined && positions.length > maxBlocks) return undefined;
+          if (maxSize?.some((n, i) => Math.max(...positions.map(p => p[i]!)) - Math.min(...positions.map(p => p[i]!)) + 1 > n)) return undefined;
+        }
         return { hoppers: hoppers.length, cells: [...hoppers.map((h) => h.pos), ...cells] };
       },
-    });
-    if (!sol.placements) {
-      const names = free.map((f) => f.id).join(", ");
-      diagnostics.push({
-        severity: "error",
-        code: "layout-failed",
-        message: sol.impossible
-          ? `No layout exists for ${names}: every candidate overlaps, misses a connection or cannot be routed.`
-          : `No layout found for ${names} within ${sol.nodes} search nodes; raise maxNodes or narrow the boxes (within).`,
-      });
-      return;
-    }
-    for (const [id, p] of sol.placements) this.#freePlaced.set(id, p);
-    diagnostics.push({
-      severity: "info",
-      code: "layout",
-      message: `Layout: ${free.length} component(s) placed, volume ${sol.volume}, ${sol.hoppers} routed hopper(s), ${sol.nodes} search nodes – ${sol.optimal ? "optimal for the objective" : "best found within the search budget, not proven optimal"}.`,
     });
   }
 

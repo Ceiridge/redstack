@@ -287,8 +287,10 @@ export function inputLift(
       p.connect(column.port("out"), flow.to);
     }
   });
+  if (base + height - 2 > y) occupy(p => {
+    for (let yy = base + height - 2; yy > y; yy--) p.keepClear([x, yy, z]);
+  });
   for (let yy = base + height - 2; yy > y; yy--) {
-    occupy((p) => void p.keepClear([x, yy, z]));
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) place([x + dx, yy, z + dz], f.materialBlock(M.window));
   }
   // The first chest of a metered input (its chests stand west of the stream, east once turned), else the drop cell

@@ -23,7 +23,7 @@
  * fuel lines, the chest that receives the full boxes, the hole for empty boxes.
  */
 
-import { B, DIR_VECTORS, type Assembly, type ComponentBuilder, type Dir, type Instance, M, type ResolvedAssembly, type Vec3, add, assembly, component, key, mirrored } from "@redstack/core";
+import { B, DIR_VECTORS, type Assembly, type ComponentBuilder, type Dir, type Instance, M, type ResolvedAssembly, type Vec3, add, assembly, component, key, mirrored, operatorArea } from "@redstack/core";
 import { type Scenario, scenario } from "@redstack/testing";
 import { BubbleLift, Chest, DoubleChest, FastShulkerLoader, FlatStream, SMOKERS_PER_LINE, SmokerBank, SmokerPair, SmokerStack, SupplyChest, TorchClock, pairPathCells, pairStacksPerSmoker, stackStacksPerSmoker } from "@redstack/stdlib";
 
@@ -302,14 +302,7 @@ function compactStation(f: ComponentBuilder, o: StationOptions): void {
 
   // Operator floor over the head (y = 1), around the holes, lifts and clock
   const W = 10 * (P - 1) + 8;
-  const floorZ = [-7, -6, -5, -4, -3, -2];
-  const busy = new Set<string>();
-  for (let p = 0; p < P; p++) {
-    for (const x of [2, 3, 4, 5, 6]) for (const z of [-4, -3, -2]) busy.add(`${10 * p + x},${z}`);
-    for (const x of [3, 5]) busy.add(`${10 * p + x},-5`);
-  }
-  for (const [x, z] of [[4, -5], [4, -6], [7, -3], [7, -4], [7, -5], [7, -6], [7, -7], [6, -4], [6, -5], [6, -6], [8, -4], [8, -5], [8, -6], [5, -6], [0, -7], [0, -6], [0, -5], [0, -4], [1, -7], [1, -6], [2, -7], [2, -6]] as const) busy.add(`${x},${z}`);
-  for (let x = 0; x <= W; x++) for (const z of floorZ) if (!busy.has(`${x},${z}`)) f.block(M.floor).at([x, 1, z]);
+  operatorArea(f).floor([0, 1, -7], [W, -2]);
   f.viewpoint([4, 2, -3], "operator");
 }
 

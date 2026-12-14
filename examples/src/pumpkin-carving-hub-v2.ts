@@ -1,4 +1,4 @@
-import { B, M, type Vec3, assembly, component, groupCells, hopperItemsPerHour, mirrored } from "@redstack/core";
+import { B, M, type Vec3, assembly, component, groupCells, hopperItemsPerHour, mirrored, operatorArea } from "@redstack/core";
 import { scenario } from "@redstack/testing";
 import { CarvingCore, Chest, DropperElevator, PUMPKINS_PER_HOUR, filledShulker } from "@redstack/stdlib";
 import { DropSpot } from "./pumpkin-carving-hub.js";
@@ -250,6 +250,7 @@ const FullBoxes = component({ name: "FullBoxes", status: "game-tested", params: 
 });
 
 export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
+  f.layout({ maxSize: [11, 14, 11], maxBlocks: 520, maxFrames: 5 });
   const core = f.add(CarvingCore, { storage: "filtered", stockChest: false, tuning: "dust", selfFill: true, console: true }).at([0, 0, 0]).internal();
   const stock = f.add(Helix, { stock: true }).at([-3, 5, -5]);
   f.route(stock.port("out"), core.port("pumpkins"), { internal: true });
@@ -269,10 +270,8 @@ export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
   // Walk in from the south beside the lever. The glass floor shows the intake below it.
   for (const x of [-3, -2, -1]) f.block(M.floor).at([x, -1, 3]);
   f.block(M.floor).at([-3, -1, 2]);
-  for (const x of [-4, 0]) {
-    f.block(M.frame).at([x, -1, 3]);
-    f.block(B.of("lantern", { hanging: false, waterlogged: false })).at([x, 0, 3]);
-  }
+  const area = operatorArea(f);
+  for (const x of [-4, 0]) area.light([x, 0, 3]);
   f.viewpoint(control, "operator");
   for (const y of [0, 1]) {
     f.block(M.window).at([-4, y, 0]);

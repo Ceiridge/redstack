@@ -21,7 +21,7 @@
  * output chests are full.
  */
 
-import { B, type ComponentBuilder, M, type Vec3, assembly, component, withDefault } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, component, operatorArea, withDefault } from "@redstack/core";
 import { FlatStream, TorchClock, crafterSetup, inputLift, meteredHold } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
@@ -151,19 +151,8 @@ function placeCore(f: ComponentBuilder, cells: number) {
 const DROPPERS = 4;
 
 export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
-  const probe = assembly("probe", (p) => void placeCore(p, cells)).resolve();
-  const taken = new Set([...probe.blocks.keys(), ...probe.clear.keys()]);
   const { last, chestXs, paper, nuggets, tags } = placeCore(f, cells);
-  const place = (p: Vec3, block: ReturnType<typeof B.glass>) => {
-    if (taken.has(p.join(","))) return;
-    taken.add(p.join(","));
-    f.block(block).at(p);
-  };
-  const occupy = (build: (p: ComponentBuilder) => void) => {
-    const a = assembly("probe", (p) => void build(p)).resolve();
-    for (const k of [...a.blocks.keys(), ...a.clear.keys()]) taken.add(k);
-    build(f);
-  };
+  const { place, occupy, floor } = operatorArea(f);
   const dust = (p: Vec3) => {
     f.block(B.of("minecraft:redstone_wire")).at(p);
     f.block(stone()).at([p[0], p[1] - 1, p[2]]);
@@ -249,7 +238,7 @@ export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
     outputs.push([x, FLOOR + 1, -5], [x, FLOOR + 1, -4]);
   }
   // Floor of the operating area
-  for (let x = -13; x <= 3; x++) for (let z = -5; z <= 8; z++) place([x, FLOOR, z], f.materialBlock(SMOOTH_FLOOR));
+  floor([-13, FLOOR, -5], [3, 8], SMOOTH_FLOOR);
 
   const paperChests = Array.from({ length: DROPPERS }, (_, i): Vec3 => [paperChest[0], paperChest[1], paperChest[2] + i]);
   const nuggetChests = Array.from({ length: DROPPERS }, (_, i): Vec3 => [nuggetChest[0], nuggetChest[1], nuggetChest[2] - i]);

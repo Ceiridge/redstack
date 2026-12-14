@@ -180,6 +180,27 @@ describe("free instances in components", () => {
 });
 
 describe("mirroring", () => {
+  it("finds the only valid reflection, preserves its ports and respects relative constraints on repeated solves", () => {
+    const Part = component({ name: "Arm" }, c => {
+      c.block(B.hopper().outputTo("east")).at([1, 0, 0]);
+      c.output("out", [2, 0, 0]);
+    });
+    const farm = assembly("arms", f => {
+      const anchor = f.add(Store).at([0, 1, 0]);
+      f.block(B.stone()).at([1, 0, 0]);
+      f.layout({ maxSize: [4, 2, 1], maxBlocks: 4 });
+      f.add(Part).free({ mirror: true, below: anchor, near: anchor, maxDistance: 1, rotations: [0],
+        within: { min: [-1, 0, 0], max: [1, 1, 0] } }).to(Store);
+    });
+    for (let i = 0; i < 2; i++) {
+      const a = farm.resolve();
+      assert.equal(a.blocks.get("-1,0,0")?.block.props.facing, "west");
+      assert.equal(a.blocks.get("-2,0,0")?.block.id, "minecraft:chest");
+      assert.ok(a.diagnostics.some(d => d.code === "layout" && d.message.includes("Mirrored")));
+    }
+    farm.layout({ maxSize: [2, 2, 1] });
+    assert.ok(farm.resolve().diagnostics.some(d => d.code === "layout-failed"));
+  });
   it("mirrors block states east ↔ west, including handedness and 16-step rotation", () => {
     const m = (id: string, props: Record<string, string | number | boolean>) => mirrorBlock({ id, props }).props;
     assert.deepEqual(m("minecraft:oak_stairs", { facing: "east", shape: "inner_left", half: "bottom" }), { facing: "west", shape: "inner_right", half: "bottom" });

@@ -148,11 +148,28 @@ export class Assembly extends ComponentBuilder {
     // Frames last: they hang only in cells that stay empty, decoration included
     if (chosen === null || chosen === undefined) {
       if (options.decor) throw new Error("Decoration uses a palette's blocks: choose a palette too.");
-      return withFrames(resolved);
+      return this.#checkLimits(withFrames(resolved));
     }
     const palette = typeof chosen === "string" ? paletteNamed(chosen) : chosen;
     const styled = applyPalette(resolved, palette);
-    return withFrames(options.decor ? applyDecor(styled, palette, options.decor === true ? {} : options.decor) : styled);
+    return this.#checkLimits(withFrames(options.decor ? applyDecor(styled, palette, options.decor === true ? {} : options.decor) : styled));
+  }
+
+  #checkLimits(a: ResolvedAssembly): ResolvedAssembly {
+    const { maxSize, maxBlocks, maxFrames } = this.layoutLimits;
+    if (!maxSize && maxBlocks === undefined && maxFrames === undefined) return a;
+    const diagnostics = [...a.diagnostics];
+    const check = (what: string, value: number, limit?: number) => {
+      if (limit !== undefined && value > limit) diagnostics.push({ severity: "error", code: "layout-budget",
+        message: `${a.name}: ${what} ${value} exceeds ${limit}. Reduce the layout or raise the limit.` });
+    };
+    check("blocks", a.blocks.size, maxBlocks);
+    check("frames", a.frames?.length ?? 0, maxFrames);
+    if (maxSize) {
+      const { min, max } = bounds(a);
+      maxSize.forEach((n, i) => check("XYZ"[i]!, max[i]! - min[i]! + 1, n));
+    }
+    return { ...a, diagnostics };
   }
 }
 

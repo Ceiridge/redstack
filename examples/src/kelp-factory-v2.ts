@@ -4,7 +4,7 @@
  * block columns leave at its bottom.
  */
 
-import { B, type ComponentBuilder, M, type Vec3, assembly, component, groupCells, hopperItemsPerHour, mirrored, withDefault } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, component, groupCells, hopperItemsPerHour, mirrored, operatorArea, withDefault } from "@redstack/core";
 import { FastShulkerLoader, FlatStream, KelpStemRow, SmokerStack, TapLane, inputLift } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
@@ -233,22 +233,11 @@ function placeFactoryCore(f: ComponentBuilder, modules: number, pitch: number) {
  */
 export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PITCH): FactoryCells {
   // The lifts, shafts and the floor go into the cells the rest leaves free
-  const probeCore = assembly("probe", (p) => void placeFactoryCore(p, modules, pitch)).resolve();
-  const taken = new Set([...probeCore.blocks.keys(), ...probeCore.clear.keys()]);
   const { start, boxStart, fuelY, fuelZ, chestXs, bone, charcoal, empty, full } = placeFactoryCore(f, modules, pitch);
-  const place = (p: Vec3, block: ReturnType<typeof B.glass>) => {
-    if (taken.has(p.join(","))) return;
-    taken.add(p.join(","));
-    f.block(block).at(p);
-  };
-  const occupy = (build: (p: ComponentBuilder) => void) => {
-    const probe = assembly("probe", (p) => void build(p)).resolve();
-    for (const k of [...probe.blocks.keys(), ...probe.clear.keys()]) taken.add(k);
-    build(f);
-  };
+  const { core, place, occupy, floor } = operatorArea(f);
   // Overflow chests: a hopper right under each lane's overflow drop, so no long waterfall forms
   const overflow: Vec3[] = [];
-  for (const i of probeCore.instances.values()) {
+  for (const i of core.instances.values()) {
     const o = i.ports.get("overflow");
     if (!o || !i.id.startsWith("TapLane")) continue;
     const [x, y, z] = o.absCells[0]!;
@@ -278,7 +267,7 @@ export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PIT
   const boxDrop = inputLift(f, occupy, place, [boxStart - 1, LOADER_Y + 3, LOADER_Z - 5], "minecraft:shulker_box", "north", FLOOR, 0,
     { to: empty.port("in"), perHour: 7 * modules });
   // The floor of the operating area
-  for (let x = boxStart - 4; x <= OUTPUT_END + 8; x++) for (let z = -11; z <= 19; z++) place([x, FLOOR, z], f.materialBlock(SMOOTH_FLOOR));
+  floor([boxStart - 4, FLOOR, -11], [OUTPUT_END + 8, 19], SMOOTH_FLOOR);
   f.note(`Drop bone blocks here: about 13,000 per module and hour. The hopper chains to the presses hold ${(8_192 * modules).toLocaleString("en-US")} before the last press gets any.`, boneDrop);
   f.note(`Drop charcoal here: about 13,000 per module and hour. The fuel hoppers fill from the top layers down: the lowest smokers run only after a first fill of about ${(109_056 * modules).toLocaleString("en-US")} (the buffer check reports it).`, charcoalDrop);
   f.note(`Drop empty shulker boxes here. Each loader keeps 19 as a buffer, filled in order from the west: first fill ${19 * modules} boxes, then about 7 per module and hour.`, boxDrop);
