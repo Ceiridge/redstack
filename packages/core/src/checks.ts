@@ -11,14 +11,18 @@ import { type CrosstalkWorld, describeCrosstalk, findCrosstalk } from "./crossta
 import { dustConnections, isContainer } from "./routing.js";
 import { checkExtent } from "./extent.js";
 import { checkLabels } from "./labels.js";
+import { checkInventories, chestJoin } from "./inventory-checks.js";
 import { checkStyle } from "./style-checks.js";
 import { checkTiming } from "./timing.js";
 import { type CheckMechanics, checkDustStairs, checkLids, checkPistons, checkPulses } from "./mechanics-checks.js";
 
+export { checkInventories };
+export { checkHopperLocks } from "./hopper-locks.js";
+
 export interface CheckOptions {
   /** Enables block-state and material checks */
   readonly registry?: BlockRegistry;
-  /** Enables the piston and pulse checks (mechanics-checks.ts): the game tables, e.g. `mechanicsFor(a.env.minecraft)` from @redstack/mechanics */
+  /** Game tables for pistons, pulses, lids and redstone conduction, e.g. `mechanicsFor(a.env.minecraft)` from @redstack/mechanics */
   readonly mechanics?: CheckMechanics;
 }
 
@@ -39,6 +43,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkCrosstalk(a),
     ...checkSupport(a),
     ...checkChestPairs(a),
+    ...checkInventories(a, options),
     ...checkVibrations(a, options.registry),
     ...checkExtent(a),
     ...checkLoneDust(a),
@@ -72,9 +77,6 @@ export function checkSupport(a: ResolvedAssembly): Diagnostic[] {
   return out;
 }
 
-const CLOCKWISE: Readonly<Record<string, Dir>> = { north: "east", east: "south", south: "west", west: "north" };
-const COUNTER_CLOCKWISE: Readonly<Record<string, Dir>> = { north: "west", west: "south", south: "east", east: "north" };
-
 /**
  * Double chests whose halves do not join: a `left` half joins the chest clockwise of its facing, a `right` half the
  * one counter-clockwise (vanilla `ChestBlock.getConnectedDirection`). The partner must be the same block, face the
@@ -84,13 +86,10 @@ const COUNTER_CLOCKWISE: Readonly<Record<string, Dir>> = { north: "west", west: 
 export function checkChestPairs(a: ResolvedAssembly): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const b of a.blocks.values()) {
-    const type = b.block.props["type"];
-    const facing = String(b.block.props["facing"]);
-    if (!/(^|:)(trapped_)?chest$/.test(b.block.id) || (type !== "left" && type !== "right") || !CLOCKWISE[facing]) continue;
-    const toward = (type === "left" ? CLOCKWISE : COUNTER_CLOCKWISE)[facing]!;
-    const other = a.blocks.get(key(add(b.pos, DIR_VECTORS[toward])));
-    const fits = other && other.block.id === b.block.id && other.block.props["facing"] === facing && other.block.props["type"] === (type === "left" ? "right" : "left");
-    if (fits) continue;
+    const join = chestJoin(a, b);
+    if (!join || join.partner) continue;
+    const { toward } = join;
+    const { type, facing } = b.block.props;
     out.push({
       severity: "error",
       code: "chest-pair",
