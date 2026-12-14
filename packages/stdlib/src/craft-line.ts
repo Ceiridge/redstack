@@ -1,4 +1,5 @@
 import { B, M, type Vec3, component, hopperItemsPerHour, mirrored, operatorArea } from "@redstack/core";
+import { itemFacts } from "@redstack/mechanics";
 import type { FarmMachine } from "./farm.js";
 import { Chest, DoubleChest, SupplyChest } from "./logistics.js";
 import { Crafter, type Recipe, disabledSlots } from "./processing.js";
@@ -8,7 +9,8 @@ export function craftLine(recipe: Recipe): FarmMachine {
   const [item] = new Set(Object.values(recipe.key));
   const input = 9 - disabledSlots(recipe).length;
   const output = recipe.count ?? 1;
-  if (!item || Object.values(recipe.key).some(id => id !== item) || !input || !Number.isInteger(output) || output < 1 || output > input) {
+  if (!item || Object.values(recipe.key).some(id => id !== item) || !input || !Number.isInteger(output) || output < 1 || output > input ||
+      itemFacts(item).maxStackSize !== 64 || itemFacts(recipe.result).maxStackSize !== 64) {
     throw new Error("Choose one stackable ingredient and a recipe that fits one output hopper.");
   }
   return function* (request, env) {
@@ -39,7 +41,7 @@ export function craftLine(recipe: Recipe): FarmMachine {
         };
         const positions = Array.from({ length: count }, (_, i) => origin(i));
         const xs = positions.map(p => p[0]);
-        const left = Math.min(...xs), right = Math.max(...xs);
+        const left = columns === 1 ? -1 : Math.min(...xs), right = Math.max(...xs);
         yield {
           name: `${count}-lanes-${levels}-levels-gap-${gap}`, packing: "loose",
           inputs: [{ item, perHour: feed * count, slots: count * (double ? 54 : 27) }],
@@ -50,7 +52,8 @@ export function craftLine(recipe: Recipe): FarmMachine {
             f.contract({ startup: "Load the ingredients, then release the feed levers.", full: "spill", endpoints: {} });
             positions.forEach((p, i) => f.add((i % columns) % 2 ? reflected : lane).at(p));
             const area = operatorArea(f);
-            for (let n = 0; n < levels; n++) area.floor([left, 5 * n - 2, 2], [right, 2]);
+            // Larger banks need a path around the reference droppers between pairs.
+            for (let n = 0; n < levels; n++) area.floor([left, 5 * n - 2, 2], [right, columns > 2 ? 3 : 2]);
             f.note("Stock the upper chests. Release each lever to start. Pause and empty the lower chests before they fill.");
           },
         };

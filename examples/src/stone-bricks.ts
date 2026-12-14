@@ -15,9 +15,17 @@ export function brickPlan(perHour: number) {
 export const plan = brickPlan(18_000);
 export const single = () => brickPlan(9_000).design;
 export const wide = () => plan.ranked.at(-1)!.design;
-export const scenarios = commission(plan.design.resolve(), {
-  durationTicks: 12_000, warmupTicks: 400, sampleEveryTicks: 400,
-  minimum: { "minecraft:stone_bricks": 17_900 }, clean: true,
-  operator: { at: plan.operator! },
-}).suite;
+function trials(layout: typeof plan.ranked[number], minimum: number, name: string) {
+  return commission(layout.design.resolve(), {
+    name, durationTicks: 12_000, warmupTicks: 400, sampleEveryTicks: 400,
+    minimum: { "minecraft:stone_bricks": minimum }, clean: true,
+    operator: { at: layout.operator! },
+  }).suite;
+}
+export const scenarios: ReturnType<typeof trials> = {
+  ...trials(plan, 17_900, "stone-bricks"),
+  single: () => trials(brickPlan(9_000), 8_950, "stone-bricks-single").production!(),
+  "single-operator": () => trials(brickPlan(9_000), 8_950, "stone-bricks-single").operator!(),
+  wide: () => trials(plan.ranked.at(-1)!, 17_900, "stone-bricks-wide").production!(),
+};
 export default plan.design;

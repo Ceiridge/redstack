@@ -18,7 +18,7 @@
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { DIR_VECTORS, type Dir, type ItemFrame, type ResolvedAssembly, type Vec3, add, blockEntitySnbt, bounds, formatBlock, framePosition, key, sub } from "@redstack/core";
+import { type ItemFrame, type ResolvedAssembly, type Vec3, add, blockEntitySnbt, bounds, formatBlock, framePosition, key, sub, useAim } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import {
   type Action,
@@ -872,19 +872,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     if (this.#opts.noFakePlayer) return this.#switchLever(server, a, at);
     const bot = this.#opts.botName;
     const [fx, fy, fz] = this.#opts.origin.map((o, i) => o + from[i]!) as [number, number, number];
-    // Aim at the part of the block that is there: a floor lever is a few pixels high, and a ray to the cell's
-    // centre hit the block above it first (name-tag-factory-2 on Fabric: the nugget clock's lever under a lane wall)
-    const props = a.blocks.get(key(at))?.block.props ?? {};
-    const face = String(props["face"] ?? "");
-    const dy = face === "floor" ? 0.15 : face === "ceiling" ? 0.85 : 0.5;
-    // A wall button or lever sits against the block behind it: aim at that side of the cell, not at its middle
-    // (a ray to the middle passed under a wall button)
-    const facing = String(props["facing"] ?? "");
-    const back = face === "wall" && facing in DIR_VECTORS ? DIR_VECTORS[facing as Dir].map((v) => -v * 0.4375) : [0, 0, 0];
-    // … and at its edge nearest the player, so a ray from the side passes under a block above it
-    const near = face === "wall" ? [0, 2].map((i) => Math.sign(from[i]! - at[i]!) * (back[i] === 0 ? 0.15 : 0)) : [0, 0];
-    const shift = [back[0]! + near[0]!, back[1]!, back[2]! + near[1]!];
-    const [tx, ty, tz] = this.#opts.origin.map((o, i) => o + at[i]! + (i === 1 ? dy : 0.5) + shift[i]!) as [number, number, number];
+    const [tx, ty, tz] = add(this.#opts.origin, useAim(a, at, from));
     await server.ok(`tp ${bot} ${fx + 0.5} ${fy} ${fz + 0.5}`, /Teleported/);
     await server.command(`player ${bot} look at ${tx} ${ty} ${tz}`);
     await server.command(`player ${bot} use once`);

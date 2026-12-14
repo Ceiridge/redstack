@@ -9,7 +9,8 @@ import { fastShulkerLoaderScenario, smelterTrials } from "./scenarios.js";
 import { whitelistFullSpeed } from "./whitelist-scenarios.js";
 
 it("selects capacity, orientation and service access together", () => {
-  assert.equal(brickPlan(9000).blocks, 24);
+  assert.equal(brickPlan(9000).blocks, 25);
+  assert.deepEqual(brickPlan(9000).operator, [-1, -1, 2]);
   assert.equal(plan.rates["minecraft:stone_bricks"], 18000);
   assert.deepEqual(plan.ranked.map(r => r.blocks), [50, 51, 52]);
   assert.deepEqual(plan.operator, [-2, -1, 2]);
@@ -44,6 +45,7 @@ it("tests the installed controls and excludes a missing feed until refill", () =
   const s = scenarios.production!();
   assert.equal(s.actions.filter(a => a.type === "use").length, 2);
   assert.ok(s.actions.every(a => a.type !== "use" || a.from === plan.operator));
+  assert.ok(s.requires.includes("fake-player"));
   assert.equal(scenarios.operator!().actions.length, 4);
   assert.ok(scenarios["chunk-reload"]!().requires.includes("chunk-reload"));
   const { suite } = smelterTrials();

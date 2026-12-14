@@ -2,7 +2,7 @@ import { type ResolvedAssembly, flatten } from "./assembly.js";
 import { B, type BlockSpec } from "./blocks.js";
 import { behaviourOf } from "./block-classes.js";
 import { type ComponentBuilder } from "./component.js";
-import { type Vec3, add, key } from "./geometry.js";
+import { DIR_VECTORS, type Vec3, add, isDir, key } from "./geometry.js";
 import { M, type MaterialSlot } from "./materials.js";
 
 /** Snapshot placement, including generated transport. Refresh after adding machinery. */
@@ -38,6 +38,34 @@ export function operatorArea(f: ComponentBuilder) {
   return { core, occupy, place, floor, light };
 }
 
+/** Share the survival click point with the game backend. Wall controls sit against their support. */
+export function useAim(a: ResolvedAssembly, at: Vec3, from: Vec3): Vec3 {
+  const { face, facing } = a.blocks.get(key(at))?.block.props ?? {};
+  const dy = face === "floor" ? 0.15 : face === "ceiling" ? 0.85 : 0.5;
+  const side = face === "wall" && typeof facing === "string" && isDir(facing) ? DIR_VECTORS[facing] : undefined;
+  const shift = (i: 0 | 2) => !side ? 0 : side[i] ? -side[i] * 0.4375 : Math.sign(from[i] - at[i]) * 0.15;
+  return add(at, [0.5 + shift(0), dy, 0.5 + shift(2)]);
+}
+
+/** Split the ray at the edges of the hopper rim. The opening above the basin stays clear. */
+function hitsRim(eye: Vec3, d: readonly number[], cell: Vec3, start: number, end: number) {
+  const cuts = [start, end];
+  for (const axis of [0, 1, 2] as const) {
+    if (!d[axis]) continue;
+    for (const edge of axis === 1 ? [10, 11] : [2, 14]) {
+      const t = (cell[axis] + edge / 16 - eye[axis]) / d[axis]!;
+      if (t > start && t < end) cuts.push(t);
+    }
+  }
+  cuts.sort((a, b) => a - b);
+  for (let i = 1; i < cuts.length; i++) {
+    const t = (cuts[i - 1]! + cuts[i]!) / 2;
+    const pos = (axis: 0 | 1 | 2) => (eye[axis] + d[axis]! * t - cell[axis]) * 16;
+    if (pos(1) >= 10 && (pos(1) < 11 || pos(0) < 2 || pos(0) > 14 || pos(2) < 2 || pos(2) > 14)) return true;
+  }
+  return false;
+}
+
 /** Search a connected single-level aisle. Partial blocks still need the in-game click test. */
 export function operatorSpot(a: ResolvedAssembly, opts: {
   entry: Vec3; targets: readonly (Vec3 | { aim: Vec3 })[]; reach?: number; avoidPickup?: readonly Vec3[]; standingSpace?: readonly [number, number];
@@ -56,7 +84,8 @@ export function operatorSpot(a: ResolvedAssembly, opts: {
     if (!b || (b.id.endsWith("chest") && behaviourOf(at(add(p, [0, 1, 0]))?.id ?? "")?.class === "opaque")) {
       throw new Error(`Check the target and chest lid at ${key(p)}.`);
     }
-    return { cell: key(p), end };
+    const control = !("aim" in target) && (b.id === "minecraft:lever" || b.id.endsWith("_button"));
+    return { cell: key(p), aim: (from: Vec3) => control ? useAim(a, p, from) : end };
   });
   const queue = [opts.entry], seen = new Set<string>();
   let best: Vec3 | undefined, cost = Infinity;
@@ -69,7 +98,8 @@ export function operatorSpot(a: ResolvedAssembly, opts: {
     for (let x = 0; x < width; x++) for (let z = 0; z < depth; z++) fits &&= clear(add(p, [x, 0, z]));
     if (!fits) continue;
     const eye = add(p, [0.5, 1.62, 0.5]);
-    const distances = targets.map(({ cell, end }) => {
+    const distances = targets.map(({ cell, aim }) => {
+      const end = aim(p);
       const d = end.map((v, i) => v - eye[i]!);
       const length = Math.hypot(...d);
       if (length > (opts.reach ?? 4.5)) return Infinity;
@@ -85,7 +115,9 @@ export function operatorSpot(a: ResolvedAssembly, opts: {
         const t = (crossings[j]! + crossings[j - 1]!) / 2;
         const k = eye.map((v, i) => Math.floor(v + d[i]! * t)).join();
         if (k === cell) break;
-        if (behaviourOf(a.blocks.get(k)?.block.id ?? "")) return Infinity;
+        const hit = a.blocks.get(k);
+        if (hit && (behaviourOf(hit.block.id) || (hit.block.id === "minecraft:hopper" &&
+            hitsRim(eye, d, hit.pos, crossings[j - 1]!, crossings[j]!)))) return Infinity;
       }
       return length;
     });

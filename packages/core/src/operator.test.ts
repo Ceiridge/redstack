@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { B, assembly, operatorArea, operatorSpot } from "./index.js";
+import { B, assembly, operatorArea, operatorSpot, useAim } from "./index.js";
+
+it("routes the lever click past a hopper rim instead of opening the hopper", () => {
+  const target = [-1, 1, 0] as const;
+  const a = assembly("click", f => {
+    f.block(B.of("lever", { face: "wall", facing: "south", powered: true })).at(target);
+    f.block(B.hopper().outputTo("down")).at([0, 0, 1]);
+    operatorArea(f).floor([-1, -2, 2], [0, 2]);
+  }).resolve();
+  assert.deepEqual(useAim(a, target, [0, -1, 2]), [-0.35, 1.5, 0.0625]);
+  assert.deepEqual(operatorSpot(a, { entry: [0, -1, 2], targets: [target] }), [-1, -1, 2]);
+  assert.throws(() => operatorSpot(a, { entry: [0, -1, 2], targets: [target], avoidPickup: [[-2, 0, 2]] }), /reachable/);
+});
 
 it("fills around a reserved shaft and reaches a chest without walking through it or collecting drops", () => {
   const farm = assembly("walk", f => {
