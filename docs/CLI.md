@@ -108,8 +108,16 @@ Use `release` for a fresh test of the settled file.
 pnpm redstack test water-composter
 pnpm redstack test stone-bricks production operator
 pnpm redstack compare station hub
+pnpm redstack compare all craft:golden_apple --density --top --market out/latest.csv
 pnpm redstack release hub hub2-hour hub2-operator --settle -o out/release
 ```
+
+`compare all` includes the production catalog and any extra designs you name.
+`--density` ranks by hourly profit after inputs divided by the full box volume,
+including reserved cells. An unavailable input leaves the score blank in JSON.
+Service time uses the earliest of scheduled visits, full outputs and empty
+declared input bins. This assumes primed machines and balanced feeds. A cold
+start also takes stock to fill the internal buffers.
 
 `release` checks palettes and reads back the exported schematic.
 It runs the scenarios and writes a viewer and `release.json`.

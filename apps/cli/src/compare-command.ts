@@ -8,7 +8,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { type ResolvedAssembly, extentReport, manualFields } from "@redstack/core";
+import { type ResolvedAssembly, extentReport, interfaces, key, manualFields } from "@redstack/core";
 import { type Quote, evaluatePlan } from "@redstack/economy";
 import { type FlowAnalysis, analyzeFlow } from "@redstack/flow";
 import { StaticPriceSource } from "@redstack/market-static";
@@ -20,6 +20,7 @@ export interface CompareRow {
   readonly errors?: readonly string[];
   readonly outputs: Readonly<Record<string, number>>;
   readonly profitPerHour?: number;
+  readonly profitPerVolume?: number;
   readonly buildCost?: number;
   readonly paybackHours?: number;
   readonly blocks: number;
@@ -27,7 +28,7 @@ export interface CompareRow {
   readonly handSteps: number;
   readonly box: readonly [number, number, number];
   readonly volume: number;
-  /** Hours to scheduled service or the first full storage, whichever is earlier. */
+  /** Hours to scheduled service, empty supplies or full output, whichever is earliest. */
   readonly unattendedHours: number;
   /** No other candidate is at least as good on profit, blocks and volume and better on one */
   readonly pareto: boolean;
@@ -35,6 +36,7 @@ export interface CompareRow {
 
 export interface CompareOptions {
   readonly json: boolean;
+  readonly density?: boolean;
   readonly prices?: string;
   readonly market?: string;
   readonly top?: boolean;
@@ -63,17 +65,38 @@ export interface BuildFigures {
   /** The box to dig out: blocks and cells kept clear */
   readonly box: readonly [number, number, number];
   readonly volume: number;
-  /** Hours to scheduled service or the first full storage, whichever is earlier. */
+  /** Hours to scheduled service, empty supplies or full output, whichever is earliest. */
   readonly unattendedHours: number;
 }
 
 export function buildFigures(assembly: ResolvedAssembly, flow: FlowAnalysis = analyzeFlow(assembly)): BuildFigures & {
-  readonly process: ReturnType<typeof processFromAssembly>; readonly outputHours: number;
+  readonly process: ReturnType<typeof processFromAssembly>; readonly outputHours: number; readonly serviceReason?: string;
 } {
   const process = processFromAssembly(assembly, { flow });
   const extent = extentReport(assembly);
   const outputHours = Math.min(Infinity, ...flow.sinks.map((x) => x.hoursToFull));
   const service = assembly.instances.get(assembly.name)?.template.contract?.service;
+  let unattendedHours = Math.min(outputHours, service?.hours ?? Infinity);
+  let serviceReason = service && service.hours <= outputHours ? service.reason : undefined;
+  // Steady state, with primed hoppers. Count each declared input bin once
+  // even when a parent exposes the same cells as a child.
+  const stock = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const { endpoints } of interfaces(assembly)) for (const { spec, cells } of endpoints) {
+    if (!("slots" in spec) || spec.role === "delivery") continue;
+    for (const cell of cells) {
+      if (seen.has(key(cell))) continue;
+      seen.add(key(cell));
+      stock.set(spec.item, (stock.get(spec.item) ?? 0) + spec.slots * (spec.stack ?? 64));
+    }
+  }
+  for (const [item, count] of stock) {
+    const rate = process.inputsPerHour[item];
+    if (rate && count / rate < unattendedHours) {
+      unattendedHours = count / rate;
+      serviceReason = `Refill ${item} (${count} items in declared bins).`;
+    }
+  }
   return {
     process,
     outputs: process.outputsPerHour,
@@ -82,7 +105,7 @@ export function buildFigures(assembly: ResolvedAssembly, flow: FlowAnalysis = an
     handSteps: [...assembly.blocks.values()].filter((b) => b.block.items?.length || manualFields(b.block).length).length,
     box: [0, 1, 2].map((i) => extent.max[i]! - extent.min[i]! + 1) as unknown as [number, number, number],
     volume: extent.volume,
-    outputHours, unattendedHours: Math.min(outputHours, service?.hours ?? Infinity),
+    outputHours, unattendedHours, serviceReason,
   };
 }
 
@@ -94,6 +117,7 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
   if (sheet) quotes = volumeQuotes(sheet, !!o.top);
   else if (o.prices) quotes = await StaticPriceSource.fromPath(o.prices, o.fee ?? 0).quotes(items);
 
+  if (o.density && !quotes) throw new Error("Supply --market or --prices to compare profit per cubic block.");
   const rows = evaluated.map((e): Omit<CompareRow, "pareto"> => {
     const money = quotes
       ? evaluatePlan(
@@ -107,6 +131,7 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
       name: e.name,
       outputs: e.outputs,
       ...(errors?.length ? { errors } : money ? { profitPerHour: money.profitPerHour,
+        ...(e.volume > 0 && { profitPerVolume: money.profitPerHour / e.volume }),
         ...(complete && { buildCost: money.buildCostValue, paybackHours: money.paybackHours }) } : {}),
       blocks: e.blocks,
       handSteps: e.handSteps,
@@ -118,15 +143,17 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
   const valid = rows.filter(r => !r.errors);
   const front = paretoFront(valid);
   const result: CompareRow[] = rows.map(r => ({ ...r, pareto: front[valid.indexOf(r)] ?? false }));
+  if (o.density) result.sort((a, b) => (b.profitPerVolume ?? -Infinity) - (a.profitPerVolume ?? -Infinity));
   if (o.json) {
     console.log(JSON.stringify(result, null, 2));
     return result;
   }
   const n = (x: number) => (Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "never");
-  const head = ["", "candidate", "output per hour", ...(quotes ? ["profit/h", "build cost", "payback"] : []), "service by", "blocks", "by hand", "box"];
+  const head = ["", "candidate", ...(o.density ? ["profit/h/m³"] : []), "output per hour", ...(quotes ? ["profit/h", "build cost", "payback"] : []), "service by", "blocks", "by hand", "box"];
   const lines = result.map((r) => [
     r.pareto ? "*" : "",
     r.name,
+    ...(o.density ? [r.profitPerVolume?.toFixed(2) ?? "unavailable"] : []),
     Object.entries(r.outputs).map(([item, v]) => `${n(v)} ${item.replace(/^minecraft:/, "")}`).join(", "),
     ...(quotes ? [r.profitPerHour === undefined ? "unavailable" : n(r.profitPerHour), r.buildCost === undefined ? "unknown" : n(r.buildCost),
       r.paybackHours === undefined ? "unknown" : Number.isFinite(r.paybackHours) ? `${r.paybackHours.toFixed(1)} h` : "never"] : []),

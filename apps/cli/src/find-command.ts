@@ -235,7 +235,7 @@ export async function findCommand(paths: string[], o: Options) {
     const { process, design } = await checkedFarm(path);
     if (farms.some(f => f.id === process.id)) throw new Error(`Duplicate design ${process.id}.`);
     farms.push(process);
-    const { blocks, box, volume, unattendedHours, outputHours } = buildFigures(design);
+    const { blocks, box, volume, unattendedHours, outputHours, serviceReason } = buildFigures(design);
     // Some builds need planting after the water has settled. Charge those
     // placements once even when they are absent from the schematic.
     const setupPlacements = [...design.instances.values()].some(i => i.template.groups?.has("setupPlacements"))
@@ -244,7 +244,7 @@ export async function findCommand(paths: string[], o: Options) {
     const serviceHours = unattendedHours / l.uptime;
     layouts.push({ id: process.id, blocks: blocks + setupPlacements, setupPlacements, box, volume, area: box[0] * box[2],
       basis: "assembly", outputHours: outputHours / l.uptime, serviceHours, visitsPerHour: 1 / serviceHours,
-      measuredPickup: service?.measuredPickup, serviceReason: service && service.hours <= outputHours ? service.reason : undefined });
+      measuredPickup: service?.measuredPickup, serviceReason });
   }
   const base = siteMarket(quotes, l.share);
   const project = { size: footprint(game, o.ideas ? undefined : calibration, new Map(layouts.map(x => [x.id, x]))), prefs: preferences(o),

@@ -126,6 +126,7 @@ export async function run(cmd: Command, target: string, rest: string[], values: 
     }
     await compareCommand(candidates, {
       json: values.json ?? false,
+      density: values.density ?? false,
       ...(values.prices ? { prices: values.prices } : {}),
       ...(values.market ? { market: values.market } : {}),
       top: values.top ?? false,

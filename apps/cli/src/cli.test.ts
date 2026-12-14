@@ -77,6 +77,30 @@ it("fits the carving station, three-layer shuttle and shears line around one ope
   assert.deepEqual(placementConflicts(placements), []);
 });
 
+it("ranks by net profit per enclosing volume and limits service by the first empty input", {
+  skip: !process.env.REDSTACK_GAME_JAR && "Set REDSTACK_GAME_JAR to the 26.3 game JAR.",
+}, () => {
+  const dir = mkdtempSync(join(tmpdir(), "redstack-density-"));
+  try {
+    writeFileSync(join(dir, "market.csv"), [
+      "item,worth,order_price,order_open,order_per_day",
+      "paper,,425,100000,500000", "gold_ingot,15,2200,100000,480000",
+      "apple,,2000,100000,48000", "golden_apple,,22400,5000,48000",
+    ].join("\n"));
+    const rows = JSON.parse(cli(["compare", "sugar-cane-shuttle#packed", "craft:golden_apple", "station",
+      "--density", "--top", "--market", "market.csv", "--json"], dir));
+    assert.equal(rows[0].name, "craft:golden_apple");
+    assert.ok(rows[0].profitPerHour < rows[1].profitPerHour);
+    assert.equal(rows[0].profitPerVolume, 2408000 / (8 * 10 * 17));
+    assert.equal(rows[0].unattendedHours, 54 * 64 / 8000);
+    assert.equal(rows[1].unattendedHours, 5);
+    assert.equal(rows[2].profitPerVolume, undefined);
+    assert.ok(rows[2].errors.length);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it("compares the full catalog, a shared smoker workshop and finite orders against the same market", {
   skip: !process.env.REDSTACK_GAME_JAR && "Set REDSTACK_GAME_JAR to the 26.3 game JAR.",
 }, () => {

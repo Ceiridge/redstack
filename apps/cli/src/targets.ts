@@ -68,6 +68,10 @@ async function suite(input: string, names: string[]) {
 export async function targets(cmd: Command, input: string, args: string[], values: Options) {
   let target = input, rest = args;
   if (cmd === "find" && input === "all" && values.ideas) return { target: "", rest: [] };
+  if (cmd === "compare" && input === "all") {
+    const paths = [...production, ...args].map(moduleTarget);
+    return { target: paths[0]!, rest: paths.slice(1) };
+  }
   if (cmd === "profit" && values.all || cmd === "find" && input === "all") {
     const paths = production.map(moduleTarget);
     return { target: paths[0]!, rest: paths.slice(1) };
