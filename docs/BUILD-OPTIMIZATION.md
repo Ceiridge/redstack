@@ -25,7 +25,8 @@ pnpm redstack trim trim-demo production --backend fabric --limit 2 --tolerance 0
 
 Each phase runs twice for 200 ticks. Every run must deliver exactly 16 stone. A Fabric sprint can take one extra tick. The 0.5% rate allowance covers that tick without relaxing the item count. This batch tests delivery rather than sustained throughput.
 
-The local simulator test checks both accepted edits. The preview has three blocks: two chests and one hopper. Use `--limit 1` for the shortcut alone.
+Both mc-tick and Fabric 26.3 accepted the two edits. Each Fabric run delivered 16 stone.
+The preview has three blocks: two chests and one hopper. Use `--limit 1` for the shortcut alone.
 
 ## Select tests for your design
 

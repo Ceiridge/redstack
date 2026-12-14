@@ -36,6 +36,16 @@ See [planning from output targets](FARM-PLANNING.md).
 - [x] Compare built layouts with access and space limits.
 - [x] [Reuse verified passes](TEST-CACHE.md) during development.
 - [x] [Search parts and size transport lanes](CATALOG.md).
+- [x] Build [supply lanes and packing lines](INFRASTRUCTURE.md) from demand and ports.
+- [x] Generate [operator consoles](OPERATOR-CONSOLE.md) with a path and one standing position.
+- [x] Generate one-ingredient craft lines from the game grid. Test the exported line on Fabric.
+- [x] Check [drop paths](PHYSICAL-CHECKS.md) with evidence from earlier experiments.
+- [x] Generate stress tests for both loaders, their supply and the intake.
+- [x] Search routed console layouts within room limits.
+- [x] Simulate several products with shared queues and fuel.
+- [x] Isolate failures with short probes from the installed contracts.
+- [x] [Trim routes and blocks](BUILD-OPTIMIZATION.md) with two fresh checks per edit.
+- [x] Link physical findings to the experiments that explain them.
 
 See the [Fabric results and measurement fixes](experiments/farm-automation.md).
 
@@ -94,10 +104,12 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Market interface, static price source (any SMP), Donut module
 - [x] Optimizer: mixed-integer linear program (counts per farm and site, buy/sell per item, AFK sites ≤ accounts, mob cap, load budget, market limits, build cost over a horizon); own two-phase simplex + branch and bound, no dependency; matches brute force on random instances; `redstack optimize`
 - [x] Bridge: assembly + flow model → `Process` (`@redstack/planning`): outputs into storage, converter inputs from supply chests (`external`), build cost from the bill of materials, break-even price ratio; `redstack economy`
-- [x] Item values through every recipe and mechanic (`redstack market values|crafts|item`); loops create no value, so `--top` values settle (honey bottle ↔ honey block had grown to 10²⁴)
+- [x] Item values through [supported conversions](ECONOMY.md) with loop checks (`redstack market values|crafts|item`).
 - [x] Trade chains over several steps: buy, craft, craft, sell, with the cost at each step and the measured flow per hour (`redstack market chains`)
-- [ ] Hand crafting time per conversion run, to rank chains per hour of a player's work
-- [ ] Simulation distance: processes at one site must be loaded together
+- [x] Share hand time across recipe runs in a [workshop](WORKSHOP.md).
+- [x] Check simulation distance for farms with explicit world positions.
+- [x] Optimize profit with recipe choices, fuel, shared stations and finite market supply.
+- [ ] Model villager restocks and price changes. Measure idle fuel waste and transfer costs between sites.
 
 **Exit:** for a price list the optimizer proposes a plan that respects account and mob cap limits.
 

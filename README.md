@@ -72,6 +72,7 @@ The model predicts 351.9 bone meal/h. Three Fabric runs measured 352 ± 6.9.
 | Check a build or export a schematic | [Commands](docs/CLI.md) · [Fabric setup](packages/backend-fabric/README.md) · [Compare schematics](docs/NUCLEATION.md) |
 | Find out why a farm loses items | [Cactus collectors](docs/experiments/cactus.md) · [Water streams](docs/experiments/water-streams.md) |
 | Compare designs | [Rank variants and compare runs](docs/OPTIMIZATION.md) · [Build costs and profit](docs/ECONOMY.md) |
+| Decide what to sell or process | [Compare farms and plan a workshop](docs/WORKSHOP.md) |
 | Plan transport and placement | [Water routes and lifts](docs/designs/water-routing.md) · [Server settings and AFK coverage](docs/SERVER-PROFILES.md) |
 | Build redstone logic | [Gates, buses and timing](docs/LOGIC.md) · [Game mechanics](docs/MECHANICS.md) |
 | Contribute | [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/PLAN.md) · [Guidelines](AGENTS.md) · [Security](docs/SECURITY.md) |

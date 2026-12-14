@@ -20,7 +20,7 @@ economy                               (standalone: knows nothing about blocks)
 market-static ──> economy
 market-donut ──> economy, market-static   (other SMPs: their own market-* module)
 planning ──> core, flow, economy          (assembly → process)
-recipes ──> economy                       (game jar → conversions; game mechanics)
+recipes ──> economy, mechanics            (game jar → conversions and crafting grids)
 mechanics                                 (standalone: block, item, game event and timing tables
                                            generated from the running game, one module per version)
 
@@ -49,3 +49,4 @@ logic ──> core, mechanics, testing    (redstone logic: cells, gates in code,
 - **Rate model:** `produces` (or `output(…, { rate })`), `passes`, `stores`, `consumes` per component. `flow` computes from these.
 - **Scenario:** an assembly plus test world, duration, repeats, actions and expectations. Backends run it and return a `TestReport`.
 - **Process/site:** the economic view. Sites (AFK spots) have limited accounts and a shared mob cap.
+- **Workshop:** `economy` assigns farm counts and recipe runs to sites. Each site shares a time budget across recipes on the same equipment. The CLI maps selected recipes to [craft lines](FARM-PLANNING.md). The [workshop model](WORKSHOP.md) has no block coordinates.

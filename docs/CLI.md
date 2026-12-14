@@ -28,11 +28,36 @@ pnpm redstack diff stone-bricks stone-bricks#wide
 
 Use the [catalog](CATALOG.md) to compare transport options.
 `interfaces` prints the [installed machine roles](FARM-PLANNING.md) as JSON.
-`simulate` accepts a single-item assembly or a [JSON flow model](DYNAMIC-FLOW.md).
+`simulate` accepts assemblies with several products or a [JSON flow model](DYNAMIC-FLOW.md).
+Use `--stock` to set the starting inventory. Empty inputs stay empty until the model supplies them.
+
+```sh
+pnpm redstack simulate name-tag-hub --ticks 5000 --stock name-tag-hub-2.supply:minecraft:paper=60,name-tag-hub-2.supply:minecraft:copper_nugget=40
+pnpm redstack stress hub --list
+pnpm redstack trim trim-demo production -b mc-tick --limit 2
+```
+
+The simulation delivers 40 tags and leaves 20 paper.
+`stress` generates [physical tests](PHYSICAL-CHECKS.md) for the installed equipment.
+`trim` [tests physical edits](BUILD-OPTIMIZATION.md) against the original build.
 Use [repair](REPAIR.md) to isolate a fault and retest a change.
 Only `test` accepts [cached results](TEST-CACHE.md).
 `diff` accepts designs and schematic files. It shows the first 20 changes at their original coordinates.
 Use `--json` for all changes with inventory data. Use [--align](NUCLEATION.md) to compare a shifted copy.
+
+## Choose a farm and a recipe
+
+```sh
+pnpm redstack market coverage --all
+pnpm redstack profit --all --top
+pnpm redstack profit compact-moss cactus-farm --prices examples/prices/workshop.json
+pnpm redstack optimize examples/workshop.json
+pnpm redstack all craft:bone_block
+pnpm redstack list craft:shears
+```
+
+These commands read the Minecraft 26.3 server JAR. Set `REDSTACK_GAME_JAR` to its path or use the local Fabric setup.
+See [workshop planning](WORKSHOP.md) for supply limits and example results.
 
 ## Check and export
 
@@ -44,7 +69,7 @@ pnpm redstack all hub
 ```
 
 `all` writes the schematic, the HTML viewer and its JSON model. Use `build` for the schematic alone.
-Files go to `out/` by default. Hub and station previews go to `out/preview/` to protect the release copies.
+Files go to `out/` by default. Hub, station, console and `craft:` previews go to `out/preview/` to protect the release copies.
 Use `-o out/farm.schem` for Sponge format.
 Use `render` with `-o out/hub.html` or `-o out/hub.svg` for a viewer or a plan.
 Use `inspect farm.litematic -o out/farm.html` to examine a file you already have.

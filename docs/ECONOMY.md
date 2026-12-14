@@ -1,24 +1,25 @@
 # Economy: what is an item worth?
 
-`redstack market` rates items through every recipe and game mechanic. It answers two questions:
+`redstack market` rates items through the conversions below. It answers two questions:
 
 - What does an item cost at the cheapest? Buy it, or make it from cheaper items.
 - What does it bring at the most? Sell it, or turn it into something worth more first.
 
-`redstack economy` and `redstack optimize` rate farms (see [CONCEPTS.md](CONCEPTS.md)). This page covers the item side.
+`economy` and `compare` use direct sales. `profit` and `optimize` can add processing steps.
+See [workshop planning](WORKSHOP.md) for the limits on hourly profit.
 
 ## Data
 
 | Part | Source | Package |
 |---|---|---|
-| Recipes and item tags | Read from the game jar of the test server: crafting, smelting, blasting, smoking, campfire, stonecutting, smithing, rockets, brewing (potions as `potion{strength}`, three bottles per reagent, 1/20 blaze powder per brew). 1,993 recipes in 26.3. | `@redstack/recipes` |
+| Recipes and item tags | The server JAR supplies 2,038 recipe variants. These include brewing and tipped arrows by potion effect. Three bottles use one reagent and 1/20 blaze powder. | `@redstack/recipes` |
 | Villager trades | Read from the game jar (`data/minecraft/villager_trade`, 26.3): 350 trades at base price, marked "needs a player" (not AFK). 41 trades that give randomly enchanted items or maps are left out. Used only with `--trading`: at base price and without their use limit, trades form loops (item → emerald → item) that make items cost next to nothing (emeralds for water bottles). | `@redstack/recipes` (`trades.ts`) |
-| Mechanics | Written down, with a game-rule basis: composting (113 items), piglin bartering, bone meal on tall flowers, shearing pumpkins, filling buckets and water bottles, stripping logs, hardening concrete, copper oxidation | `@redstack/recipes` (`mechanics.ts`) |
-| Fuels, crafting remainders | Written down (in the game's code, not its data) | `@redstack/recipes` |
+| Game rules | The [mechanics dump](MECHANICS.md) supplies 347 fuels and 122 compost probabilities. The piglin loot table gives 469 total weight. Random enchantments retain their weight but earn nothing. | `@redstack/mechanics`, `@redstack/recipes` |
+| Manual rules | Crafting returns, tall flowers, pumpkin carving with tool wear, water buckets and bottles, stripping, concrete and copper oxidation | `@redstack/recipes` |
 | Prices | A sheet, filled by hand or from captured screens | `@redstack/market-donut` |
 
 Left out:
-- Recipes whose result is the same item with other components: dyeing, banner and book copies, armour trims, tipped arrows.
+- Special recipes such as dyeing, banner and book copies, repair and armor trims. `market coverage` lists all skipped categories.
 - Enchanting (random results).
 - Trade price changes: demand raises prices, curing a villager and Hero of the Village lower them. A trade can be used `max_uses` times per restock, and a villager restocks up to twice a day.
 
@@ -70,7 +71,8 @@ redstack market crafts [--top]        # buy every input, convert once, sell: bes
 redstack market chains [--top]        # buy, convert in two or more steps, sell: margin per item, profit per hour
 redstack market item <id>             # one item: cost, value, chain to the sale, best uses
 redstack market import <capture.jsonl…>  # prices from the capture mod into the sheet
-redstack economy <module.js>          # a farm's profit per hour with the sheet: outputs at their best value, inputs at the cheapest way to get them
+redstack economy <module.js>          # direct sales with measured supply
+redstack market coverage --all        # conversion counts, skipped files and static craft line checks
   --trading                           # include villager trades (see above)
   --automatic                         # only conversions without a player (crafter, furnace, composter, dispenser)
   --all                               # every item, not only farm products
@@ -103,7 +105,7 @@ Unit tests: `packages/economy/src/valuation.test.ts`, `packages/recipes/src/reci
 - Smelting steps pay the cheapest fuel. Remainders count as in the cost above.
 - For each step the output lists the inputs (bought at which price, or made in an earlier step), the fuel, what comes back, the cost per item made so far, and the runs per item sold.
 - **runs:** conversion runs per item sold, over all steps. It is the work, not its time.
-- **items/h:** what the measured flows carry: the scarcest bought input's supply (divided by the amount per item) or the product's limited demand. Every other trader shares that flow, so it is an upper bound. Without a measured flow it shows "–".
+- **items/h:** The lowest limit from supplies, product sales and orders for credited returns. Other traders share the same flow. Without a measured flow the table shows "–".
 - Two lists: by margin per item, and by profit per hour where the flows are measured.
 - Per product, only the cheapest way to make it is listed. Another chain to the same product has the same sale price and a smaller margin.
 
@@ -115,4 +117,4 @@ With bulk prices (the shop only) no chain pays on the 2026-12-11 sheet: every bo
 - **Throughput:** Values are per item. How many items per hour a station makes (a crafter, a furnace, a piglin) is a farm's design question. `ticks` on smelting conversions gives the furnace time.
 - **No volume limit in bulk mode:** If an order only takes 10,000 a day, the bulk value ignores it. The `--top` value counts it at any amount.
 - **Only vanilla mechanics:** The conversions come from the game data and the mechanics catalogue. DonutSMP's plugin mechanics are not in the model. The largest of them are stacked spawners ("Smart Spawners"): they make mob drops without mobs while a player is near, the stack's rate grows with its size, and players buy spawners on the AH. Fan sites report the top earners' income from tens of thousands of skeleton spawners, for example 11.9 B in 24 h from 50,000. These are not verified. To value them, capture the AH's spawner listings and measure the drops of one owned spawner per hour.
-- **Hand crafting time:** `market chains` counts the conversion runs per item sold, not the time a player needs for them. There is no model of hand crafting speed yet, so chains are not ranked per hour of a player's work.
+- **Hand crafting time:** `market chains` counts runs per item sold. Use `handSeconds` and `playerMinutes` in a [workshop plan](WORKSHOP.md) to limit player time.

@@ -32,6 +32,16 @@ The two faults need different fixes.
 
 ## Generate a stress suite
 
+```sh
+pnpm redstack stress hub --list
+pnpm redstack stress hub --swaps 48 --repeats 3 -b fabric
+pnpm redstack test physical-stress -b fabric
+```
+
+The last command fixes the shared supply at 110 boxes.
+All seven hub probes passed on Fabric 26.3 in three runs each.
+Each loader delivered 48 full boxes per run. All 288 boxes arrived with 1,728 items each.
+
 ```ts
 import { stressTests } from "@redstack/testing";
 
