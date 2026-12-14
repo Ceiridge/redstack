@@ -5,6 +5,41 @@ import { registry } from "@redstack/nucleation";
 import { mechanicsFor } from "@redstack/mechanics";
 import { analyzeFlow } from "@redstack/flow";
 import { DEFAULT_CELLS, PUMPKINS_PER_HOUR, carvingHub, pumpkinCarvingHub, stockStacks, stockTaps } from "./pumpkin-carving-hub.js";
+import { hubV2 } from "./pumpkin-carving-hub-v2.js";
+
+describe("carving hub v2", () => {
+  const hub = hubV2.resolve();
+  it("uses survival block states for calibration and needs no inventory setup", () => {
+    const findings = runChecks(hub, { registry, mechanics: mechanicsFor("26.3") });
+    assert.deepEqual(findings.filter((d) => d.severity === "error" || ["build-by-hand", "unconnected-port", "label-no-face"].includes(d.code)), []);
+    assert.equal([...hub.blocks.values()].filter((b) => b.block.items?.length || b.block.data).length, 0);
+    assert.ok([...hub.blocks.values()].filter((b) => b.block.id === "minecraft:cake").every((b) => b.block.props.bites === 0));
+    assert.equal([...hub.blocks.values()].find((b) => b.block.id === "minecraft:lever")?.block.props.powered, true);
+  });
+
+  it("keeps all labels within reach of the control spot and both player cells open", () => {
+    const labels = hub.frames ?? [];
+    assert.deepEqual(labels.map((f) => f.item.split(":")[1]).sort(), ["pumpkin", "shears", "shulker_box", "shulker_box"]);
+    for (const { at: [x, y, z] } of labels) assert.ok(Math.hypot(x + 2, y - 1.12, z) <= 4.5);
+    const notes = [...hub.instances.values()].flatMap((i) => i.template.notes);
+    assert.equal(notes.length, 3);
+    for (const x of [-2, -1, 0]) {
+      assert.ok(hub.blocks.has(`${x},-1,0`));
+      for (const y of [0, 1]) assert.ok(!hub.blocks.has(`${x},${y},0`));
+    }
+  });
+
+  it("puts a tap over every stock barrel and routes both products into storage", () => {
+    const barrels = [...hub.blocks.values()].filter((b) => b.block.id === "minecraft:barrel");
+    assert.equal(barrels.length * (27 + 5), 960);
+    for (const { pos: [x, y, z] } of barrels) {
+      for (const dy of [-1, 1]) assert.equal(hub.blocks.get(`${x},${y + dy},${z}`)?.block.id, "minecraft:hopper");
+    }
+    const flow = analyzeFlow(hub);
+    assert.equal(flow.storedPerHour["minecraft:carved_pumpkin"], PUMPKINS_PER_HOUR);
+    assert.equal(flow.storedPerHour["minecraft:pumpkin_seeds"], PUMPKINS_PER_HOUR * 4);
+  });
+});
 
 describe("pumpkin carving hub", () => {
   it("taps: 14, 24 and 30 for 8, 14 and 18 cells; joints every 8 cells of flow get none", () => {

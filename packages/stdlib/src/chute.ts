@@ -46,9 +46,9 @@ export const SettleChute = component(
     name: "SettleChute",
     description: "Dropper, closed drop cell, raised pressure plate and a torch clock: keeps exactly one item on the plate and drops another every 36 game ticks while it is empty. Out: the plate.",
     status: "game-tested",
-    params: { item: "minecraft:shears", perHour: 19, double: false, north: true, pause: true, startPaused: false },
+    params: { item: "minecraft:shears", perHour: 19, double: false, north: true, pause: true, startPaused: false, westLever: false },
   },
-  (c, { item, perHour, double, north, pause, startPaused }) => {
+  (c, { item, perHour, double, north, pause, startPaused, westLever }) => {
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     // S0: carries the plate and stops the player's body before the plate's detection box
     const support = c.block(M.wall).below(plate);
@@ -62,7 +62,10 @@ export const SettleChute = component(
     const back = c.block(B.repeater(4).signalTowards("east")).nextTo(support, "west");
     c.block(M.support).below(back);
     if (pause) {
-      const lever = c.block(B.of("minecraft:lever", { face: "wall", facing: "east", powered: startPaused })).nextTo(support, "east");
+      const lever = westLever
+        ? c.block(B.of("minecraft:lever", { face: "wall", facing: "east", powered: startPaused })).at([-3, -1, 0])
+        : c.block(B.of("minecraft:lever", { face: "wall", facing: "east", powered: startPaused })).nextTo(support, "east");
+      if (westLever) c.block(M.accent).nextTo(lever, "west");
       const name = item.replace(/^minecraft:/, "").replace(/_/g, " ");
       c.note(`${name[0]!.toUpperCase()}${name.slice(1)} pause: on = no spares drop. Off: the chute keeps one on the plate again.`, lever);
       c.label(lever, item);
@@ -103,9 +106,9 @@ export const PulseFeeder = component(
     name: "PulseFeeder",
     description: "Dropper fed from a double chest: drops one item per pulse into the cell below.",
     status: "game-tested",
-    params: { item: "minecraft:pumpkin", chest: true },
+    params: { item: "minecraft:pumpkin", chest: true, sharedInput: false },
   },
-  (c, { item, chest }) => {
+  (c, { item, chest, sharedInput }) => {
     const dropper = c.block(B.dropper().outputTo("down")).at([0, 0, 0]);
     const hopper = c.block(B.hopper().outputTo("east")).nextTo(dropper, "west");
     if (chest) {
@@ -116,7 +119,8 @@ export const PulseFeeder = component(
       c.label([left, right], item);
       c.viewpoint(left, "operator");
     }
-    c.input("fire", dropper, { kind: "signal", description: "one item per rising edge" });
+    const fire = sharedInput ? c.block(M.support).nextTo(dropper, "north") : dropper;
+    c.input("fire", fire, { kind: "signal", description: "one item per rising edge" });
     c.input("stock", hopper, { item, optional: true, description: "more stock: a hopper pointing into the feeding hopper" });
     c.passes("stock", "out", 72_000 / 8, "game-mechanic", "through the feeding hopper, one item per pulse");
     c.output("out", dropper.down, { item, external: true, rate: { perHour: 72_000 / 8, basis: "game-mechanic", note: "at most one hopper's rate" } });

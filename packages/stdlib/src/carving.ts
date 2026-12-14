@@ -15,20 +15,20 @@ export const CarvingCore = component(
   {
     name: "CarvingCore",
     status: "game-tested",
-    params: { storage: "shulkers" as "shulkers" | "chests" | "filtered", stockChest: true },
+    params: { storage: "shulkers" as "shulkers" | "chests" | "filtered", stockChest: true, tuning: "barrel" as "dust" | "barrel", selfFill: false, console: false },
   },
-  (c, { storage, stockChest }) => {
+  (c, { storage, stockChest, tuning, selfFill, console }) => {
     const filtered = storage === "filtered";
     const player = c.add(AfkClicker, {
       clearTicks: CALIBRATED_SENSOR_ACTIVE_TICKS + timing.piston.extendTicks,
       exits: filtered ? { product: "none", dropsWest: "north", dropsDown: "none" } : {},
     }).at([0, 0, 0]);
-    const ears = c.add(SculkPair, { hears: "shear" }).attach("out", player.port("trigger"));
-    const pumpkins = c.add(PulseFeeder, { item: "minecraft:pumpkin", chest: stockChest }).attach("out", player.port("offhand"));
+    const ears = c.add(SculkPair, { hears: "shear", tuning }).attach("out", player.port("trigger"));
+    const pumpkins = c.add(PulseFeeder, { item: "minecraft:pumpkin", chest: stockChest, sharedInput: console }).attach("out", player.port("offhand"));
     c.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
     // The pumpkin dropper closes the north side of the spare's drop cell.
     const chute = c.add(SettleChute, {
-      item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / itemFacts("shears").maxDamage, double: storage !== "chests", north: false, startPaused: filtered,
+      item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / itemFacts("shears").maxDamage, double: storage !== "chests", north: false, startPaused: filtered, westLever: console,
     }).attach("out", player.port("mainhand"));
     c.expose("pause", chute.port("pause"));
     c.expose("pumpkins", pumpkins.port("stock"));
@@ -38,7 +38,7 @@ export const CarvingCore = component(
     }
 
     if (filtered) {
-      const filter = { path: false, reference: "minecraft:cake" };
+      const filter = { path: false, reference: "minecraft:cake", selfFill };
       const north = mirrored(WhitelistFilter);
       const west = c.add(north, filter).rotated(2).attach("in", player.port("dropsWest"));
       const down = c.add(WhitelistFilter, filter).attach("in", player.port("dropsDown"));

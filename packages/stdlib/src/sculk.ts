@@ -52,7 +52,7 @@ export const SculkListener = component(
     name: "SculkListener",
     description: "Calibrated sculk sensor tuned by a barrel or a dust line. Out: south. Deafen: the block behind it.",
     status: "game-tested",
-    params: { hears: "shear", source: "west" as "west" | "east", tuning: "barrel" as "barrel" | "dust" },
+    params: { hears: "shear", source: "west" as "west" | "east", tuning: "barrel" as "barrel" | "dust" | "external" },
   },
   (c, { hears, source, tuning }) => {
     const frequency = vibrationFrequency(hears);
@@ -67,7 +67,7 @@ export const SculkListener = component(
       const line = c.line(() => B.of("redstone_wire"), [side, 0, -1], source, length);
       for (const wire of line) c.block(M.support).below(wire);
       c.block(B.of("redstone_block")).nextTo(line[length - 1]!, source);
-    } else {
+    } else if (tuning === "barrel") {
       const comparator = c.block(B.comparator().signalTowards(source === "west" ? "east" : "west")).at([side, 0, -1]);
       c.block(M.support).below(comparator);
       const stacks = stacksForSignal(frequency, 27);
@@ -96,12 +96,26 @@ export const SculkPair = component(
     name: "SculkPair",
     description: "Two calibrated sculk sensors taking turns: hears one sound every 12 game ticks. Out: the cell between them.",
     status: "game-tested",
-    params: { hears: "shear" },
+    params: { hears: "shear", tuning: "barrel" as "barrel" | "dust" },
   },
-  (c, { hears }) => {
+  (c, { hears, tuning }) => {
     const dust = (p: Vec3) => c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
-    c.add(SculkListener, { hears, source: "west" }).at([0, 0, -1]);
-    c.add(SculkListener, { hears, source: "east" }).at([1, 0, 0]).rotated(1);
+    const feed = tuning === "dust" ? "external" : "barrel";
+    c.add(SculkListener, { hears, source: "west", tuning: feed }).at([0, 0, -1]);
+    c.add(SculkListener, { hears, source: "east", tuning: feed }).at([1, 0, 0]).rotated(1);
+    if (tuning === "dust") {
+      if (vibrationFrequency(hears) !== 6) throw new Error("SculkPair: the shared dust line needs frequency 6.");
+      // Ten dusts from a single redstone block. A's last dust is the deafen cross on X below.
+      c.block(B.of("redstone_block")).at([3, 2, 5]);
+      for (const x of [1, 2]) dust([x, 2, -2]);
+      for (let z = -2; z <= 4; z++) dust([3, 2, z]);
+      // Read the second line through a comparator to isolate B from the deafen signal.
+      c.block(M.support).below(c.block(B.comparator().signalTowards("north")).at([2, 0, 1]));
+      for (const x of [2, 1, 0, -1]) dust([x, 0, 2]);
+      dust([-1, 1, 3]);
+      dust([-1, 1, 4]);
+      for (let x = -1; x <= 2; x++) dust([x, 2, 5]);
+    }
     const bulb = c.block(B.of("minecraft:waxed_copper_bulb", { lit: false, powered: false })).at([1, 0, -1]);
 
     // B is deaf while Q is lit: a comparator reads Q and powers block S strongly; a lone dust beside S takes 15 from

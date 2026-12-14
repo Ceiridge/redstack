@@ -1,8 +1,33 @@
 # Design brief: pumpkin carving hub v2 (2026-12-14)
 
-Follows [pumpkin-carving-hub.md](pumpkin-carving-hub.md) (v1: 684–720 blocks, 12 × 19 × 23, 4,500 carved/h on
-Fabric). The user rejected v1 as not publishable. This brief is design only: no game runs yet. Numbers marked
-"estimate" are not measured.
+Follows [pumpkin-carving-hub.md](pumpkin-carving-hub.md). See the [experiment log](../experiments/carving-hub-v2.md)
+for the built version. The original targets and alternatives follow the review.
+
+## Review of the built hub
+
+| Requirement | Result |
+|---|---|
+| R1 | Three Fabric runs from (−2,0,0). Both chests opened. Throws and the pause lever worked. One lamp shows the output limit. |
+| R2 | No container needs hand filling for calibration. The first 320 carvings must be free of foreign items. Keep the six cakes whole. |
+| R3 | Four frames and three notes. Aim beside the frame to open the output chest. |
+| R4 | **Missed.** 556 blocks, 12 × 18 × 13. The helix sits above the player. The loaders and the lift input sit below. |
+| R5 | The feeder stops at box 51. The lift retained a box behind a full chest. The idle and pause tests detected no delivery. |
+| R6 | The hour test counts both products in transit and in storage. Twelve full boxes reached the chest. |
+| R7 | Both stations and both hubs use `CarvingCore`. |
+
+### Operating limits
+
+1. Stand two blocks west of the carving cell. Throw pumpkins west. Allow five minutes between rounds of 352, 352 and 256 stacks.
+2. Throw 110 empty boxes down the north slot on the first fill. Put 54 shears in the upper chest.
+3. Switch the lever off. Move two blocks east. Select shears, put 32 pumpkins in the offhand and fill every slot.
+   Leave room for seeds and carved pumpkins in two partial stacks. Face east and hold use.
+4. Keep foreign items away during the first 320 carvings. Each filter learns from its input and retains 319 items.
+5. Refill shears before they run out. Empty the north chest and return the empty boxes. Switch the lever on before leaving.
+   If the lamp stopped the feeder, empty the chest and put pumpkins back in the offhand to restart.
+
+The 960 stacks supply 13.65 hours of carving. They do not set the unattended time.
+At 238 uses each, 54 shears last about 2.85 hours. The lamp threshold is about 3.9 hours of steady output.
+The loader dispensers need empty boxes before the active boxes break.
 
 ## Why v1 fails the bar
 

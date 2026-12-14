@@ -38,7 +38,7 @@ import { distributorScenario } from "./deep-water-distributor.js";
 import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
 import { waterComposterScenario } from "./water-composter.js";
 import { carvingStationScenario } from "./pumpkin-carving-station.js";
-import { helixCorner } from "./pumpkin-carving-hub-v2.js";
+import { elevatorBench, helixCorner, helixIntake, hubTest } from "./pumpkin-carving-hub-v2.js";
 import { classicFilterRate, whitelistFullSpeed, whitelistRestart } from "./whitelist-scenarios.js";
 import { compactMossScenario, compactMossReserveScenario, compactMossRestartScenario, compactMossStoppedScenario } from "./compact-moss.js";
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
@@ -713,6 +713,21 @@ export const scenarios: Record<string, () => Scenario> = {
   "sculk-dust-place": () => dustTuning(false),
   "sculk-dust-tuning": () => dustTuning(true),
   "helix-corner": helixCorner,
+  "hub2-elevator": elevatorBench,
+  "hub2-boxes": () => hubTest("boxes"),
+  "hub2-output-full": () => hubTest("full"),
+  "hub2-run": () => hubTest("run"),
+  "hub2-hour": () => hubTest("hour"),
+  "hub2-stuck": () => hubTest("stuck"),
+  "hub2-storm": () => hubTest("storm"),
+  "hub2-paused": () => hubTest("paused"),
+  "hub2-operator": () => hubTest("operator"),
+  "hub2-stop": () => hubTest("stop"),
+  "hub2-idle": () => hubTest("idle"),
+  "hub2-strays": () => hubTest("strays"),
+  "hub2-intake-352": () => helixIntake(1),
+  "hub2-intake-704-rounds": () => helixIntake(2),
+  "hub2-intake-960": () => helixIntake(3),
   "shulker-unloader": shulkerUnloaderScenario,
   "fast-shulker-loader": fastShulkerLoaderScenario,
   "item-filter": itemFilterScenario,

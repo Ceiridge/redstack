@@ -638,6 +638,8 @@ export interface OutputOptions extends PortOptions {
 export type RouteEnd = PortRef | Vec3;
 
 export interface RouteOptions {
+  /** The parent supplies the operator notes, as for an internal child component. */
+  readonly internal?: boolean;
   /** Water takes loose items from above to a hopper beneath a level channel. */
   readonly via?: "hoppers" | "water";
   /** Id of the generated child (default HopperRoute#n / HopperCollector#n) */
@@ -1636,7 +1638,7 @@ export class ComponentBuilder {
               basis: r.channel ? "estimate" : "game-mechanic", note: r.channel ? "Single receiving hopper; assumes loose items reach the inlet." : "solved hopper route; as fast as one hopper" },
           ],
           materials: r.channel ? [M.floor, M.wall, M.streamSign].map((slot) => ({ slot, id: chooseMaterial(slot, this.ctx.materials) })) : [],
-          notes: r.channel ? ["Feed loose items into the first water source from above."] : [`${hoppers.length} hopper(s) placed by the router`],
+          notes: req.opts.internal ? [] : r.channel ? ["Feed loose items into the first water source from above."] : [`${hoppers.length} hopper(s) placed by the router`],
           diagnostics: [],
         },
       });

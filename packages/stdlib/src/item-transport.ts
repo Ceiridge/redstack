@@ -354,13 +354,14 @@ export const WhitelistFilter = component(
     name: "WhitelistFilter",
     description: "Lets only one item kind through at full hopper speed; everything else goes on to junk. Input: in. Outputs: out (the item), junk (the rest).",
     status: "game-tested",
-    params: { item: "minecraft:pumpkin_seeds", filler: "minecraft:cobblestone", reference: "minecraft:cobblestone", out: "down" as Exclude<HopperOut, "south">, junk: "north" as Exclude<HopperOut, "down">, path: true },
+    params: { item: "minecraft:pumpkin_seeds", filler: "minecraft:cobblestone", reference: "minecraft:cobblestone", out: "down" as Exclude<HopperOut, "south">, junk: "north" as Exclude<HopperOut, "down">, path: true, selfFill: false },
   },
-  (c, { item, filler, reference, out, junk, path: withPath }) => {
+  (c, { item, filler, reference, out, junk, path: withPath, selfFill }) => {
     const name = (id: string) => id.replace(/^minecraft:/, "").replace(/_/g, " ");
     const solid = () => c.materialBlock(M.support);
     const path = withPath ? c.block(B.hopper().outputTo(junk)).at([0, 2, 0]) : undefined;
-    const filter = c.block(B.hopper().outputTo("south").containing([item, 63], [filler, 64], [filler, 64], [filler, 64], [filler, 64])).at([0, 1, 0]);
+    const empty = B.hopper().outputTo("south");
+    const filter = c.block(selfFill ? empty : empty.containing([item, 63], [filler, 64], [filler, 64], [filler, 64], [filler, 64])).at([0, 1, 0]);
     const below = c.block(B.hopper().outputTo(out)).at([0, 0, 0]);
     c.block(B.comparator("compare").signalTowards("south")).at([0, 1, 1]);
     const lock = c.block(solid()).at([0, 0, 1]);
@@ -372,8 +373,11 @@ export const WhitelistFilter = component(
     c.block(B.comparator("subtract").signalTowards("west")).at([1, 0, 1]);
     c.block(solid()).at([1, -1, 1]);
     reference14(c, [2, 0, 1], reference, "The comparator unlocks the hopper under the filter only while the filter holds 64.");
-    c.note(`By hand: 63 ${name(item)} in the first slot of this hopper and a full stack of ${name(filler)} in each other slot. It then fits only ${name(item)}: it takes them out of the hopper above and lets everything else go on.`, filter);
-    c.label(filter, item);
+    if (selfFill) c.note(`Keep the first 320 items pure. The filter fills all five slots with ${name(item)}.`);
+    else {
+      c.note(`By hand: 63 ${name(item)} in the first slot of this hopper and a full stack of ${name(filler)} in each other slot. It then fits only ${name(item)}: it takes them out of the hopper above and lets everything else go on.`, filter);
+      c.label(filter, item);
+    }
     c.essential([filter, lock], "a whitelist: nothing but the filter's item reaches the output (docs/experiments/pumpkin-carving.md, 2026-12-13, whitelist)");
     if (path) {
       c.input("in", path, { description: "everything on the path: from above or from a hopper pointing into it" });
