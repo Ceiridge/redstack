@@ -157,7 +157,7 @@ describe("release", () => {
     assert.equal(text.split(warn).length - 1, 1);
     assert.match(text, /SKIP  scenario station: skipped, needs fabric/);
     assert.match(text, /out 4,500 carved_pumpkin\/h; in 4,500 pumpkin\/h/);
-    assert.match(text, /178 blocks, 4 hand step\(s\), box 10 × 10 × 6 = 600, storage full after 5.2 h/);
+    assert.match(text, /178 blocks, 4 hand step\(s\), box 10 × 10 × 6 = 600, service by 5.2 h/);
     assert.match(text, /^INCOMPLETE: nothing failed, but 1 step\(s\) were skipped/m);
   });
 });

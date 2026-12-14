@@ -13,6 +13,7 @@ The model does not charge a wage.
 ```sh
 pnpm redstack find --lifetime 2
 pnpm redstack find --lifetime 24 --build-speed 1200 --block-cost 0 --space-scale 50000 --stack-scale 1000
+pnpm redstack find --visit-minutes 5 --hours 5
 pnpm redstack find --ideas --assume ominous_bottle=1100@34 --sell totem_of_undying=18500@120
 ```
 
@@ -24,12 +25,14 @@ and commission machines in your speed estimate.
 ```text
 runningHours = max(0, lifetime - blocks / buildSpeed)
 windowProfit = runningHours × profitPerHour - blocks × blockCost
-effort = volume / spaceScale + stacksPerHour / stackScale
+effort = volume / spaceScale + stacksPerHour / stackScale + visitsPerHour × visitMinutes / 60
 score = windowProfit / (lifetime + runningHours × effort)
 ```
 
 Read `windowProfit` for money. The score ranks alternatives. A smaller scale
 gives space or handling more weight. Neither scale excludes a design.
+`--visit-minutes` sets the effort per visit. It defaults to zero.
+This weight changes the score only. Use `--uptime` to account for lost production.
 The search sizes whole farms and fixed machines. It can choose to build nothing.
 It uses linear bounds on the construction penalty and checks the actual score
 after each solve. If `recommended.optimal` is false, the search stopped before
@@ -159,8 +162,13 @@ A raid reserves the site against other farms. Check any extra machines for spawn
 The search uses the [workshop](WORKSHOP.md) limit of 300 expanded recipes.
 It recycles supplied equipment only.
 
-The report lists each layout and its output storage time.
-If the output fills early, empty it during the run or expand storage.
+`layouts[].outputHours` gives the time until storage fills.
+`serviceHours` uses the earlier of that limit and the scheduled visit.
+The score adds the average visit rates across modules. It does not merge
+visits or predict maintenance for extra workshop machines.
+`measuredPickup` gives the counts and source for each measured pickup.
+It limits sales to the lower of stored and collected output.
+The flow model still sizes transport for the full input.
 The packing plan sizes storage for the final balance.
 It does not install loaders or test the combined layout.
 Check the AFK range and server load before you build several modules.

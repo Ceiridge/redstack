@@ -595,6 +595,10 @@ function raidGuide(f: Assembly, r: ResolvedAssembly) {
 function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): void {
   const model = raidFarmModel(o);
   const { delivery, measured, bottles } = raidDelivery(o);
+  if (measured) f.contract({
+    startup: "Stock bottles and boxes. Start the bottle clock last.", full: "unknown", endpoints: {},
+    service: { hours: 5, reason: "Restock and unload before six hours. The six-hour replay left two mixed-box slots." },
+  });
   {
     f.add(VillageCore).at([0, 0, 0]);
     f.add(SpawnDeck, { pushPeriod: o.pushPeriod, rings: o.rings }).at([-2, DECK_Y, 0]);

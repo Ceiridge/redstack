@@ -14,6 +14,13 @@ export interface MachineContract {
   readonly endpoints: Readonly<Record<string, Endpoint>>;
   readonly startup: string;
   readonly full: "hold" | "overflow" | "spill" | "unknown";
+  /** Operating hours between visits, which can be shorter than the fill time. */
+  readonly service?: {
+    readonly hours: number;
+    readonly reason: string;
+    /** Cap sales at the quantity collected per visit, without slowing the upstream flow model. */
+    readonly measuredPickup?: { readonly counts: Readonly<Record<string, number>>; readonly source: string };
+  };
   readonly mechanisms?: readonly ("filter" | "loader" | "water" | "player" | "smelter" | "crafter")[];
 }
 
@@ -51,7 +58,7 @@ export function interfaces(a: ResolvedAssembly) {
     });
     return {
       id, type: t.typeName, status: t.status, ports, groups: Object.fromEntries(groups), endpoints,
-      startup: t.contract?.startup, full: t.contract?.full ?? "unknown", mechanisms: t.contract?.mechanisms ?? [],
+      startup: t.contract?.startup, service: t.contract?.service, full: t.contract?.full ?? "unknown", mechanisms: t.contract?.mechanisms ?? [],
       rates: t.rates, delays: t.delays ?? [], requirements: t.datasheet ?? [],
       blocks: t.blocks.map(b => world(b.pos)), clear: t.clear.map(world),
     };

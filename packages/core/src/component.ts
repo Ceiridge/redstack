@@ -1263,6 +1263,14 @@ export class ComponentBuilder {
   /** Operating instructions refer to local groups so the same part works in any orientation. */
   contract(spec: MachineContract): void {
     if (this.#contract || !spec.startup.trim()) throw new Error(`${this.name}: specify one contract with startup instructions.`);
+    if (spec.service && (!Number.isFinite(spec.service.hours) || spec.service.hours <= 0 || !spec.service.reason.trim())) {
+      throw new Error(`${this.name}: specify positive service hours and a reason for the interval.`);
+    }
+    const pickup = spec.service?.measuredPickup;
+    if (pickup && (!pickup.source.trim() || !Object.keys(pickup.counts).length ||
+      Object.values(pickup.counts).some(n => !Number.isFinite(n) || n < 0))) {
+      throw new Error(`${this.name}: give nonnegative pickup counts and cite the measurement.`);
+    }
     this.#contract = spec;
   }
 

@@ -27,7 +27,7 @@ export interface CompareRow {
   readonly handSteps: number;
   readonly box: readonly [number, number, number];
   readonly volume: number;
-  /** Hours until the first storage is full: how long it runs without anyone emptying it */
+  /** Hours to scheduled service or the first full storage, whichever is earlier. */
   readonly unattendedHours: number;
   /** No other candidate is at least as good on profit, blocks and volume and better on one */
   readonly pareto: boolean;
@@ -63,13 +63,17 @@ export interface BuildFigures {
   /** The box to dig out: blocks and cells kept clear */
   readonly box: readonly [number, number, number];
   readonly volume: number;
-  /** Hours until the first storage is full */
+  /** Hours to scheduled service or the first full storage, whichever is earlier. */
   readonly unattendedHours: number;
 }
 
-export function buildFigures(assembly: ResolvedAssembly, flow: FlowAnalysis = analyzeFlow(assembly)): BuildFigures & { readonly process: ReturnType<typeof processFromAssembly> } {
+export function buildFigures(assembly: ResolvedAssembly, flow: FlowAnalysis = analyzeFlow(assembly)): BuildFigures & {
+  readonly process: ReturnType<typeof processFromAssembly>; readonly outputHours: number;
+} {
   const process = processFromAssembly(assembly, { flow });
   const extent = extentReport(assembly);
+  const outputHours = Math.min(Infinity, ...flow.sinks.map((x) => x.hoursToFull));
+  const service = assembly.instances.get(assembly.name)?.template.contract?.service;
   return {
     process,
     outputs: process.outputsPerHour,
@@ -78,7 +82,7 @@ export function buildFigures(assembly: ResolvedAssembly, flow: FlowAnalysis = an
     handSteps: [...assembly.blocks.values()].filter((b) => b.block.items?.length || manualFields(b.block).length).length,
     box: [0, 1, 2].map((i) => extent.max[i]! - extent.min[i]! + 1) as unknown as [number, number, number],
     volume: extent.volume,
-    unattendedHours: Math.min(Infinity, ...flow.sinks.map((x) => x.hoursToFull)),
+    outputHours, unattendedHours: Math.min(outputHours, service?.hours ?? Infinity),
   };
 }
 
@@ -119,14 +123,14 @@ export async function compareCommand(candidates: ReadonlyArray<{ readonly name: 
     return result;
   }
   const n = (x: number) => (Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "never");
-  const head = ["", "candidate", "output per hour", ...(quotes ? ["profit/h", "build cost", "payback"] : []), "storage full", "blocks", "by hand", "box"];
+  const head = ["", "candidate", "output per hour", ...(quotes ? ["profit/h", "build cost", "payback"] : []), "service by", "blocks", "by hand", "box"];
   const lines = result.map((r) => [
     r.pareto ? "*" : "",
     r.name,
     Object.entries(r.outputs).map(([item, v]) => `${n(v)} ${item.replace(/^minecraft:/, "")}`).join(", "),
     ...(quotes ? [r.profitPerHour === undefined ? "unavailable" : n(r.profitPerHour), r.buildCost === undefined ? "unknown" : n(r.buildCost),
       r.paybackHours === undefined ? "unknown" : Number.isFinite(r.paybackHours) ? `${r.paybackHours.toFixed(1)} h` : "never"] : []),
-    r.unattendedHours < 0.1 ? `${n(3600 * r.unattendedHours)} s` : Number.isFinite(r.unattendedHours) ? `${r.unattendedHours.toFixed(1)} h` : "never",
+    r.unattendedHours < 0.1 ? `${n(3600 * r.unattendedHours)} s` : Number.isFinite(r.unattendedHours) ? `${Number(r.unattendedHours.toFixed(2))} h` : "never",
     n(r.blocks),
     String(r.handSteps),
     `${r.box.join(" × ")} = ${n(r.volume)}`,

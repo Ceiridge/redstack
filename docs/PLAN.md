@@ -117,6 +117,8 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Limit [villager trades](TRADING.md) by stock, price and player time.
 - [x] Size dedicated setups and charge known machine materials over the build horizon.
 - [x] Rank [new builds](SITE-SEARCH.md) by profit over a finite opportunity, with weights for space and handling.
+- [x] Weight service visits separately. Limit sales to measured pickups without reducing the transport load.
+- [x] Find the most profitable standalone build for each opportunity length at fixed prices (`standaloneTimeline`).
 - [x] Re-optimize after losing one buyer. Find the order price, hourly demand and duration needed to match the alternative (`find --switches`).
 - [x] Search periodic planting patterns and Hard raid strips from [game rules](DISCOVERY.md) before generating layouts.
 - [ ] Verify shared routes, service time and server load for combined sites.

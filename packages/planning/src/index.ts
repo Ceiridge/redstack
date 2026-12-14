@@ -61,6 +61,15 @@ export function processFromAssembly(a: ResolvedAssembly, opts: AssemblyProcessOp
   if (!Object.keys(outputs).length) for (const d of declared("delivers")) outputs[d.item] = (outputs[d.item] ?? 0) + d.perHour;
   if (!Object.keys(inputs).length) for (const d of declared("needs")) inputs[d.item] = (inputs[d.item] ?? 0) + d.perHour;
 
+  const service = a.instances.get(a.name)?.template.contract?.service;
+  if (service?.measuredPickup) {
+    for (const [item, count] of Object.entries(service.measuredPickup.counts)) {
+      const rate = outputs[item];
+      if (rate === undefined) throw new Error(`${a.name}: measured pickup ${item} has no output. Check the flow model.`);
+      outputs[item] = Math.min(rate, count / service.hours);
+    }
+  }
+
   const buildCost: Record<string, number> = {};
   if (opts.buildCost ?? true) {
     for (const { id, count } of billOfMaterials(a)) {

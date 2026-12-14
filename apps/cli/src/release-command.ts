@@ -200,8 +200,8 @@ export function formatRelease(r: ReleaseReport): string {
   const f = r.figures;
   const rates = (m: Readonly<Record<string, number>>) => Object.entries(m).map(([item, v]) => `${n(v)} ${short(item)}/h`).join(", ") || "none";
   lines.push(`Figures (flow model): out ${rates(f.outputs)}; in ${rates(f.inputs)}`);
-  const time = f.unattendedHours < 0.1 ? `${n(f.unattendedHours * 3600)} s` : Number.isFinite(f.unattendedHours) ? `${f.unattendedHours.toFixed(1)} h` : "never";
-  lines.push(`  ${n(f.blocks)} blocks, ${f.handSteps} hand step(s), box ${f.box.join(" × ")} = ${n(f.volume)}, storage full after ${time}`);
+  const time = f.unattendedHours < 0.1 ? `${n(f.unattendedHours * 3600)} s` : Number.isFinite(f.unattendedHours) ? `${Number(f.unattendedHours.toFixed(2))} h` : "never";
+  lines.push(`  ${n(f.blocks)} blocks, ${f.handSteps} hand step(s), box ${f.box.join(" × ")} = ${n(f.volume)}, service by ${time}`);
   for (const [scenario, m] of Object.entries(f.measuredPerHour)) lines.push(`  measured in ${scenario}: ${rates(m)}`);
   const skipped = r.steps.filter((s) => s.status === "skip").length;
   const failed = r.steps.filter((s) => s.status === "fail").length;

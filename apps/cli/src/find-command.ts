@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { groupCells } from "@redstack/core";
+import { groupCells, type MachineContract } from "@redstack/core";
 import { type Footprint, type ItemMarket, type OptimizedPlan, type Preferences, type Process, type Quote, type Workshop,
-  farmChain, investment, optimizePlan, orderThresholds, processingSteps, recommend, sizeWorkshop, workshopSeconds } from "@redstack/economy";
+  cashTimeline, farmChain, investment, optimizePlan, orderThresholds, processingSteps, recommend, sizeWorkshop, workshopSeconds } from "@redstack/economy";
 import { assumedSales, loadCaptures, loadMarketSheet, marketFromRows, orderBook, readCaptures } from "@redstack/market-donut";
 import { type GameData, FUELS, farmSources, findGameJar, loadGameData, principles } from "@redstack/recipes";
 import { buildFigures } from "./compare-command.js";
@@ -38,7 +38,8 @@ type Limits = ReturnType<typeof limits>;
 
 function preferences(o: Options): Preferences {
   const prefs = { lifetime: Number(o.lifetime ?? 24), blocksPerHour: Number(o["build-speed"] ?? 1200),
-    costPerBlock: Number(o["block-cost"] ?? 0), volumeScale: Number(o["space-scale"] ?? 50000), stackScale: Number(o["stack-scale"] ?? 1000) };
+    costPerBlock: Number(o["block-cost"] ?? 0), volumeScale: Number(o["space-scale"] ?? 50000),
+    stackScale: Number(o["stack-scale"] ?? 1000), minutesPerVisit: Number(o["visit-minutes"] ?? 0) };
   if (prefs.lifetime * prefs.blocksPerHour > 1e8) throw new Error("Choose a lifetime and speed below 100 million placements.");
   return prefs;
 }
@@ -208,7 +209,8 @@ export function searchSite(game: GameData, farms: Process[], quotes: Market, wor
       combined: compare(combined, false), recommended: recommended && compare(recommended, true) }];
   });
   const workshopOnly = run(new Map(expand([]).map(p => [p.id, p])), quotes, l.modules);
-  return { combined, workshopOnly, designs, standalone, standaloneBuild: standaloneBuild?.id, harvests, recommended, thresholds };
+  return { combined, workshopOnly, designs, standalone, standaloneBuild: standaloneBuild?.id,
+    standaloneTimeline: project && cashTimeline(standalone), harvests, recommended, thresholds };
 }
 
 export async function findCommand(paths: string[], o: Options) {
@@ -223,7 +225,8 @@ export async function findCommand(paths: string[], o: Options) {
   const quotes = hourlyQuotes(bids, source, true);
   const farms: Process[] = [];
   const ideas = o.ideas ? principles(game) : [];
-  const layouts: (Footprint & { id: string; box?: readonly number[]; outputHours?: number; setupPlacements?: number })[] = [];
+  const layouts: (Footprint & { id: string; box?: readonly number[]; outputHours?: number; serviceHours?: number;
+    serviceReason?: string; measuredPickup?: NonNullable<MachineContract["service"]>["measuredPickup"]; setupPlacements?: number })[] = [];
   for (const idea of ideas) {
     farms.push(hypothesis(idea.source, l.recovery));
     layouts.push({ id: idea.source.id, ...idea.size });
@@ -232,13 +235,16 @@ export async function findCommand(paths: string[], o: Options) {
     const { process, design } = await checkedFarm(path);
     if (farms.some(f => f.id === process.id)) throw new Error(`Duplicate design ${process.id}.`);
     farms.push(process);
-    const { blocks, box, volume, unattendedHours } = buildFigures(design);
+    const { blocks, box, volume, unattendedHours, outputHours } = buildFigures(design);
     // Some builds need planting after the water has settled. Charge those
     // placements once even when they are absent from the schematic.
     const setupPlacements = [...design.instances.values()].some(i => i.template.groups?.has("setupPlacements"))
       ? groupCells(design, "setupPlacements").filter(p => !design.blocks.has(p.join(","))).length : 0;
+    const service = design.instances.get(design.name)?.template.contract?.service;
+    const serviceHours = unattendedHours / l.uptime;
     layouts.push({ id: process.id, blocks: blocks + setupPlacements, setupPlacements, box, volume, area: box[0] * box[2],
-      basis: "assembly", outputHours: unattendedHours / l.uptime });
+      basis: "assembly", outputHours: outputHours / l.uptime, serviceHours, visitsPerHour: 1 / serviceHours,
+      measuredPickup: service?.measuredPickup, serviceReason: service && service.hours <= outputHours ? service.reason : undefined });
   }
   const base = siteMarket(quotes, l.share);
   const project = { size: footprint(game, o.ideas ? undefined : calibration, new Map(layouts.map(x => [x.id, x]))), prefs: preferences(o),
@@ -288,7 +294,7 @@ export async function findCommand(paths: string[], o: Options) {
   console.log(`One account, ${l.hours} h, uptime ${fmt(l.uptime * 100)}%, ${fmt(l.share * 100)}% of measured flow. Operating estimates before construction and service labor.`);
   if (o.ideas) console.log(`${ideas.length} design hypotheses, ${fmt(l.recovery * 100)}% recovery. Estimated sizes and machine cycles. Check AFK coverage, lanes and storage.`);
   console.log(`Operating comparison: up to ${l.modules} built modules plus ${JSON.stringify(workshop.stations)}. Combined layouts and storage need verification.`);
-  console.log(`New builds: ${report.recommendationModules} modules, ${JSON.stringify(project.prefs)}. Space and handling are soft preferences.`);
+  console.log(`New builds: ${report.recommendationModules} modules, ${JSON.stringify(project.prefs)}. The score weights space, handling and visits.`);
   const show = (name: string, r: typeof baseline) => {
     const p = r.combined;
     const choice = r.recommended!, b = choice.build!;
@@ -311,19 +317,25 @@ export async function findCommand(paths: string[], o: Options) {
         const method = idea.tile ? `${idea.tile.rows.join("/")} ${idea.source.requirements[0]}` : idea.source.requirements.join(" ");
         console.log(`  ${x.processId}: ${n} ${n === 1 ? "unit" : "units"}. ${method}`);
       }
-      const hours = layouts.find(a => a.id === x.processId)?.outputHours;
-      if (hours !== undefined && hours < b.runningHours) console.log(`  Service ${x.processId} output every ${fmt(hours)} h or expand storage.`);
+      const layout = layouts.find(a => a.id === x.processId);
+      if (layout?.serviceHours !== undefined && layout.serviceHours < b.runningHours) {
+        console.log(`  Service ${x.processId} every ${fmt(layout.serviceHours)} h. ${layout.serviceReason ?? "Output storage limit."}`);
+      }
     }
     console.log(`Operating comparison: ${fmt(p.profitPerHour)}/h (${fmt(p.profit)} total), inputs ${fmt(p.capital)}, handling ${fmt(p.stacksPerHour)} stacks/h.${p.optimal ? "" : " Search limit reached."}`);
     for (const x of p.modules) {
-      const { outputHours } = report.layouts.find(a => a.id === x.processId)!;
-      console.log(`  ${x.count} × ${x.processId}${outputHours !== undefined && outputHours < l.hours ? `: service output after ${fmt(outputHours)} h or expand storage` : ""}`);
+      const { serviceHours, serviceReason, measuredPickup } = report.layouts.find(a => a.id === x.processId)!;
+      console.log(`  ${x.count} × ${x.processId}${serviceHours !== undefined && serviceHours <= l.hours ? `: visit after ${fmt(serviceHours)} h. ${serviceReason ?? "Output storage limit."}` : ""}`);
+      if (measuredPickup) console.log(`    Per visit per module: ${Object.entries(measuredPickup.counts)
+        .map(([item, n]) => `${fmt(n)} ${short(item)}`).join(", ")}. ${measuredPickup.source}`);
     }
     for (const m of p.machines) console.log(`  ${m.machines} × ${m.station}: ${m.jobs.map(j => short(j.recipeId)).join(", ")}`);
     for (const x of p.balance) console.log(x.buy ? `  Buy ${fmt(x.buy)}/h ${short(x.item)} at ${fmt(x.buyPrice!)}` :
       `  Sell ${fmt(x.premium + x.bulk)}/h ${short(x.item)}, unsold ${fmt(x.unsold)}/h`);
     const direct = r.standalone[0];
     if (direct) console.log(`  One design alone: ${direct.id}, ${fmt(direct.profitPerHour)}/h.`);
+    if (r.standaloneTimeline?.length) console.log(`  New standalone cash leaders by window length at fixed prices: ${
+      r.standaloneTimeline.map(x => `${x.id} from ${fmt(x.fromHours)} h`).join(", ")}.`);
     console.log(`  Workshop alone: ${fmt(r.workshopOnly.profitPerHour)}/h. Designs with processing:`);
     for (const d of r.designs.filter(d => d.profit > 0).slice(0, l.limit)) console.log(`    ${d.modules[0]!.count} × ${d.id}: ${fmt(d.profitPerHour)}/h`);
     for (const t of r.thresholds ?? []) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type EvaluationContext, type Process, recommend } from "./index.js";
+import { type EvaluationContext, type Process, cashTimeline, recommend } from "./index.js";
 
 const farm = (id: string, rate: number): Process => ({ id, name: id, site: { needsPlayerNearby: true },
   inputsPerHour: {}, outputsPerHour: { goods: rate } });
@@ -13,6 +13,20 @@ const setup = (ps: Process[]): EvaluationContext => ({
 const prefs = { lifetime: 10, blocksPerHour: 10, costPerBlock: 1, volumeScale: 100, stackScale: 200 };
 const size = (p: Process) => ({ blocks: p.id === "large" ? 45 : 12, volume: p.id === "large" ? 90 : 28, area: 10, basis: "fixture" });
 const handling = { perItem: () => 1 };
+
+it("finds cash leaders across horizons, including waiting, equal rates and a bypassed middle build", () => {
+  const line = (id: string, profitPerHour: number, buildHours: number, buildCost = 0) =>
+    ({ id, profitPerHour, build: { buildHours, buildCost } });
+  const choices = [line("slow", 20, 2), line("idle", 0, 0), line("middle", 15, 2),
+    line("small", 10, 1, 5), line("expensive", 20, 1, 25), line("large", 40, 4, 20)];
+  const timeline = cashTimeline(choices);
+  assert.deepEqual(timeline.map(p => [p.id, p.fromHours]), [["small", 1.5], ["slow", 2.5], ["large", 7]]);
+  for (let h = 0; h <= 10; h += 0.25) {
+    const net = (x: typeof choices[number]) => Math.max(0, h - x.build.buildHours) * x.profitPerHour - x.build.buildCost;
+    const winner = timeline.filter(x => x.fromHours <= h).at(-1);
+    assert.equal(winner ? net(choices.find(x => x.id === winner.id)!) : 0, Math.max(0, ...choices.map(net)));
+  }
+});
 
 it("keeps a feasible seed at the node limit and rejects partial, duplicated and unstartable alternatives", () => {
   const loop = { ...farm("loop", 175), inputsPerHour: { catalyst: 1 }, outputsPerHour: { catalyst: 1, goods: 175 } };
@@ -49,6 +63,20 @@ it("optimizes opportunity value against exhaustive portfolios including saturati
     assert.ok(result.certified);
     assert.ok(Math.abs(result.metrics.score - best) < 1e-5, `${lifetime}h, ${volumeScale} m³`);
   }
+});
+
+it("prices frequent visits as effort without excluding a higher-maintenance farm or changing its cash flow", () => {
+  const ctx = setup([farm("tower", 105), farm("packed", 100)]);
+  const layout = (p: Process) => ({ ...size(p), visitsPerHour: p.id === "tower" ? 4 : 0.2 });
+  const choose = (minutesPerVisit: number) => recommend(ctx, { maxCountPerProcess: 1, maxFarms: 1 }, layout,
+    { ...prefs, minutesPerVisit }, handling);
+  const free = choose(0), costly = choose(5);
+  assert.ok(free.certified && costly.certified);
+  assert.equal(free.metrics.visitsPerHour, 4);
+  assert.equal(costly.metrics.visitsPerHour, 0.2);
+  assert.equal(costly.best.evaluation.profitPerHour, 100);
+  assert.ok(Math.abs(costly.metrics.windowProfit - 868) < 1e-9);
+  assert.throws(() => choose(-1), /minutesPerVisit/);
 });
 
 it("charges whole dedicated machines and external transfers, including when a recipe runs part-time", () => {

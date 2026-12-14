@@ -83,6 +83,8 @@ it("compares one standalone build with a working site and a processing chain und
   const r = study(10);
   assert.equal(r.standalone[0]!.profitPerHour, 100);
   assert.equal(r.standaloneBuild, "other");
+  assert.deepEqual(r.standaloneTimeline!.map(p => p.id), ["other", "field"]);
+  assert.ok(Math.abs(r.standaloneTimeline![1]!.fromHours - 83 / 30) < 1e-8);
   assert.ok(r.combined.profitPerHour > 400);
   assert.equal(study(9).standaloneBuild, "field");
 });

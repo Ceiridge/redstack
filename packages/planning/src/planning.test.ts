@@ -18,8 +18,11 @@ const Sink = component({ name: "Sink" }, (c) => {
   c.stores("in", 1_000, "estimate");
 });
 
-const farm = () =>
+const farm = (count?: number) =>
   assembly("conv", (f) => {
+    if (count !== undefined) f.contract({ endpoints: {}, startup: "Fill the supply.", full: "hold",
+      service: { hours: 2, reason: "Collect complete batches.",
+        measuredPickup: { counts: { "minecraft:kelp": count }, source: "fixture" } } });
     const conv = f.add(Converter).at([0, 0, 0]);
     const sup = f.add(Supply).at([0, 2, 3]);
     f.connect(sup.port("out"), conv.port("in"));
@@ -27,6 +30,14 @@ const farm = () =>
   }).resolve();
 
 describe("processFromAssembly", () => {
+  it("limits sales to measured pickups and modeled supply while charging all inputs", () => {
+    const p = processFromAssembly(farm(1000));
+    assert.equal(p.outputsPerHour["minecraft:kelp"], 500);
+    assert.equal(p.inputsPerHour["minecraft:bone_meal"], 600);
+    assert.equal(processFromAssembly(farm(1200)).outputsPerHour["minecraft:kelp"], 540);
+    assert.throws(() => farm(-1), /pickup counts/);
+  });
+
   it("counts what converters use from supply chests as inputs, stored products as outputs", () => {
     const p = processFromAssembly(farm());
     assert.deepEqual(p.inputsPerHour, { "minecraft:bone_meal": 600 });

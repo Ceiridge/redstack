@@ -6,6 +6,8 @@ export interface Footprint {
   volume: number;
   area: number;
   basis: string;
+  /** Scheduled visits per wall-clock hour for one installed module. */
+  visitsPerHour?: number;
 }
 
 export interface Preferences {
@@ -14,11 +16,42 @@ export interface Preferences {
   costPerBlock: number;
   volumeScale: number;
   stackScale: number;
+  minutesPerVisit?: number;
 }
 
 type Size = (p: Process) => Footprint;
 
-/** Operating figures stay in currency. Only score includes the two soft preferences. */
+/** Upper envelope of cash returns for mutually exclusive new builds.
+ * Before commissioning, the extended profit line is nonpositive. Waiting
+ * therefore beats every unfinished build, even with a placement charge. */
+export function cashTimeline(choices: readonly {
+  id: string; profitPerHour: number; build?: { buildHours: number; buildCost: number };
+}[]) {
+  const lines = choices.flatMap(({ id, profitPerHour, build }) => build && profitPerHour > 0
+    ? [{ id, profitPerHour, delayCost: build.buildHours * profitPerHour + build.buildCost }] : []);
+  lines.sort((a, b) => a.profitPerHour - b.profitPerHour || a.delayCost - b.delayCost || a.id.localeCompare(b.id));
+  const best: (typeof lines[number] & { fromHours: number })[] = [];
+  for (const line of lines) {
+    if (best.at(-1)?.profitPerHour === line.profitPerHour) continue;
+    let fromHours = line.delayCost / line.profitPerHour;
+    while (best.length) {
+      const previous = best.at(-1)!;
+      const tie = (line.delayCost - previous.delayCost) / (line.profitPerHour - previous.profitPerHour);
+      if (tie > previous.fromHours) {
+        fromHours = tie;
+        break;
+      }
+      best.pop();
+    }
+    best.push({ ...line, fromHours });
+  }
+  return best.map(({ id, profitPerHour, fromHours }) => ({ id, profitPerHour, fromHours }));
+}
+
+const fixedEffort = (size: Footprint, prefs: Preferences) =>
+  size.volume / prefs.volumeScale + (size.visitsPerHour ?? 0) * (prefs.minutesPerVisit ?? 0) / 60;
+
+/** Operating figures stay in currency. Only score includes the soft preferences. */
 export function investment(ctx: EvaluationContext, plan: Plan, size: Size, prefs: Preferences, profitPerHour: number, stacksPerHour: number) {
   const parts = installations(ctx, plan).map(({ process, count }) => ({ id: process.id, count, ...size(process) }));
   const sum = (field: "blocks" | "area" | "volume") => parts.reduce((n, p) => n + p.count * p[field], 0);
@@ -27,10 +60,11 @@ export function investment(ctx: EvaluationContext, plan: Plan, size: Size, prefs
   const buildCost = blocks * prefs.costPerBlock;
   const runningHours = Math.max(0, prefs.lifetime - buildHours);
   const windowProfit = runningHours * profitPerHour - buildCost;
-  const effort = volume / prefs.volumeScale + stacksPerHour / prefs.stackScale;
+  const visitsPerHour = parts.reduce((n, p) => n + p.count * (p.visitsPerHour ?? 0), 0);
+  const effort = parts.reduce((n, p) => n + p.count * fixedEffort(p, prefs), 0) + stacksPerHour / prefs.stackScale;
   const weightedHours = prefs.lifetime + runningHours * effort;
   return {
-    parts, blocks, volume, area, buildHours, buildCost, runningHours, windowProfit,
+    parts, blocks, volume, area, buildHours, buildCost, runningHours, windowProfit, visitsPerHour,
     breakEvenHours: profitPerHour > 0 ? buildHours + buildCost / profitPerHour : null,
     profitPerVolume: volume ? profitPerHour / volume : null,
     profitPerArea: area ? profitPerHour / area : null,
@@ -47,13 +81,16 @@ type Constraints = Omit<OptimizeOptions, "handling" | "installation" | "buildTim
 export function recommend(ctx: EvaluationContext, constraints: Constraints, size: Size, prefs: Preferences,
   handling: { limit?: number; perItem: (item: string) => number }, seeds: readonly Plan[] = []) {
   for (const [k, n] of Object.entries(prefs)) {
-    if (!Number.isFinite(n) || (k === "costPerBlock" ? n < 0 : n <= 0)) throw new Error(`Invalid preference: ${k}.`);
+    if (!Number.isFinite(n) || (k === "costPerBlock" || k === "minutesPerVisit" ? n < 0 : n <= 0)) throw new Error(`Invalid preference: ${k}.`);
   }
   const sizes = new Map<Process, Footprint>();
   const checkedSize = (p: Process) => {
     const known = sizes.get(p);
     if (known) return known;
     const f = size(p);
+    if (f.visitsPerHour !== undefined && (!Number.isFinite(f.visitsPerHour) || f.visitsPerHour < 0)) {
+      throw new Error(`Invalid service rate for ${p.id}. Specify nonnegative visits per hour.`);
+    }
     if (!Number.isSafeInteger(f.blocks) || f.blocks < 1 || ![f.volume, f.area].every(n => Number.isFinite(n) && n > 0)) {
       throw new Error(`Invalid footprint for ${p.id}. Specify whole placements and positive area and volume.`);
     }
@@ -110,7 +147,7 @@ export function recommend(ctx: EvaluationContext, constraints: Constraints, size
     handling: { ...handling, price: weight / prefs.stackScale },
     installation: [...cuts].map(t => {
       const slope = (weight + hourlyCost) / (1 - t) ** 2;
-      return { intercept: -slope * t ** 2, cost: p => slope * fraction(p) + weight * checkedSize(p).volume / prefs.volumeScale };
+      return { intercept: -slope * t ** 2, cost: p => slope * fraction(p) + weight * fixedEffort(checkedSize(p), prefs) };
     }),
   });
   for (let i = 0; i < 16; i++) {
