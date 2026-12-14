@@ -1,4 +1,4 @@
-import { B, type Block, DIR_VECTORS, M, type ComponentBuilder, type Vec3, component, mirrored } from "@redstack/core";
+import { B, type Block, DIR_VECTORS, M, type ComponentBuilder, type Vec3, component, hopperItemsPerHour, mirrored } from "@redstack/core";
 import { crafterSetup } from "./hand-setup.js";
 import { EdgeDetector, TorchClock } from "./redstone.js";
 
@@ -606,10 +606,9 @@ export const SmokerStack = component(
     }
     // The cell above the far pocket cell too: kelp falls into the pocket from there
     c.input("in", [[2, ly, -1], [3, ly, -1], [4, ly, -1], [4, ly + 1, -1]], { item: kelp, description: "Loose kelp into the inlet pocket of the top layer." });
-    c.input("fuel", [[-1, ly + 1, 0], [2, ly + 1, 0]], { item: fuel, description: "Fuel onto the hoppers on top of the top layer's fuel lines." });
+    c.input("fuel", [[-1, ly + 1, 0], [2, ly + 1, 0], [-1, ly, 0], [2, ly, 0]], { item: fuel, description: "Fuel onto or directly into the top layer's fuel hoppers." });
     const lastY = -P * (layers - 1) - 1;
     c.output("overflow", [overflowTo, lastY, layers % 2 === 1 ? L : -1], { item: kelp, description: "Kelp the bottom layer cannot take, falling down." });
-    c.passes("in", "overflow", 1_000_000, "estimate", "Whatever the smokers do not take.");
     const smokers = 2 * cells * layers;
     if (!merge) {
       const outs: Vec3[] = [];
@@ -627,8 +626,9 @@ export const SmokerStack = component(
       for (const [port, cell, k] of ends) {
         const n = 2 * cells * k;
         c.output(port, cell, { item: "minecraft:dried_kelp_block", description: `Dried kelp blocks of ${k} layer(s), leaving the column at z = ${cell[2]}.` });
-        c.converts("in", port, { input: kelp, output: "minecraft:dried_kelp_block", outputPerInput: 1 / 9, maxPerHour: n * 720 }, "game-mechanic", `${n} smokers × 720 kelp/h`);
-        c.converts("fuel", port, { input: fuel, output: "minecraft:dried_kelp_block", outputPerInput: 0, maxPerHour: (n * 720) / itemsPerFuel }, "game-mechanic", `${itemsPerFuel} items per ${fuel}`);
+        c.crafts([{ from: "in", item: kelp, perCraft: 9 }, { from: "fuel", item: fuel, perCraft: 9 / itemsPerFuel }],
+          port, { output: "minecraft:dried_kelp_block", maxCraftsPerHour: n * 720 / 9, share: n / smokers },
+          "estimate", `Shared kelp and fuel in proportion to the ${n} smokers on this outlet.`);
       }
     }
     if (buffer > 0) c.note(`Each smoker holds ${stackStacksPerSmoker(buffer)} stacks of kelp in its column (${buffer} barrel(s)): ${((stackStacksPerSmoker(buffer) * 64) / 720).toFixed(1)} hours of smoking.`);
@@ -655,7 +655,7 @@ export const TapLane = component(
     const solid = () => c.materialBlock(M.wall);
     const L = length;
     if (taps.some((z) => !Number.isInteger(z) || z < 0 || z >= L)) throw new Error(`TapLane: taps must be cells 0 … ${L - 1}.`);
-    c.input("in", [[2, 0, -1], [3, 0, -1], [4, 0, -1]], { item, description: "Loose items dropped into the inlet pocket." });
+    c.input("in", [[2, 0, -1], [3, 0, -1], [4, 0, -1], [4, 1, -1]], { item, description: "Loose items dropped into the inlet pocket." });
     seamInlet(c, [0, 0, -1], [1, 0, -1], 1);
     c.block(solid()).at([-1, 0, -1]);
     c.block(solid()).at([0, -1, -1]);
@@ -675,7 +675,6 @@ export const TapLane = component(
       c.block(B.hopper().outputTo(tapFacing)).at([0, -1, z]);
       const d = DIR_VECTORS[tapFacing];
       c.output(`tap${i}`, [0 + d[0], -1 + d[1], z + d[2]], { item, description: `Tap ${i} at cell ${z}.` });
-      c.passes("in", `tap${i}`, perTap, "game-mechanic", "One hopper: 2.5 items/s.");
     });
     // Overflow exit
     for (const x of [0, 1]) {
@@ -690,6 +689,7 @@ export const TapLane = component(
     for (const p of [[5, -2, L], [4, -2, L - 1], [4, -2, L + 1]] as const) c.block(solid()).at(p);
     c.keepClear([4, -2, L]);
     c.output("overflow", [4, -2, L], { item, description: "Items no tap took, falling down." });
-    c.passes("in", "overflow", 1_000_000, "estimate", "Whatever the taps do not take.");
+    if (taps.length) c.splitFlow("in", taps.map((_, i) => `tap${i}`), Math.min(perTap, hopperItemsPerHour(c.env)), "overflow");
+    else c.passes("in", "overflow", Infinity, "estimate");
   },
 );

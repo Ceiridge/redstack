@@ -1,4 +1,4 @@
-import { B, type ComponentBuilder, M, type Vec3, component, hopperItemsPerHour, mirrored } from "@redstack/core";
+import { B, type ComponentBuilder, M, type PortRef, type Vec3, component, hopperItemsPerHour, mirrored } from "@redstack/core";
 import { reference14 } from "./shulker.js";
 import { TorchClock, torchClockPeriod } from "./redstone.js";
 
@@ -20,9 +20,9 @@ export const FlatStream = component(
     name: "FlatStream",
     description: "One-wide water stream for loose items, a new source every eight cells. Input: in. Output: out.",
     status: "draft",
-    params: { length: 16, roof: true, gate: false, back: true, end: false, taps: [] as readonly number[], item: "minecraft:shulker_box", roofFrom: 1, pitch: 8, phase: 0, open: [] as readonly number[] },
+    params: { length: 16, roof: true, gate: false, back: true, end: false, taps: [] as readonly number[], item: "minecraft:shulker_box", roofFrom: 1, pitch: 8, phase: 0, open: [] as readonly number[], contents: 1 },
   },
-  (c, { length, roof, gate, back, end, taps, item, roofFrom, pitch, phase, open }) => {
+  (c, { length, roof, gate, back, end, taps, item, roofFrom, pitch, phase, open, contents }) => {
     if (!Number.isSafeInteger(length) || length < 1) throw new Error("FlatStream: use a positive integer for length.");
     if (!Number.isInteger(pitch) || pitch < 3 || pitch > 8) throw new Error("FlatStream: pitch (cells from one source to the next) must be 3 … 8.");
     // `pitch`, `phase`: a source every `pitch` cells from cell `phase` on; the cell before each source is the joint.
@@ -63,7 +63,11 @@ export const FlatStream = component(
     } else c.output("out", [0, 0, length], { item, description: "Loose items leaving the stream's end." });
     for (const [i, z] of taps.entries()) c.output(`tap${i}`, [0, -2, z], { item, description: `Items the floor hopper at cell ${z} takes, into the container below it.` });
     if (!end) c.passes("in", "out", 72_000, "estimate", "One-wide stream; the ItemStream joints passed 71,640 items/h.");
-    for (const i of taps.keys()) c.passes("in", `tap${i}`, 9_000, "game-mechanic", "A floor hopper takes 2.5 items/s.");
+    if (taps.length) {
+      const outlets = taps.map((_, i) => `tap${i}`);
+      c.splitFlow("in", outlets, hopperItemsPerHour(c.env) * contents);
+      if (open.length) c.splitFlow("drop", outlets, hopperItemsPerHour(c.env) * contents);
+    }
   },
 );
 
@@ -261,6 +265,7 @@ export function inputLift(
   floor: number,
   /** Droppers of a MeteredInput in place of the two-cell stream: the operator fills chests instead of dropping items */
   metered = 0,
+  flow?: { to: PortRef; perHour: number },
 ): Vec3 {
   const [x, y, z] = pocket;
   const base = floor + 1;
@@ -271,10 +276,16 @@ export function inputLift(
   const s = entry === "south" ? 1 : -1;
   occupy((p) => {
     const l = { height, item, exit: "gate" as const, entry: "joint" as const };
-    if (entry === "south") p.add(mirrored(BubbleLift), l).at(lift).rotated(2);
-    else p.add(BubbleLift, l).at(lift);
-    if (metered) p.add(MeteredInput, { droppers: metered, item }).at([x - 3, base + 1, z + s * (2 + metered)]).rotated(entry === "south" ? 2 : 0);
-    else p.add(FlatStream, { length: 2, item }).at([x - 3, base + 1, z + 3 * s]).rotated(entry === "south" ? 2 : 0);
+    const column = entry === "south" ? p.add(mirrored(BubbleLift), l).at(lift).rotated(2) : p.add(BubbleLift, l).at(lift);
+    const inlet = metered ? p.add(MeteredInput, { droppers: metered, item }).at([x - 3, base + 1, z + s * (2 + metered)])
+      : p.add(FlatStream, { length: 2, item }).at([x - 3, base + 1, z + 3 * s]);
+    inlet.rotated(entry === "south" ? 2 : 0);
+    if (flow && p === f) {
+      const at: Vec3 = metered ? [x - 3 + s, base + 3, z + s * (1 + metered)] : [x - 3, base + 1, z + 3 * s];
+      p.supply(`supply:${item}`, at, inlet.port("in"), item, flow.perHour);
+      p.connect(inlet.port("out"), column.port("in"));
+      p.connect(column.port("out"), flow.to);
+    }
   });
   for (let yy = base + height - 2; yy > y; yy--) {
     occupy((p) => void p.keepClear([x, yy, z]));

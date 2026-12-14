@@ -28,7 +28,7 @@
  * a buffer chest, a crafter (3 sugar cane → 3 paper) and output chests.
  */
 
-import { B, type ComponentBuilder, M, type Vec3, assembly } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, groupCells, hopperItemsPerHour } from "@redstack/core";
 import { CrafterRow, FlatStream, HoneyShuttle, type Recipe, TorchClock } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
@@ -142,10 +142,12 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil 
     f.block(B.hopper().outputTo("down")).at([HUB_X, -5, 0]);
     f.block(B.chest()).at([HUB_X, -6, 0]);
     f.block(B.hopper().outputTo("down")).at([HUB_X, -7, 0]);
-    f.add(CrafterRow, { recipe: paperRecipe, crafters: 1, outputLock: true }).at([HUB_X, -9, 0]);
+    const row = f.add(CrafterRow, { recipe: paperRecipe, crafters: 1, outputLock: true }).at([HUB_X, -9, 0]);
+    const outputs: Vec3[] = [];
     let y = -12;
     for (let i = 0; i < outputChests; i++) {
       f.block(B.chest()).at([HUB_X, y, 0]);
+      outputs.push([HUB_X, y, 0]);
       f.label([HUB_X, y, 0], "minecraft:paper");
       if (i < outputChests - 1) f.block(B.hopper().outputTo("down")).at([HUB_X, y - 1, 0]);
       y -= 2;
@@ -159,6 +161,14 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil 
     tower(f, end + 1, top + 4);
 
     const plants = LINE * lines * layers;
+    f.output("harvest", [HUB_X, -5, 0], { item: "minecraft:sugar_cane", rate: { perHour: plants * CANE_MEASURED,
+      basis: "measured", note: "Net of field losses, sugar-cane-shuttle-20x3 on Fabric." } });
+    f.input("collection", [HUB_X, -5, 0]);
+    f.connect(f.port("harvest"), f.port("collection"));
+    f.output("buffer", [HUB_X, -8, 0]);
+    f.passes("collection", "buffer", hopperItemsPerHour(f.env), "game-mechanic");
+    f.connect(f.port("buffer"), row.port("in0"));
+    f.receive("paper", outputs, [row.port("out0")], outputs.length * 27 * 64);
     f.delivers("minecraft:paper", Math.round(plants * CANE_MEASURED), "measured", `${plants} plants × 3.15 cane/h: sugar-cane-shuttle-20x3 on Fabric, 2,646 paper/h over 3 h (model 3.30)`);
     f.note(`${plants} sugar cane plants: ${layers} layer(s) of ${lines} lines × ${LINE}. One honey flying machine per layer.`);
     f.note("Build order: water (the sources at z = 0 and -1 of every lane), then the cane. Cane beside dry soil breaks at once.", [caneX(0), 1, 0]);
@@ -196,11 +206,9 @@ function harvestOnce(lines: number, layers: number, ticks: number, soil = "minec
     // The machines without block updates (they would start while being built), the rest with (water must flow)
     placement: { strict: (id) => id.includes("HoneyShuttle") },
     actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
-    measure: { items: ["minecraft:sugar_cane", "minecraft:paper"] },
+    measure: { containers: [...r.blocks.values()].filter(b => /hopper|chest|crafter/.test(b.block.id)).map(b => b.pos), items: ["minecraft:sugar_cane", "minecraft:paper"] },
   });
 }
-
-const OUTPUTS: readonly Vec3[] = [[HUB_X, -12, 0], [HUB_X, -14, 0]];
 
 /**
  * Growth at random tick speed 3: every cane set two blocks tall once the lanes have filled, all clocks on. Paper per
@@ -221,7 +229,7 @@ function growth(lines: number, layers: number, hours: number): Scenario {
     sampleEveryTicks: 3_600,
     placement: { strict: (id) => id.includes("HoneyShuttle") },
     actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
-    measure: { containers: [[HUB_X, -6, 0]], collect: OUTPUTS, items: ["minecraft:paper", "minecraft:sugar_cane"] },
+    measure: { containers: [[HUB_X, -6, 0]], collect: groupCells(r, "paper"), items: ["minecraft:paper", "minecraft:sugar_cane"] },
     expectations: [{ type: "rate-at-least", item: "minecraft:paper", perHour: plants * CANE_PER_PLANT_HOUR * 0.85 }],
   });
 }

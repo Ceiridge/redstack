@@ -109,7 +109,7 @@ export type RateDecl =
       /** Brought in from outside the design (a chest a player refills): an input for the economy, not a product */
       readonly external?: boolean;
     })
-  | (RateMeta & { readonly type: "passes"; readonly from: string; readonly to: string; readonly maxPerHour: number })
+  | (RateMeta & { readonly type: "passes"; readonly from: string; readonly to: string; readonly maxPerHour: number; readonly share?: number; readonly excessAbove?: number })
   | (RateMeta & { readonly type: "stores"; readonly port: string; readonly capacityItems: number })
   /**
    * Uses up `item`. Without `port` it is bought in from outside (an input for the economy). With `port`, the items
@@ -145,6 +145,7 @@ export type RateDecl =
       readonly output: string;
       readonly outputPerCraft: number;
       readonly maxCraftsPerHour: number;
+      readonly share?: number;
     });
 
 /** A game event a component makes at a cell, with the vibration frequency sculk sensors hear it as. */
@@ -1050,6 +1051,30 @@ export class ComponentBuilder {
     this.#rates.push({ type: "passes", from, to, maxPerHour, basis, ...(note ? { note } : {}) });
   }
 
+  /** Steady-state estimate for identical taps after their buffers fill. */
+  splitFlow(from: string, taps: readonly string[], capacity: number, overflow?: string): void {
+    if (!taps.length || !(capacity > 0) || new Set(taps).size !== taps.length) throw new Error("Specify distinct taps and positive capacity.");
+    for (const to of taps) this.#rates.push({ type: "passes", from, to, share: 1 / taps.length,
+      maxPerHour: capacity, basis: "estimate", note: "Equal demand after priming." });
+    if (overflow) this.#rates.push({ type: "passes", from, to: overflow, excessAbove: capacity * taps.length,
+      maxPerHour: Infinity, basis: "estimate", note: "Supply above the combined tap capacity." });
+  }
+
+  /** Operator input at the cells of a physical receiver. */
+  supply(name: string, at: CellsArg, to: PortRef, item: string, perHour: number): void {
+    this.output(name, at, { item, external: true, rate: { perHour, basis: "estimate", note: "Planned operator supply." } });
+    this.connect(this.port(name), to);
+  }
+
+  /** One shared measured output, including every half of a double chest. */
+  receive(name: string, at: CellsArg, sources: readonly PortRef[], capacity: number): void {
+    if (!sources.length || !(capacity > 0)) throw new Error(`${name}: specify a source and positive storage capacity.`);
+    this.input(name, at);
+    this.group(name, at);
+    this.stores(name, capacity, "game-mechanic");
+    for (const source of sources) this.connect(source, this.port(name));
+  }
+
   stores(port: string, capacityItems: number, basis: RateBasis, note?: string): void {
     this.#rates.push({ type: "stores", port, capacityItems, basis, ...(note ? { note } : {}) });
   }
@@ -1093,11 +1118,12 @@ export class ComponentBuilder {
   crafts(
     inputs: ReadonlyArray<{ readonly from: string; readonly item: string; readonly perCraft: number }>,
     to: string,
-    craft: { readonly output: string; readonly outputPerCraft?: number; readonly maxCraftsPerHour: number },
+    craft: { readonly output: string; readonly outputPerCraft?: number; readonly maxCraftsPerHour: number; readonly share?: number },
     basis: RateBasis,
     note?: string,
   ): void {
     if (inputs.length === 0) throw new Error(`${this.name}: crafts needs at least one input.`);
+    if (craft.share !== undefined && !(craft.share > 0 && craft.share <= 1)) throw new Error("Use an input share in (0, 1].");
     this.#rates.push({
       type: "crafts",
       inputs,
@@ -1105,6 +1131,7 @@ export class ComponentBuilder {
       output: craft.output,
       outputPerCraft: craft.outputPerCraft ?? 1,
       maxCraftsPerHour: craft.maxCraftsPerHour,
+      ...(craft.share !== undefined && { share: craft.share }),
       basis,
       ...(note ? { note } : {}),
     });

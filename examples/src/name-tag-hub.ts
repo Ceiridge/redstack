@@ -101,6 +101,11 @@ export const HubCell = component(
     c.block(B.repeater(1).signalTowards("east")).at([-1, 0, -2]);
     c.block(stone()).at([-1, -1, -2]);
     c.input("fire", [0, 0, -5], { kind: "signal", description: "The clock line under the branch." });
+    c.input("paper", [0, 1, 0], { item: "minecraft:paper" });
+    c.input("nugget", [-1, 1, 3], { item: "minecraft:copper_nugget" });
+    c.output("tags", [1, -3, -5], { item: "minecraft:name_tag" });
+    c.crafts([{ from: "paper", item: "minecraft:paper", perCraft: 1 }, { from: "nugget", item: "minecraft:copper_nugget", perCraft: 1 }],
+      "tags", { output: "minecraft:name_tag", maxCraftsPerHour: 72_000 / PERIOD }, "game-mechanic", "One tag per pulse.");
   },
 );
 
@@ -112,7 +117,8 @@ export interface HubCells {
 
 function placeCore(f: ComponentBuilder, cells: number) {
   const last = PITCH * (cells - 1);
-  for (let k = 0; k < cells; k++) f.add(HubCell).at([PITCH * k, 0, 0]);
+  const row = f.row(HubCell, cells, [PITCH, 0, 0]);
+  row[0]!.at([0, 0, 0]);
   // The cells' clock and its line at z = -5, a repeater every 8 between the cells
   f.add(TorchClock, { period: PERIOD }).at([CLOCK_X, 0, -5]);
   for (let x = CLOCK_X + 3; x <= last + 1; x++) {
@@ -122,9 +128,9 @@ function placeCore(f: ComponentBuilder, cells: number) {
   }
   // Supply streams over the cells, closed after the last tap; rotated(3) runs their +z along world +x
   const paperTaps = Array.from({ length: cells }, (_, k) => PITCH * k - XS);
-  f.add(FlatStream, { length: paperTaps.at(-1)! + 1, roof: true, roofFrom: 2, end: true, taps: paperTaps, item: "minecraft:paper" }).at([XS, 3, 0]).rotated(3);
+  const paper = f.add(FlatStream, { length: paperTaps.at(-1)! + 1, roof: true, roofFrom: 2, end: true, taps: paperTaps, item: "minecraft:paper" }).at([XS, 3, 0]).rotated(3);
   const nuggetTaps = Array.from({ length: cells }, (_, k) => PITCH * k - 1 - XS);
-  f.add(FlatStream, { length: nuggetTaps.at(-1)! + 1, roof: true, roofFrom: 2, end: true, taps: nuggetTaps, item: "minecraft:copper_nugget" }).at([XS, 3, 3]).rotated(3);
+  const nuggets = f.add(FlatStream, { length: nuggetTaps.at(-1)! + 1, roof: true, roofFrom: 2, end: true, taps: nuggetTaps, item: "minecraft:copper_nugget" }).at([XS, 3, 3]).rotated(3);
   // Output stream from just east of the last dropper west to the hub; rotated(1) runs its +z along world -x
   const east = last + 3;
   // The output chests stand under cell 0, at the floor of the operating area
@@ -132,8 +138,13 @@ function placeCore(f: ComponentBuilder, cells: number) {
   const length = east - outEnd + 1;
   const outputTaps: number[] = [];
   for (let z = length - 1; outputTaps.length < OUTPUT_CHESTS; z--) if (z % 8 !== 7) outputTaps.push(z);
-  f.add(FlatStream, { length, roof: false, end: true, taps: outputTaps, item: "minecraft:name_tag" }).at([east, -4, -5]).rotated(1);
-  return { last, chestXs: outputTaps.map((z) => east - z) };
+  const tags = f.add(FlatStream, { length, roof: false, end: true, taps: outputTaps, open: row.map((_, k) => east - PITCH * k - 1), item: "minecraft:name_tag" }).at([east, -4, -5]).rotated(1);
+  row.forEach((cell, i) => {
+    f.connect(paper.port(`tap${i}`), cell.port("paper"));
+    f.connect(nuggets.port(`tap${i}`), cell.port("nugget"));
+    f.connect(cell.port("tags"), tags.port("drop"));
+  });
+  return { last, chestXs: outputTaps.map((z) => east - z), paper, nuggets, tags };
 }
 
 /** Droppers per input in the hub: 4 × 6,000/h, enough for five cells with 7 % to spare; the hold stops them */
@@ -142,7 +153,7 @@ const DROPPERS = 4;
 export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
   const probe = assembly("probe", (p) => void placeCore(p, cells)).resolve();
   const taken = new Set([...probe.blocks.keys(), ...probe.clear.keys()]);
-  const { last, chestXs } = placeCore(f, cells);
+  const { last, chestXs, paper, nuggets, tags } = placeCore(f, cells);
   const place = (p: Vec3, block: ReturnType<typeof B.glass>) => {
     if (taken.has(p.join(","))) return;
     taken.add(p.join(","));
@@ -164,8 +175,9 @@ export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
   // Inputs: metered chests at the floor, lifts up to the streams' first cells
   const paperPocket: Vec3 = [XS, 3, 0];
   const nuggetPocket: Vec3 = [XS, 3, 3];
-  const paperChest = inputLift(f, occupy, place, paperPocket, "minecraft:paper", "north", FLOOR, DROPPERS);
-  const nuggetChest = inputLift(f, occupy, place, nuggetPocket, "minecraft:copper_nugget", "south", FLOOR, DROPPERS);
+  const perHour = TAGS_PER_CELL * cells;
+  const paperChest = inputLift(f, occupy, place, paperPocket, "minecraft:paper", "north", FLOOR, DROPPERS, { to: paper.port("in"), perHour });
+  const nuggetChest = inputLift(f, occupy, place, nuggetPocket, "minecraft:copper_nugget", "south", FLOOR, DROPPERS, { to: nuggets.port("in"), perHour });
   const paperClock = meteredHold(paperPocket, "north", FLOOR, DROPPERS);
   const nuggetClock = meteredHold(nuggetPocket, "south", FLOOR, DROPPERS);
 
@@ -248,6 +260,7 @@ export function placeNameTagHub(f: ComponentBuilder, cells: number): HubCells {
   f.note("While it runs, keep at least two blocks away from the foot of the two lifts and from the streams under the input chests: a player picks up loose items through the walls, so paper and nuggets on their way would land in your inventory.");
   f.note(`Step 5 – Take the name tags from the double chests: ${(TAGS_PER_CELL * cells).toLocaleString("en-US")} per hour. Full output chests pause the crafters; once every crafter's buffer is full the inputs pause too. Everything goes on by itself; nothing overflows.`);
   f.note("Paper goes into these chests.", paperChests[0]);
+  f.receive("delivered", outputs, chestXs.map((_, i) => tags.port(`tap${i}`)), outputs.length * 27 * 64);
   f.note("Copper nuggets go into these chests.", nuggetChests[0]);
   f.note("Name tags arrive in these double chests, the eastern ones first.", outputs.at(-2)!);
   for (let n = 0; n < outputs.length; n += 2) f.label(outputs.slice(n, n + 2), "minecraft:name_tag");

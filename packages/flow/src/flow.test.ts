@@ -135,3 +135,17 @@ describe("flow model", () => {
     assert.equal(f.storedPerHour["minecraft:stone"], 30);
   });
 });
+it("shared taps conserve the input, sending only the excess to overflow", () => {
+  for (const n of [10, 30]) {
+    const r = assembly("taps", f => {
+      f.input("in", [0, 0, 0]);
+      f.supply("load", [0, 0, 0], f.port("in"), "minecraft:stone", n);
+      for (const name of ["a", "b", "overflow"]) f.output(name, [0, 0, 0]);
+      f.splitFlow("in", ["a", "b"], 10, "overflow");
+      f.receive("sink", [0, 0, 0], ["a", "b", "overflow"].map(name => f.port(name)), 100);
+    }).resolve();
+    const flow = analyzeFlow(r);
+    assert.equal(flow.storedPerHour["minecraft:stone"], n);
+    assert.equal(flow.ports.get("taps.overflow")?.totalPerHour, Math.max(0, n - 20));
+  }
+});

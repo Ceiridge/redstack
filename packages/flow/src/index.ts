@@ -124,12 +124,13 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
       if (r.type === "passes" && r.to === port) {
         bases.add(r.basis);
         const inflow = inFlow(id, r.from);
-        const t = total(inflow);
+        const available = total(inflow);
+        const t = Math.max(0, available - (r.excessAbove ?? 0)) * (r.share ?? 1);
         const max = effectiveMax(id, r.from, r.to, r.maxPerHour, r.note);
         if (t > max) {
           bottlenecks.push({ instanceId: id, from: r.from, to: r.to, inflowPerHour: t, capacityPerHour: max, utilization: t / max });
         }
-        addRates(acc, inflow, t > max ? max / t : 1);
+        if (available > 0) addRates(acc, inflow, Math.min(t, max) / available);
       }
       if (r.type === "converts" && r.to === port) {
         bases.add(r.basis);
@@ -158,7 +159,7 @@ export function analyzeFlow(a: ResolvedAssembly): FlowAnalysis {
           supply.set(i.item, (supply.get(i.item) ?? 0) + (inFlow(id, i.from)[i.item] ?? 0));
           need.set(i.item, (need.get(i.item) ?? 0) + i.perCraft);
         }
-        const possible = Math.min(...[...need].map(([item, n]) => supply.get(item)! / n));
+        const possible = Math.min(...[...need].map(([item, n]) => supply.get(item)! / n)) * (r.share ?? 1);
         if (possible > r.maxCraftsPerHour) {
           bottlenecks.push({
             instanceId: id,
