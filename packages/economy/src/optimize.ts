@@ -35,7 +35,11 @@ export interface OptimizeOptions {
   /** Cash available for net inputs before selling the output. */
   readonly purchaseBudgetPerHour?: number;
   /** Charge handling on external inputs and final outputs, even unsold stock. */
-  readonly handling?: { limit: number; perItem: (item: string) => number };
+  readonly handling?: { limit?: number; perItem: (item: string) => number; price?: number };
+  /** Charge once per farm or dedicated machine, never per recipe run.
+   * Each line is a lower bound on the same convex installation penalty. */
+  readonly installation?: readonly { intercept: number; cost: (p: Process) => number }[];
+  readonly buildTime?: { hours: (p: Process) => number; available: number };
   /** Shared resources consumed per installed farm or recipe run. */
   readonly resources?: readonly { name: string; limit: number; usage: (process: Process) => number }[];
 }
@@ -50,9 +54,28 @@ export interface OptimizedPlan {
 }
 
 export class InfeasiblePlan extends Error {}
+export class SearchBudgetExceeded extends Error {}
+
+/** Reconstruct dedicated machine counts from the executed jobs, independently of solver variables. */
+export function installations(ctx: EvaluationContext, plan: Plan) {
+  const grouped = new Map<string, { process: Process; seconds: number }>();
+  const units: { process: Process; count: number }[] = [];
+  for (const e of plan.entries) {
+    const process = ctx.processes.get(e.processId)!;
+    if (!process.recipe) units.push({ process, count: e.count });
+    else if (process.recipe.station !== "player" && ctx.sites.get(e.siteId)!.machineLimits) {
+      const key = JSON.stringify([e.siteId, process.recipe.station, stationKey(process)]);
+      const group = grouped.get(key) ?? { process, seconds: 0 };
+      group.seconds += e.count * process.recipe.seconds;
+      grouped.set(key, group);
+    }
+  }
+  for (const { process, seconds } of grouped.values()) units.push({ process, count: Math.max(1, Math.ceil((seconds - 1e-6) / 3600)) });
+  return units;
+}
 
 /** Startup can use installed equipment and a one-off purchase, but not an unbuilt farm. */
-function startup(ctx: EvaluationContext, installed: Set<Process>) {
+export function startup(ctx: EvaluationContext, installed: Set<Process>) {
   const stock = new Set<string>();
   for (const [i, q] of ctx.quotes) if (q.buyPrice !== undefined && q.maxBuyPerHour !== 0) stock.add(i);
   const ready = (p: Process) => Object.entries(p.inputsPerHour).every(([i, n]) => !n || stock.has(i));
@@ -83,7 +106,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     if (max < 0 || !Number.isFinite(max) || (!p.recipe && !Number.isSafeInteger(max))) throw new Error(`Invalid limit for ${p.id}.`);
     if (max) counts.push({ p, s, j: n++, max });
   }
-  const setups = new Map<string, { site: string; station: string; j: number; work: [number, number][]; materials?: Process["buildCost"] }>();
+  const setups = new Map<string, { p: Process; site: string; station: string; j: number; work: [number, number][]; materials?: Process["buildCost"] }>();
   for (const s of sites) {
     if (s.machineMaterials && !s.machineLimits) throw new Error(`Set machineLimits for machine materials at ${s.id}.`);
     for (const [kind, limit] of Object.entries(s.machineLimits ?? {})) {
@@ -94,7 +117,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     if (!p.recipe || !s.machineLimits || p.recipe.station === "player") continue;
     const { station, seconds } = p.recipe;
     const key = JSON.stringify([s.id, station, stationKey(p)]);
-    const setup = setups.get(key) ?? { site: s.id, station, j: n++, work: [], materials: s.machineMaterials?.[station] ?? p.recipe.machineMaterials };
+    const setup = setups.get(key) ?? { p, site: s.id, station, j: n++, work: [], materials: s.machineMaterials?.[station] ?? p.recipe.machineMaterials };
     setup.work.push([j, seconds]);
     setups.set(key, setup);
   }
@@ -106,6 +129,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   // buy cheap and resell dear – an arbitrage the plan evaluation does not do.
   const sells = new Map(items.filter(i => (ctx.quotes.get(i)?.sellPrice ?? 0) > (ctx.quotes.get(i)?.buyPrice ?? Infinity)).map(i => [i, n++]));
 
+  const penalty = o.installation?.length ? n++ : undefined;
   const c = new Array<number>(n).fill(0);
   const A: number[][] = [];
   const b: number[] = [];
@@ -117,6 +141,25 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   };
 
   // Objective
+  if (penalty !== undefined || o.buildTime) {
+    const units = [...counts.filter(x => !x.p.recipe), ...setups.values()];
+    if (o.buildTime) {
+      const { hours, available } = o.buildTime;
+      const terms = units.map(({ p, j }) => [j, hours(p)] as const);
+      if (![available, ...terms.map(t => t[1])].every(v => v >= 0 && Number.isFinite(v))) throw new Error("Invalid build time.");
+      row(terms, available);
+    }
+    if (penalty !== undefined) {
+      c[penalty] = -1;
+      for (const line of o.installation!) {
+        const terms = units.map(({ p, j }) => [j, line.cost(p)] as const);
+        if (!Number.isFinite(line.intercept) || terms.some(([, v]) => !Number.isFinite(v) || v < 0)) {
+          throw new Error("Specify a finite intercept and nonnegative installation costs.");
+        }
+        row([...terms, [penalty, -1]], -line.intercept);
+      }
+    }
+  }
   for (const i of items) {
     const q = ctx.quotes.get(i);
     if (q?.sellPrice) c[sell.get(i)!] = q.sellPrice;
@@ -187,10 +230,13 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     }
   }
 
-  if (o.handling) {
+  if (o.handling?.limit !== undefined) {
     if (!Number.isFinite(o.handling.limit) || o.handling.limit < 0) throw new Error("Specify a nonnegative handling budget.");
     row(handling, o.handling.limit);
   }
+  const price = o.handling?.price ?? 0;
+  if (!Number.isFinite(price) || price < 0) throw new Error("Specify a nonnegative handling price.");
+  for (const [j, amount] of handling) c[j]! -= amount * price;
   // A hall of villagers is a fixed resource even if two sites or input
   // variants can use it. Charge the total against the same restock limit.
   const offers = new Map<string, { limit: number; jobs: [number, number][] }>();
@@ -248,7 +294,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     remaining -= r.nodes;
     if (r.status === "infeasible") throw new InfeasiblePlan("Plan optimisation: infeasible.");
     if (r.status === "unbounded") throw new Error("Plan optimisation: unbounded.");
-    if (!("x" in r) || !r.x) throw new Error("Plan optimisation: no plan found within the search budget.");
+    if (!("x" in r) || !r.x) throw new SearchBudgetExceeded("Plan optimisation: no plan found within the search budget.");
     const solution = r.x;
     const installed = new Set(counts.filter(({ p, j }) => p.recipe || solution[j]! > 1e-9).map(x => x.p));
     const ready = startup(ctx, installed);
@@ -264,16 +310,28 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     entries: counts.filter(({ j }) => x[j]! > 1e-9).map(({ p, s, j }) => ({ processId: p.id, siteId: s.id, count: count(x[j]!, p) })),
   };
   const evaluation = evaluatePlan(plan, ctx);
+  let friction = 0;
+  if (o.buildTime) {
+    const { hours, available } = o.buildTime;
+    if (installations(ctx, plan).reduce((sum, u) => sum + u.count * hours(u.process), 0) > available + 1e-6) {
+      throw new Error("Plan exceeds available construction time.");
+    }
+  }
+  if (o.installation?.length) {
+    const units = installations(ctx, plan);
+    friction = Math.max(0, ...o.installation.map(line => units.reduce((s, u) => s + line.cost(u.process) * u.count, line.intercept)));
+  }
   if (o.handling) {
     const amount = Object.entries(evaluation.netItemsPerHour).reduce((n, [i, v]) => n + Math.abs(v) * o.handling!.perItem(i), 0);
-    if (amount > o.handling.limit + 1e-6) throw new Error("Plan exceeds handling budget.");
+    if (amount > (o.handling.limit ?? Infinity) + 1e-6) throw new Error("Plan exceeds handling budget.");
+    friction += amount * price;
   }
   if (evaluation.purchaseCostPerHour > (o.purchaseBudgetPerHour ?? Infinity) + 1e-6) throw new Error("Plan exceeds purchase budget.");
   for (const resource of o.resources ?? []) {
     const amount = plan.entries.reduce((n, e) => n + e.count * resource.usage(ctx.processes.get(e.processId)!), 0);
     if (amount > resource.limit + 1e-6) throw new Error(`Plan exceeds ${resource.name}.`);
   }
-  const objective = evaluation.profitPerHour - evaluation.buildCostValue / (o.horizonHours ?? Infinity);
+  const objective = evaluation.profitPerHour - evaluation.buildCostValue / (o.horizonHours ?? Infinity) - friction;
   const error = evaluation.diagnostics.find(d => d.severity === "error");
   for (const [i, target] of Object.entries(o.demand ?? {})) {
     if ((evaluation.netItemsPerHour[i] ?? 0) + 1e-6 < target) throw new Error(`Plan verification failed: unmet target for ${i}.`);

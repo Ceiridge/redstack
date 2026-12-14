@@ -86,33 +86,49 @@ function simplex(c: readonly number[], A: readonly (readonly number[])[], b: rea
 
   /** Maximises obj·x over the current tableau; columns >= `limit` may not enter. */
   const run = (obj: readonly number[], limit: number): "optimal" | "unbounded" => {
+    // Keep reduced costs as a tableau row. Scanning every basis column for
+    // each candidate dominated the search on fuel-rich production graphs.
+    const costs = new Array<number>(cols + 1).fill(0);
+    for (let j = 0; j < limit; j++) costs[j] = obj[j] ?? 0;
+    for (let i = 0; i < m; i++) {
+      const factor = obj[basis[i]!] ?? 0;
+      if (factor) for (let j = 0; j < limit; j++) costs[j]! -= factor * T[i]![j]!;
+    }
+    T.push(costs);
     for (let iter = 0; iter < 10_000; iter++) {
-      // Reduced costs: obj_j - obj_B · column_j
       let enter = -1;
-      // Reverse Bland order (also for leaving ties): price the market
-      // columns before the large production network at the front.
+      // Take the largest improvement first. Fall back to reverse Bland
+      // order on long degenerate walks (also for leaving ties).
       for (let j = limit - 1; j >= 0; j--) {
-        if (basis.includes(j)) continue;
-        let rc = obj[j] ?? 0;
-        for (let i = 0; i < m; i++) rc -= (obj[basis[i]!] ?? 0) * T[i]![j]!;
-        if (rc > EPS) {
+        if (costs[j]! > (enter < 0 ? EPS : costs[enter]!) && !basis.includes(j)) {
           enter = j;
-          break;
+          if (iter >= 2 * limit) break;
         }
       }
-      if (enter < 0) return "optimal";
+      if (enter < 0) {
+        T.pop();
+        return "optimal";
+      }
       let leave = -1;
-      let best = Infinity;
+      // Harris ratio test: when many zero-stock balances tie, pivot on
+      // the strongest row. A tiny fuel coefficient amplifies roundoff on
+      // the next elimination and can make a feasible basis go negative.
+      let bound = Infinity;
       for (let i = 0; i < m; i++) {
         const a = T[i]![enter]!;
-        if (a <= EPS) continue;
-        const ratio = T[i]![cols]! / a;
-        if (ratio < best - EPS || (Math.abs(ratio - best) <= EPS && basis[i]! > basis[leave]!)) {
-          best = ratio;
-          leave = i;
-        }
+        if (a > EPS) bound = Math.min(bound, (Math.max(0, T[i]![cols]!) + EPS) / a);
       }
-      if (leave < 0) return "unbounded";
+      for (let i = 0; i < m; i++) {
+        const a = T[i]![enter]!;
+        if (a <= EPS || T[i]![cols]! / a > bound) continue;
+        if (leave < 0 || (iter < 2 * limit && a > T[leave]![enter]!) ||
+          ((iter >= 2 * limit || a === T[leave]![enter]) && basis[i]! > basis[leave]!)) leave = i;
+      }
+      if (leave < 0) {
+        T.pop();
+        return "unbounded";
+      }
+      if (T[leave]![cols]! < 0 && T[leave]![cols]! > -1e-7) T[leave]![cols] = 0;
       pivot(leave, enter);
     }
     throw new Error("simplex: iteration limit (cycling?)");
