@@ -146,7 +146,14 @@ export interface TestSummary {
   /** Game ticks of the first run */
   readonly ticks: number;
   readonly runs: number;
+  readonly comparison?: {
+    readonly before: TestHeadline;
+    readonly after: TestHeadline;
+    readonly rows: readonly { label: string; before: number | null; after: number | null; change: number | null }[];
+  };
 }
+
+type TestHeadline = Pick<TestSummary, "scenario" | "backend" | "passed" | "ticks" | "runs">;
 
 export function toVizModel(a: ResolvedAssembly, flow?: FlowAnalysis, diagnostics: readonly Diagnostic[] = [], options: VizOptions = {}): VizModel {
   // Utilisation belongs to the throttled output of a bottlenecked component

@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { defaultBinary } from "@redstack/backend-mctick";
 import { B, assembly, component } from "@redstack/core";
 import { type RunResult, type TestBackend, type TestReport, scenario, summarize } from "@redstack/testing";
+import { toHtml, toVizModel } from "@redstack/viz";
+import { testSummary } from "./assembly-io.js";
 import { compareReports, readReport } from "./compare-reports-command.js";
 import { searchVariants } from "./search-command.js";
 
@@ -70,6 +72,10 @@ describe("variant search", () => {
     assert.ok(m);
     assert.equal(m.perHour, 9000);
     assert.equal(readReport(join(dir, m.report)).passed, true);
+    const test = execFileSync(process.execPath, [
+      cli, "test", scenarios, "hopper-line-throughput", "--backend", "mc-tick", "--json", "-o", dir,
+    ], { encoding: "utf8", timeout: 30_000, stdio: "pipe" });
+    assert.equal(JSON.parse(test).passed, true);
   });
 
   it("uses delivered flow, includes reserved cells and rejects static errors before spending the budget", async () => {
@@ -156,6 +162,17 @@ describe("saved test reports", () => {
     assert.match(diff.regression!, /minecraft:stone/);
     assert.match(compareReports(before, { ...after, passed: false, expectations: [] }, 0.1).regression!, /failed/);
     assert.throws(() => compareReports(before, after, NaN), /tolerance/);
+  });
+
+  it("shows differences and missing measurements in the viewer even without findings", () => {
+    const before = { ...report([run({ [item]: 100 })]), scenario: "old <line>" };
+    const after = report([run({ [item]: 115 }, 0.255)]);
+    const html = toHtml(toVizModel(variant("current", 115)().assembly, undefined, [], { test: testSummary(after, before) }));
+    assert.match(html, /data-tab="findings">Compare runs/);
+    assert.match(html, /Before: old &lt;line>/);
+    assert.match(html, /stone\/h.*>\+15<\/td>/);
+    assert.match(html, /ms\/tick<\/td><td class="num">—<\/td><td class="num">0.255/);
+    assert.match(html, /Ground items\/run/);
   });
 
   it("accepts a saved scenario report and rejects a manifest or corrupt rates", (t) => {

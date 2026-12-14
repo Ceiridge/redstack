@@ -12,6 +12,7 @@ import { defaultResourcePackPath, loadThreeSources, meshGlb, registry } from "@r
 import type { TestReport } from "@redstack/testing";
 import { type TestSummary, toHtml, type toVizModel } from "@redstack/viz";
 import { itemIcons } from "./item-icons.js";
+import { compareReports } from "./compare-reports-command.js";
 
 type Exported = Assembly | ComponentType<object> | ComponentSpec<object>;
 
@@ -47,7 +48,8 @@ export function viewer(resolved: ResolvedAssembly, model: ReturnType<typeof toVi
 }
 
 /** A test report's result for the viewer's headline */
-export function testSummary(r: TestReport): TestSummary {
+export function testSummary(r: TestReport, baseline?: TestReport): TestSummary {
+  const diff = baseline && compareReports(baseline, r);
   return {
     scenario: r.scenario,
     backend: r.backend,
@@ -55,6 +57,15 @@ export function testSummary(r: TestReport): TestSummary {
     measuredPerHour: Object.fromEntries(Object.entries(r.summary).map(([item, s]) => [item, s.mean])),
     ticks: r.runs[0]?.ticks ?? 0,
     runs: r.runs.length,
+    ...(diff ? { comparison: {
+      before: diff.before,
+      after: diff.after,
+      rows: [
+        ...diff.rates.map((s) => ({ label: `${s.item}/h`, before: s.before?.mean ?? null, after: s.after?.mean ?? null, change: s.deltaPerHour })),
+        { label: "ms/tick", before: diff.before.msPerTick, after: diff.after.msPerTick, change: diff.deltaMsPerTick },
+        { label: "Ground items/run", before: diff.before.groundItemsPerRun, after: diff.after.groundItemsPerRun, change: diff.deltaGroundItemsPerRun },
+      ],
+    } } : {}),
   };
 }
 

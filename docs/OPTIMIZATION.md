@@ -4,6 +4,15 @@
 Each variant is a named scenario from the same `scenarios` export that `redstack test` uses.
 `compare-reports` reads two saved scenario reports offline.
 
+To see both runs in the viewer, save each run in a separate directory.
+
+```sh
+pnpm redstack render examples/dist/pumpkin-carving-hub-v2.js --baseline out/recovery-proof/hub2-day.report.json --report out/hub-release/reports/hub2-day.report.json -o out/shifts.html
+```
+
+Select **Compare runs** on the test card. The table shows rates, server time per tick and ground items per run.
+A dash means that the report lacks that measurement. The viewer marks problems from the second report on the build.
+
 ## Check variants first
 
 From the repository root, build the CLI and examples:

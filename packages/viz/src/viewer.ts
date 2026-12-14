@@ -110,7 +110,7 @@ function headline(model: VizModel): string {
     cards.push(
       `<section class="card test"><h2>Test <span class="badge ${t.passed ? "pass" : "fail"}">${t.passed ? "passed" : "failed"}</span></h2>${rows}<p class="sub">${esc(t.scenario)} · ${esc(t.backend)} · ${hours} game hour${hours === "1" ? "" : "s"}${t.runs > 1 ? ` · ${t.runs} runs` : ""}${
         observations ? ` · <button class="linkish" data-tab="findings">${observations} observation${observations > 1 ? "s" : ""}</button>` : ""
-      }</p></section>`,
+      }</p>${t.comparison ? '<button class="linkish" data-tab="findings">Compare runs</button>' : ""}</section>`,
     );
   }
   if (model.build) {
@@ -193,6 +193,17 @@ function materialsPanel(model: VizModel): string {
 }
 
 const SEVERITIES: ReadonlyArray<Diagnostic["severity"]> = ["error", "warning", "info"];
+
+function comparisonPanel(model: VizModel): string {
+  const diff = model.test?.comparison;
+  if (!diff) return "";
+  const value = (n: number | null) => n === null ? "—" : n.toLocaleString("en-US", { maximumSignificantDigits: 5 });
+  const runs = [diff.before, diff.after].map((r, i) =>
+    `<p class="sub">${i ? "After" : "Before"}: ${esc(r.scenario)} · ${esc(r.backend)} · ${r.runs} run${r.runs === 1 ? "" : "s"} · ${num(r.ticks)} ticks · ${r.passed ? "passed" : "failed"}</p>`).join("");
+  const rows = diff.rows.map((r) =>
+    `<tr><td>${esc(itemName(r.label))}</td><td class="num">${value(r.before)}</td><td class="num">${value(r.after)}</td><td class="num">${r.change !== null && r.change > 0 ? "+" : ""}${value(r.change)}</td></tr>`).join("");
+  return `<h3>Compare runs</h3>${runs}<div style="overflow:auto"><table class="materials"><thead><tr><th>Metric</th><th class="num">Before</th><th class="num">After</th><th class="num">Change</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
 
 function findingsPanel(model: VizModel): string {
   if (!model.highlights.length) return `<p class="ok">No findings.</p>`;
@@ -407,7 +418,7 @@ export function toHtml(model: VizModel, options: HtmlOptions = {}): string {
     </nav>
     <div class="panel" id="p-operate">${operatePanel(model)}</div>
     <div class="panel" id="p-materials" hidden>${materialsPanel(model)}</div>
-    <div class="panel" id="p-findings" hidden>${findingsPanel(model)}</div>
+    <div class="panel" id="p-findings" hidden>${comparisonPanel(model)}${findingsPanel(model)}</div>
     <div class="panel" id="p-parts" hidden>${partsPanel(model)}</div>
   </aside>
 </main>

@@ -45,7 +45,7 @@ import {
 import { schematicDescription, settled } from "./settle.js";
 import { analyzeFlow, formatFlowReport } from "@redstack/flow";
 import { formatOf, nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
-import { type TestReport, reportDiagnostics } from "@redstack/testing";
+import { reportDiagnostics } from "@redstack/testing";
 import { toSvg, toVizModel } from "@redstack/viz";
 import { economyCommand } from "./economy-command.js";
 import { marketCommand } from "./market-command.js";
@@ -54,7 +54,7 @@ import { preflightCommand } from "./preflight-command.js";
 import { shrinkCommand } from "./shrink-command.js";
 import { squeezeCommand } from "./squeeze-command.js";
 import { compareCommand } from "./compare-command.js";
-import { compareReportsCommand } from "./compare-reports-command.js";
+import { compareReportsCommand, readReport } from "./compare-reports-command.js";
 import { searchCommand } from "./search-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { exitCode, releaseCommand } from "./release-command.js";
@@ -91,6 +91,7 @@ async function main(): Promise<void> {
       fee: { type: "string" },
       "ms-per-tick": { type: "string" },
       report: { type: "string" },
+      baseline: { type: "string" },
       market: { type: "string" },
       top: { type: "boolean", default: false },
       automatic: { type: "boolean", default: false },
@@ -114,6 +115,9 @@ async function main(): Promise<void> {
   const [cmd, target, ...rest] = positionals;
   const commands = ["check", "preflight", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "squeeze", "compare", "search", "compare-reports", "release"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
+  if (values.baseline !== undefined && (!values.report || !["render", "inspect", "all"].includes(cmd) || values.out?.endsWith(".svg"))) {
+    throw new Error("Use --baseline before.report.json with --report after.report.json for an HTML viewer (render, inspect or all).");
+  }
   if (values["server-dir"]) process.env["REDSTACK_SERVER_DIR"] = resolve(values["server-dir"]);
   if (cmd === "preflight") {
     process.exitCode = preflightCommand((await loadAssembly(target)).resolve(), values) ? 0 : 1;
@@ -127,10 +131,10 @@ async function main(): Promise<void> {
   }
   const with3d = !values["no-3d"];
   // Findings of an in-game test, shown where they happened
-  const testReport = values.report ? (JSON.parse(readFileSync(resolve(values.report), "utf8")) as TestReport) : undefined;
+  const testReport = values.report ? readReport(values.report) : undefined;
   const testDiags = testReport ? reportDiagnostics(testReport) : [];
   // The report's result for the viewer's headline
-  const test = testReport ? testSummary(testReport) : undefined;
+  const test = testReport ? testSummary(testReport, values.baseline ? readReport(values.baseline) : undefined) : undefined;
 
   if (cmd === "test") {
     const passed = await testCommand(target, rest, {
@@ -241,7 +245,7 @@ async function main(): Promise<void> {
     if (values.out) {
       const out = resolve(values.out);
       mkdirSync(dirname(out), { recursive: true });
-      const m = toVizModel(resolved, undefined, diags, { registry });
+      const m = toVizModel(resolved, undefined, diags, { registry, ...(test ? { test } : {}) });
       writeFileSync(out, out.endsWith(".svg") ? toSvg(m, { rotation: Number(values.rotation), ...(values.title ? { title: values.title } : {}) }) : viewer(resolved, m, with3d));
       console.log(`Viewer: ${out}`);
     }
