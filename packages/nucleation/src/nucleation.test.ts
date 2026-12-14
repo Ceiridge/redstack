@@ -33,6 +33,7 @@ describe("schematic export", () => {
     }).resolve();
     const file = (x: number, n: number) => ({ format: "litematic" as const, bytes: nucleationWriter.write(line(x, n), { format: "litematic" }).bytes });
     const a = file(-4, 17), b = file(7, 18);
+    assert.deepEqual(diffSchematics(line(-4, 17), a).changes, []);
     assert.equal(diffSchematics(a, b).counts.removed, 7);
     const d = diffSchematics(a, b, true);
     assert.deepEqual(d.offset, [11, 0, 0]);

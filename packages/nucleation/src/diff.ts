@@ -15,6 +15,10 @@ function cells(s: Schematic, offset: Vec3) {
     const at = add(pos, offset);
     const fields = snbtFields(nbt ?? "");
     for (const name of ["Pos", "x", "y", "z"]) fields.delete(name);
+    // Litematica adds a redundant type tag to block entities on disk.
+    for (const name of ["Id", "id"]) {
+      if (fields.get(name)?.replace(/^["']|["']$/g, "") === block.split("[")[0]) fields.delete(name);
+    }
     const data = fields.size ? Object.fromEntries([...fields].sort(([a], [b]) => a.localeCompare(b))) : undefined;
     map.set(key(at), { at, state: block, data });
   }
