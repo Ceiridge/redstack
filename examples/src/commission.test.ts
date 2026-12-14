@@ -38,7 +38,11 @@ it("reserves stock in shared branches before promising a service interval", () =
   const trial = tagTrials(2, 2);
   assert.equal(trial.controls.length, 3);
   assert.equal(trial.suite.full!().measure.containers?.length, 8);
-  assert.deepEqual(trial.missing, ["water"]);
+  assert.deepEqual(trial.missing, []);
+  const water = trial.suite.water!();
+  assert.equal(water.assembly, trial.suite.production!().assembly);
+  assert.equal(water.actions.filter(a => a.type === "drop").length, 2);
+  assert.deepEqual(commission(water.assembly, { durationTicks: 100, minimum: { "minecraft:name_tag": 1 } }).missing, ["water"]);
 });
 
 it("tests the installed controls and excludes a missing feed until refill", () => {

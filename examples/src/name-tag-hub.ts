@@ -21,9 +21,9 @@
  * output chests are full.
  */
 
-import { B, type ComponentBuilder, M, type Vec3, assembly, component, hopperItemsPerHour, operatorArea, withDefault } from "@redstack/core";
+import { B, type ComponentBuilder, M, type Vec3, assembly, component, groupCells, hopperItemsPerHour, operatorArea, withDefault } from "@redstack/core";
 import { FlatStream, TorchClock, crafterSetup, farm, inputLift, meteredHold, torchClockPeriod } from "@redstack/stdlib";
-import { type Scenario, commission } from "@redstack/testing";
+import { type Scenario, commission, scenario } from "@redstack/testing";
 
 /** The operator's floor: smooth stone unless a palette restyles it */
 const SMOOTH_FLOOR = withDefault(M.floor, "smooth_stone");
@@ -104,6 +104,8 @@ export const HubCell = component(
     c.input("paper", [0, 1, 0], { item: "minecraft:paper" });
     c.input("nugget", [-1, 1, 3], { item: "minecraft:copper_nugget" });
     c.output("tags", [1, -3, -5], { item: "minecraft:name_tag" });
+    c.contract({ startup: "Seed both slots before supplying the feeds.", full: "unknown", mechanisms: ["crafter"],
+      endpoints: { paper: { role: "buffer" }, nugget: { role: "buffer" }, tags: { role: "pickup", item: "minecraft:name_tag" } } });
     c.crafts([{ from: "paper", item: "minecraft:paper", perCraft: 1 }, { from: "nugget", item: "minecraft:copper_nugget", perCraft: 1 }],
       "tags", { output: "minecraft:name_tag", maxCraftsPerHour: 72_000 / PERIOD }, "game-mechanic", "One tag per pulse.");
   },
@@ -132,7 +134,8 @@ function placeCore(f: ComponentBuilder, cells: number) {
   const length = east - outEnd + 1;
   const outputTaps: number[] = [];
   for (let z = length - 1; outputTaps.length < OUTPUT_CHESTS; z--) if (z % 8 !== 7) outputTaps.push(z);
-  const tags = f.add(FlatStream, { length, roof: false, end: true, taps: outputTaps, open: row.map((_, k) => east - PITCH * k - 1), item: "minecraft:name_tag" }).at([east, -4, -5]).rotated(1);
+  const tags = f.add(FlatStream, { length, roof: false, end: true, taps: outputTaps, open: row.map((_, k) => east - PITCH * k - 1), item: "minecraft:name_tag" })
+    .at([east, -4, -5]).rotated(1).group("tagDrops", "drop");
   row.forEach((cell, i) => {
     f.connect(paper.port(`tap${i}`), cell.port("paper"));
     f.connect(nuggets.port(`tap${i}`), cell.port("nugget"));
@@ -289,7 +292,18 @@ export function planTags(target = 9000, serviceHours = 0.25) {
 
 export function tagTrials(cells: number, hours = 1) {
   const perHour = TAGS_PER_CELL * cells;
-  return commission(nameTagHub(cells).resolve(), {
+  const a = nameTagHub(cells).resolve();
+  const item = "minecraft:name_tag";
+  return commission(a, {
+    probes: {
+      water: () => scenario(a, {
+        name: `${a.name}-water`, world: { afkSpot: AFK },
+        durationTicks: 400 + cells * 200, sampleEveryTicks: 200,
+        actions: [{ type: "wait", ticks: 160 }, ...groupCells(a, "tagDrops").map(at => ({ type: "drop" as const, item, at, count: 16 }))],
+        measure: { containers: groupCells(a, "delivered"), items: [item] },
+        expectations: [{ type: "stock-range", item, min: 16 * cells, max: 16 * cells, at: "end" }, { type: "no-ground-items" }],
+      }),
+    },
     // Away from every loose item: at (-6,-6,-1), beside the paper lift's foot, the fake player picked up all the paper
     // (name-tag-hub-2 on Fabric: 0/h)
     world: { afkSpot: AFK },
@@ -309,6 +323,7 @@ export function hubScenario(cells: number, hours = 1): Scenario {
 export const scenarios: Record<string, () => Scenario> = {
   "name-tag-hub-1": () => hubScenario(1),
   "name-tag-hub-2": () => hubScenario(2),
+  "name-tag-hub-2-water": () => tagTrials(2).suite.water!(),
   "name-tag-hub-4": () => hubScenario(4),
   // Nobody empties the output for two hours while the inputs stay topped up: the crafters must pause, the inputs
   // must hold, and nothing may pile up at the streams' ends (only items on their way may be loose)
