@@ -1,18 +1,51 @@
 # redstack commands
 
 Run `pnpm build` after you edit TypeScript. Run `pnpm test` to build and run the unit tests.
-`pnpm redstack` runs `node apps/cli/dist/main.js`. Use a compiled module or append `#name` for a named export.
+`pnpm redstack` runs `node apps/cli/dist/main.js`.
+
+```sh
+pnpm redstack --help
+pnpm redstack list
+pnpm redstack list hub
+pnpm redstack test --help
+pnpm redstack all cactus-farm
+```
+
+Use an example name or a compiled module path. `hub` means `pumpkin-carving-hub-v2`. `station` means the filtered `pumpkin-carving-station`.
+Append `#name` for a named export. For example, `stone-bricks#wide` selects the wide layout.
+Use `-b` for `--backend`, `-j` for `--json` and `-o` for `--out`.
+
+## Plan and diagnose
+
+```sh
+pnpm redstack catalog search shulker
+pnpm redstack catalog transport --rate 18000 --distance 12 --rise 4
+pnpm redstack interfaces hub
+pnpm redstack simulate cactus-farm --ticks 72000
+pnpm redstack test hopper-line-throughput -b mc-tick --reuse
+pnpm redstack diff stone-bricks stone-bricks#wide
+```
+
+Use the [catalog](CATALOG.md) to compare transport options.
+`interfaces` prints the [installed machine roles](FARM-PLANNING.md) as JSON.
+`simulate` accepts a single-item assembly or a [JSON flow model](DYNAMIC-FLOW.md).
+Use [repair](REPAIR.md) to isolate a fault and retest a change.
+Only `test` accepts [cached results](TEST-CACHE.md).
+`diff` accepts designs and schematic files. It shows the first 20 changes at their original coordinates.
+Use `--json` for all changes with inventory data. Use [--align](NUCLEATION.md) to compare a shifted copy.
 
 ## Check and export
 
 ```sh
-pnpm redstack check examples/dist/pumpkin-carving-hub-v2.js
-pnpm redstack preflight examples/dist/pumpkin-carving-hub-v2.js --profile donutGuess --origin=0,100,-16
-pnpm redstack flow examples/dist/pumpkin-carving-hub-v2.js
-pnpm redstack all examples/dist/pumpkin-carving-hub-v2.js -o out/hub.litematic
+pnpm redstack check hub
+pnpm redstack preflight hub --profile donutGuess --origin=0,100,-16
+pnpm redstack flow hub
+pnpm redstack all hub
 ```
 
 `all` writes the schematic, the HTML viewer and its JSON model. Use `build` for the schematic alone.
+Files go to `out/` by default. Hub and station previews go to `out/preview/` to protect the release copies.
+Use `-o out/farm.schem` for Sponge format.
 Use `render` with `-o out/hub.html` or `-o out/hub.svg` for a viewer or a plan.
 Use `inspect farm.litematic -o out/farm.html` to examine a file you already have.
 
@@ -27,13 +60,17 @@ Use `inspect farm.litematic -o out/farm.html` to examine a file you already have
 
 ## Measure and compare
 
-Follow the [Fabric setup](../packages/backend-fabric/README.md) first. Use `node --env-file=.env apps/cli/dist/main.js` in place of `pnpm redstack` to load server settings from `.env`.
+Follow the [Fabric setup](../packages/backend-fabric/README.md) first.
+Game commands read `.env` from the working directory. Existing environment settings take priority.
+Without a test module, `test` looks up the test name in `examples/dist/scenarios.js`.
+`test hub` selects the hub release list. `test hub --list` prints the names without running them.
+Use `release` for a fresh test of the settled file.
 
 ```sh
-pnpm test:game water-composter
-pnpm test:game hub2-day
-pnpm redstack compare examples/dist/pumpkin-carving-station.js examples/dist/pumpkin-carving-hub-v2.js
-node --env-file=.env apps/cli/dist/main.js release examples/dist/pumpkin-carving-hub-v2.js hub2-hour hub2-operator -o out/release
+pnpm redstack test water-composter
+pnpm redstack test stone-bricks production operator
+pnpm redstack compare station hub
+pnpm redstack release hub hub2-hour hub2-operator --settle -o out/release
 ```
 
 `release` checks palettes and reads back the exported schematic.
@@ -79,6 +116,16 @@ The [hub](designs/pumpkin-carving-hub-v2.md#operate) tests include four shifts a
 The station tests include one hour of production.
 Share each `.litematic` with its matching `.html`. In **Operate**, select a numbered button to see the block and its instructions.
 
+For copies outside the release directories, use these names for both files:
+
+| Release file stem | Published file stem |
+|---|---|
+| `hub-release/pumpkin-carving-hub-v2` | `pumpkin-carving-hub-v2` |
+| `station-release/pumpkin-carving-station` | `pumpkin-carving-station-filtered` |
+
+The shorter station name outside the release directory belongs to the older catcher design.
+Compare the SHA-256 of each copy with its own release report.
+
 ## Set up another release
 
 Export `releaseScenarios` from the design module. List the scenario names in order.
@@ -86,7 +133,7 @@ The viewer shows the first result. Define `scenarios` in that module or in `scen
 Without a list, redstack selects matching names and layouts. Explicit names on the command line override the list.
 
 ```sh
-node --env-file=.env apps/cli/dist/main.js release examples/dist/pumpkin-carving-hub-v2.js hub2-first hub2-hour --settle --data-version 4790 -o out/quick
+pnpm redstack release hub hub2-first hub2-hour --settle --data-version 4790 -o out/quick
 ```
 
 This command runs only two tests. For tests that restart the local server, add `--server-dir ../redstack-server`.

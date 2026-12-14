@@ -25,13 +25,18 @@ import { testCache } from "./test-cache.js";
 export async function testCommand(
   modulePath: string,
   names: readonly string[],
-  opts: { json: boolean; outDir: string; backend?: string; parallel?: number; converge?: boolean; reuse?: boolean; cacheEnv?: string },
+  opts: { json: boolean; outDir: string; backend?: string; parallel?: number; converge?: boolean; reuse?: boolean; cacheEnv?: string; list?: boolean },
 ): Promise<boolean> {
   if (opts.cacheEnv !== undefined && (!opts.reuse || !opts.cacheEnv.trim())) throw new Error("Use --cache-env <id> with --reuse.");
   const { scenarios: all, benches } = await loadTests(modulePath);
-  const selectedBenches = names.length ? names.filter((n) => benches[n]) : Object.keys(benches);
-  const selected = names.length ? names.filter((n) => !benches[n]) : Object.keys(all);
-  for (const n of selected) if (!all[n]) throw new Error(`Unknown scenario "${n}". Available: ${[...Object.keys(all), ...Object.keys(benches)].join(", ")}`);
+  const selectedBenches = names.length ? names.filter((n) => Object.hasOwn(benches, n)) : Object.keys(benches);
+  const selected = names.length ? names.filter((n) => !Object.hasOwn(benches, n)) : Object.keys(all);
+  for (const n of selected) if (!Object.hasOwn(all, n)) throw new Error(`Unknown scenario "${n}". Use "redstack list ${modulePath}" to see the available tests.`);
+  if (opts.list) {
+    const tests = [...selected.map(name => ({ name, kind: "scenario" })), ...selectedBenches.map(name => ({ name, kind: "bench" }))];
+    console.log(opts.json ? JSON.stringify(tests, null, 2) : tests.map(t => `  ${t.name}${t.kind === "bench" ? " (logic bench)" : ""}`).join("\n"));
+    return true;
+  }
 
   // `--parallel n`: one backend per server of the Horizon pool (scripts/horizon-pool.mjs), each taking the next scenario
   const id = opts.backend ?? "fabric";
@@ -42,6 +47,11 @@ export async function testCommand(
 
   mkdirSync(opts.outDir, { recursive: true });
   let allPassed = true;
+  const results: unknown[] = [];
+  const skip = (name: string, backend: string, why: string[]) => {
+    if (opts.json) results.push({ scenario: name, backend, skipped: why });
+    else console.log(`SKIP ${name} (${backend}): ${why.join("; ")}`);
+  };
   const queue = [...selected];
   const worker = async ({ backend, config }: ConfiguredBackend) => {
     let fingerprint: string | undefined;
@@ -51,7 +61,7 @@ export async function testCommand(
       const scenario = opts.converge && !base.converge ? { ...base, converge: DEFAULT_CONVERGE } : base;
       const why = unsupported(backend, scenario);
       if (why.length) {
-        console.log(`SKIP ${n} (${backend.id}): ${why.join("; ")}`);
+        skip(n, backend.id, why);
         continue;
       }
       const file = resolve(opts.outDir, reportFileName(n, backend.id));
@@ -62,7 +72,7 @@ export async function testCommand(
         writeFileSync(file, JSON.stringify(report, null, 2));
         cache?.record(report);
       }
-      if (opts.json) console.log(JSON.stringify(reused ? { ...report, reused: true } : report, null, 2));
+      if (opts.json) results.push(reused ? { ...report, reused: true } : report);
       else console.log(`${reused ? `REUSED (${report.startedAt}) ` : ""}${formatReport(report)}`);
       allPassed &&= !report.expectations.length || report.passed;
     }
@@ -71,15 +81,17 @@ export async function testCommand(
   for (const n of selectedBenches) {
     const backend = backends[0]?.backend ?? makeBackend(id);
     if (!isTracer(backend)) {
-      console.log(`SKIP ${n} (${backend.id}): logic testbenches need a backend that reads levels tick by tick (--backend mc-tick)`);
+      skip(n, backend.id, ["logic testbenches need a backend that reads levels tick by tick (--backend mc-tick)"]);
       continue;
     }
     const spec = benches[n]!;
     const report = await runTestbench(spec.make(), backend, spec.run);
     writeFileSync(resolve(opts.outDir, `${n}.${backend.id}.bench.json`), JSON.stringify(report, null, 2));
-    console.log(opts.json ? JSON.stringify(report, null, 2) : formatBenchReport(report));
+    if (opts.json) results.push(report);
+    else console.log(formatBenchReport(report));
     allPassed &&= report.passed;
   }
+  if (opts.json) console.log(JSON.stringify(results.length === 1 ? results[0] : results, null, 2));
   return allPassed;
 }
 
