@@ -183,6 +183,9 @@ importers:
       '@redstack/economy':
         specifier: workspace:*
         version: link:../economy
+      '@redstack/mechanics':
+        specifier: workspace:*
+        version: link:../mechanics
 
   packages/stdlib:
     dependencies:

@@ -13,7 +13,8 @@
     }
   },
   "dependencies": {
-    "@redstack/economy": "workspace:*"
+    "@redstack/economy": "workspace:*",
+    "@redstack/mechanics": "workspace:*"
   },
   "license": "MIT"
 }

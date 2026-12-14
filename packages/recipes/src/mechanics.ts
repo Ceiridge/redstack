@@ -1,6 +1,6 @@
 /**
- * Item conversions that are game mechanics, not recipes: composting, piglin
- * bartering, bone meal on tall flowers, stripping logs, hardening concrete,
+ * Item conversions that are game mechanics, not recipes: composting,
+ * bone meal on tall flowers, stripping logs, hardening concrete,
  * oxidising copper, carving pumpkins, filling buckets.
  *
  * The game's data files do not hold these, so they are written down here
@@ -14,53 +14,16 @@
  */
 
 import type { Conversion } from "@redstack/economy";
+import { compostChances, itemFacts } from "@redstack/mechanics";
 
 const mc = (id: string) => (id.includes(":") ? id : `minecraft:${id}`);
-
-/** Composter chance per item (Minecraft Wiki "Composter"). Tags first, single items override them. */
-const COMPOST: ReadonlyArray<readonly [number, readonly string[]]> = [
-  [0.3, ["#leaves", "#saplings", "beetroot_seeds", "dried_kelp", "glow_lichen", "short_grass", "hanging_roots", "kelp", "mangrove_roots", "melon_seeds", "moss_carpet", "pink_petals", "pitcher_pod", "pumpkin_seeds", "seagrass", "small_dripleaf", "sweet_berries", "torchflower_seeds", "wheat_seeds", "pale_moss_carpet", "pale_hanging_moss"]],
-  [0.5, ["cactus", "dried_kelp_block", "flowering_azalea_leaves", "glow_berries", "melon_slice", "nether_sprouts", "sugar_cane", "tall_grass", "twisting_vines", "vine", "weeping_vines"]],
-  [0.65, ["#small_flowers", "apple", "azalea", "beetroot", "big_dripleaf", "carrot", "cocoa_beans", "fern", "large_fern", "lily_pad", "melon", "moss_block", "brown_mushroom", "red_mushroom", "nether_wart", "potato", "pumpkin", "carved_pumpkin", "crimson_fungus", "warped_fungus", "crimson_roots", "warped_roots", "sea_pickle", "shroomlight", "spore_blossom", "wheat", "pale_moss_block", "sunflower", "lilac", "rose_bush", "peony"]],
-  [0.85, ["baked_potato", "bread", "cookie", "flowering_azalea", "hay_block", "brown_mushroom_block", "red_mushroom_block", "mushroom_stem", "nether_wart_block", "warped_wart_block", "pitcher_plant", "torchflower"]],
-  [1, ["cake", "pumpkin_pie"]],
-];
-
-/** Expected drops per gold ingot (Java Edition bartering table, total weight 459). Items that differ only by components are left out. */
-const BARTER: ReadonlyArray<readonly [string, number, number, number]> = [
-  // item, weight, min, max
-  ["iron_nugget", 10, 10, 36],
-  ["ender_pearl", 10, 2, 4],
-  ["string", 20, 3, 9],
-  ["quartz", 20, 5, 12],
-  ["obsidian", 40, 1, 1],
-  ["crying_obsidian", 40, 1, 3],
-  ["fire_charge", 40, 1, 1],
-  ["leather", 40, 2, 4],
-  ["soul_sand", 40, 2, 8],
-  ["nether_brick", 40, 2, 8],
-  ["spectral_arrow", 40, 6, 12],
-  ["gravel", 40, 8, 16],
-  ["blackstone", 40, 8, 16],
-];
-const BARTER_WEIGHT = 459;
 
 const COPPER_STAGES = ["", "exposed_", "weathered_", "oxidized_"] as const;
 
 export function mechanics(tags: ReadonlyMap<string, readonly string[]>, items: ReadonlySet<string>): Conversion[] {
   const out: Conversion[] = [];
-  const expand = (ids: readonly string[]): string[] =>
-    ids.flatMap((id) => {
-      if (!id.startsWith("#")) return [mc(id)];
-      const t = tags.get(mc(id.slice(1)));
-      if (!t) throw new Error(`Mechanics: unknown item tag ${id}.`);
-      return [...t];
-    });
-
   // Composting: the first item into an empty composter always adds a layer, then 6 more chance rolls, then 1 bone meal
-  const chance = new Map<string, number>();
-  for (const [p, ids] of COMPOST) for (const item of expand(ids)) chance.set(item, p);
-  for (const [item, p] of chance) {
+  for (const [item, p] of Object.entries(compostChances)) {
     out.push({
       id: `mechanic:compost/${item.replace(/^minecraft:/, "")}`,
       kind: "composting",
@@ -72,17 +35,6 @@ export function mechanics(tags: ReadonlyMap<string, readonly string[]>, items: R
     });
   }
 
-  out.push({
-    id: "mechanic:barter",
-    kind: "bartering",
-    inputs: [{ options: ["minecraft:gold_ingot"], count: 1 }],
-    outputs: Object.fromEntries(BARTER.map(([item, w, lo, hi]) => [mc(item), (w / BARTER_WEIGHT) * ((lo + hi) / 2)])),
-    automatic: true,
-    mixed: true,
-    basis: "game-mechanic",
-    note: "Expected drops per ingot; 39 of 459 weight (potions, water bottles, Soul Speed book and boots) are not counted. One barter takes 6 s per piglin",
-  });
-
   // Bone meal on a sunflower, lilac, rose bush or peony drops one of it (dispenser: automatic)
   for (const f of ["sunflower", "lilac", "rose_bush", "peony"]) {
     out.push({ id: `mechanic:bone_meal_on/${f}`, kind: "bone-meal", inputs: [{ options: ["minecraft:bone_meal"], count: 1 }], outputs: { [mc(f)]: 1 }, automatic: true, basis: "game-mechanic", note: "Dispenser with bone meal facing the tall flower" });
@@ -90,7 +42,10 @@ export function mechanics(tags: ReadonlyMap<string, readonly string[]>, items: R
 
   // Shears on a pumpkin, by a player only: a dispenser with shears harvests beehives and shears entities, nothing
   // else (ShearsDispenseItemBehavior, 26.3; experiment dispenser-shears-pumpkin: shears unused, no seeds)
-  out.push({ id: "mechanic:carve_pumpkin", kind: "shearing", inputs: [{ options: ["minecraft:pumpkin"], count: 1 }], outputs: { "minecraft:carved_pumpkin": 1, "minecraft:pumpkin_seeds": 4 }, automatic: false, mixed: true, basis: "game-mechanic", note: "A player with shears (238 uses); dispensers cannot" });
+  out.push({ id: "mechanic:carve_pumpkin", kind: "shearing", inputs: [
+    { options: ["minecraft:pumpkin"], count: 1 },
+    { options: ["minecraft:shears"], count: 1 / itemFacts("shears").maxDamage },
+  ], outputs: { "minecraft:carved_pumpkin": 1, "minecraft:pumpkin_seeds": 4 }, automatic: false, mixed: true, basis: "game-mechanic", note: "A player with unenchanted shears; dispensers cannot" });
 
   // A dispenser fills a bucket from a water source
   out.push({ id: "mechanic:fill_water_bucket", kind: "bucket", inputs: [{ options: ["minecraft:bucket"], count: 1 }], outputs: { "minecraft:water_bucket": 1 }, automatic: true, basis: "game-mechanic" });

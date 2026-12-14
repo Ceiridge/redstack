@@ -40,6 +40,12 @@ test("smelting needs fuel, campfires need a player, stonecutters too", () => {
   assert.ok(!("skipped" in smelt));
   assert.equal(smelt.smelts, 1);
   assert.equal(smelt.ticks, 200);
+  for (const type of ["minecraft:blasting", "minecraft:smoking"]) {
+    const fast = parseRecipe(type, { type, cookingtime: 200, ingredient: "minecraft:kelp", result: { id: "minecraft:dried_kelp" } }, tags);
+    assert.ok(!("skipped" in fast));
+    assert.equal(fast.ticks, 100);
+    assert.equal(fast.smelts, 1);
+  }
   const camp = parseRecipe("minecraft:cooked_beef_from_campfire_cooking", {
     type: "minecraft:campfire_cooking", cookingtime: 600, ingredient: "minecraft:beef", result: { id: "minecraft:cooked_beef" },
   }, tags);
@@ -80,10 +86,37 @@ test("game data reads recipes and tags out of a jar", () => {
   const g = gameDataFromFiles("26.3", read);
   const recipes = g.conversions.filter((c) => c.basis === "game-data");
   assert.deepEqual(recipes.map((c) => c.id), ["minecraft:name_tag"]);
-  // Mechanics come along: composting, bartering, bone meal on tall flowers
-  assert.ok(g.conversions.some((c) => c.id === "mechanic:barter"));
+  assert.ok(!g.conversions.some((c) => c.id === "mechanic:barter"));
+  const carve = g.conversions.find(c => c.id === "mechanic:carve_pumpkin")!;
+  assert.equal(carve.inputs.find(i => i.options.includes("minecraft:shears"))!.count, 1 / 238);
   assert.ok(g.conversions.some((c) => c.id === "mechanic:compost/cactus"));
   assert.equal(g.skipped.get("minecraft:crafting_special_bookcloning"), 1);
+});
+
+test("the loot denominator includes unpriced equipment and the new dried ghast", () => {
+  const files = new Map(["leaves", "saplings", "small_flowers"].map(t => [`data/minecraft/tags/item/${t}.json`, '{"values":[]}']));
+  files.set("data/minecraft/loot_table/gameplay/piglin_bartering.json", JSON.stringify({ pools: [{ rolls: 1, entries: [
+    { type: "minecraft:item", name: "minecraft:book", weight: 5, modifier: { type: "minecraft:enchant_randomly" } },
+    { type: "minecraft:item", name: "minecraft:dried_ghast", weight: 10 },
+    { type: "minecraft:item", name: "minecraft:gravel", weight: 40, modifier: { type: "minecraft:set_count", count: { type: "minecraft:uniform", min: 8, max: 16 } } },
+  ] }] }));
+  const c = gameDataFromFiles("26.3", files).conversions.find(c => c.id === "mechanic:barter")!;
+  assert.deepEqual(c.outputs, { "minecraft:dried_ghast": 10 / 55, "minecraft:gravel": 480 / 55 });
+});
+
+test("brewing returns the breath bottle and imbued arrows keep the exact potion", () => {
+  const files = new Map(["leaves", "saplings", "small_flowers"].map(t => [`data/minecraft/tags/item/${t}.json`, '{"values":[]}']));
+  files.set("data/minecraft/recipe/tipped_arrow.json", JSON.stringify({ type: "minecraft:crafting_imbue",
+    source: "minecraft:lingering_potion", material: "minecraft:arrow", result: { id: "minecraft:tipped_arrow", count: 8 } }));
+  files.set("data/minecraft/recipe/brew.json", JSON.stringify({ type: "minecraft:brewing",
+    input: { item: "minecraft:splash_potion", potion_contents: { potions: "minecraft:healing" } },
+    reagent: { item: "minecraft:dragon_breath" },
+    output: { id: "minecraft:lingering_potion", components: { "minecraft:potion_contents": { potion: "minecraft:healing" } } } }));
+  const g = gameDataFromFiles("26.3", files);
+  assert.equal(g.conversions.find(c => c.id === "minecraft:brew")!.outputs["minecraft:glass_bottle"], 1);
+  const arrow = g.conversions.find(c => c.id === "minecraft:tipped_arrow/healing")!;
+  assert.equal(arrow.inputs[0]!.options[0], "minecraft:lingering_potion{healing}");
+  assert.deepEqual(arrow.outputs, { "minecraft:tipped_arrow{healing}": 8 });
 });
 
 test("item names come from ids", () => {

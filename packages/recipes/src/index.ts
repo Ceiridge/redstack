@@ -10,21 +10,22 @@
  * rockets (flight 1), brewing (potions as "minecraft:potion{strength}"),
  * villager and wandering-trader trades (trades.ts). Left out, because the result is the same item with
  * other components or needs a player's choice: banner and book copies, dyed
- * leather, armour trims, map extending, decorated pots, repair, tipped arrows,
+ * leather, armour trims, map extending, decorated pots, repair,
  * trades that give randomly enchanted items or maps.
  *
- * Fuels and crafting remainders are in the game's code, not its data, so
- * they are listed here (basis: game mechanic, Minecraft Wiki "Smelting" and
- * "Item remainder", checked against 26.3 behaviour where tested).
+ * Fuels and compost probabilities come from the versioned mechanics dump.
+ * Crafting remainders follow Minecraft Wiki "Item remainder".
  */
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Conversion, ConversionInput, Fuel } from "@redstack/economy";
+import { fuels, MECHANICS_VERSION } from "@redstack/mechanics";
 import { zipEntries, zipTexts } from "./zip.js";
 
 import { mechanics } from "./mechanics.js";
 import { parseTrade } from "./trades.js";
+import { piglinBarter } from "./barter.js";
 
 export * from "./zip.js";
 export * from "./mechanics.js";
@@ -43,21 +44,8 @@ export interface GameData {
   readonly skipped: ReadonlyMap<string, number>;
 }
 
-/** Items one of which smelts this many items (furnace; blast furnace and smoker use the same per item) */
-export const FUELS: readonly Fuel[] = [
-  { item: "minecraft:lava_bucket", smelts: 100, remainder: "minecraft:bucket" },
-  { item: "minecraft:coal_block", smelts: 80 },
-  { item: "minecraft:dried_kelp_block", smelts: 20 },
-  { item: "minecraft:blaze_rod", smelts: 12 },
-  { item: "minecraft:coal", smelts: 8 },
-  { item: "minecraft:charcoal", smelts: 8 },
-  { item: "minecraft:bamboo_planks", smelts: 1.5 },
-  { item: "minecraft:oak_planks", smelts: 1.5 },
-  { item: "minecraft:oak_log", smelts: 1.5 },
-  { item: "minecraft:stick", smelts: 0.5 },
-  { item: "minecraft:bamboo", smelts: 0.25 },
-  { item: "minecraft:scaffolding", smelts: 0.25 },
-];
+/** Continuous furnace operation. Fast furnaces halve the burn ticks before use. */
+export const FUELS: readonly Fuel[] = fuels;
 
 /** Blaze powder per brew (one powder fuels 20 brews; game mechanic) */
 export const BREWS_PER_BLAZE_POWDER = 1 / 20;
@@ -206,12 +194,15 @@ export function parseRecipe(id: string, r: Json, tags: ReadonlyMap<string, reado
     case "minecraft:smoking":
     case "minecraft:campfire_cooking": {
       const c = COOKING[type]!;
-      const ticks = typeof r.cookingtime === "number" ? r.cookingtime : c.ticks;
+      // 26.3 stores base time. AbstractFurnaceBlockEntity#getTotalCookTime
+      // divides by cooking/speed_default (predicate block/fast_cooking).
+      const speed = c.kind === "blasting" || c.kind === "smoking" ? 2 : 1;
+      const ticks = typeof r.cookingtime === "number" ? Math.ceil(r.cookingtime / speed) : c.ticks;
       const res = result(r, where);
       return conv(c.kind, [{ options: options(r.ingredient, tags, where), count: 1 }], { [res.item]: res.count }, {
         ticks,
         automatic: c.automatic,
-        ...(c.kind === "campfire" ? {} : { smelts: 1 }),
+        ...(c.kind === "campfire" ? {} : { smelts: ticks / c.ticks }),
       });
     }
     case "minecraft:stonecutting": {
@@ -228,11 +219,12 @@ export function parseRecipe(id: string, r: Json, tags: ReadonlyMap<string, reado
         throw new Error(`${where}: unreadable brewing recipe.`);
       }
       const reagent = (r.reagent as { item?: unknown }).item;
+      const ingredients = options(reagent, tags, where);
       return conv("brewing", [
         { options: [potionId(input.item, from)], count: 3 },
-        { options: options(reagent, tags, where), count: 1 },
+        { options: ingredients, count: 1 },
         { options: ["minecraft:blaze_powder"], count: BREWS_PER_BLAZE_POWDER },
-      ], { [potionId(output.id, to)]: 3 }, { ticks: 400, automatic: true });
+      ], craftingOutputs({ item: potionId(output.id, to), count: 3 }, [{ options: ingredients, count: 1 }]), { ticks: 400, automatic: true });
     }
     case "minecraft:smithing_transform": {
       const inputs = merge([r.template, r.base, r.addition].map((i) => ({ options: options(i, tags, where), count: 1 })));
@@ -246,6 +238,7 @@ export function parseRecipe(id: string, r: Json, tags: ReadonlyMap<string, reado
 
 /** Parses recipe and tag files given by path inside the jar (data/minecraft/…) */
 export function gameDataFromFiles(version: string, files: ReadonlyMap<string, string>, moreItems: Iterable<string> = []): GameData {
+  if (version !== MECHANICS_VERSION) throw new Error(`Use a server-${MECHANICS_VERSION}.jar with the installed fuel and compost tables. Got ${version}.`);
   const tagPrefix = "data/minecraft/tags/item/";
   const recipePrefix = "data/minecraft/recipe/";
   const raw = new Map<string, unknown[]>();
@@ -263,6 +256,27 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
     if ("skipped" in c) skipped.set(c.skipped, (skipped.get(c.skipped) ?? 0) + 1);
     else conversions.push(c);
   }
+  // The imbue recipe copies potion contents. A generic arrow price must
+  // never turn a water bottle into an expensive effect.
+  const arrowText = files.get(`${recipePrefix}tipped_arrow.json`);
+  if (arrowText) {
+    const recipe = JSON.parse(arrowText) as Json;
+    if (recipe.type === "minecraft:crafting_imbue" && recipe.source === "minecraft:lingering_potion" && recipe.material === "minecraft:arrow") {
+      const main = result(recipe, "tipped_arrow");
+      const sources = new Set(conversions.flatMap(c => Object.keys(c.outputs)).filter(i => i.startsWith("minecraft:lingering_potion{")));
+      for (const source of sources) {
+        const effect = source.slice(source.indexOf("{") + 1, -1);
+        conversions.push({
+          id: `minecraft:tipped_arrow/${effect}`, kind: "crafting", automatic: true, basis: "game-data",
+          inputs: [{ options: [source], count: 1 }, { options: [recipe.material], count: 8 }],
+          outputs: { [potionId(main.item, effect)]: main.count },
+        });
+      }
+      if (sources.size) skipped.delete(recipe.type);
+    }
+  }
+  const barter = files.get("data/minecraft/loot_table/gameplay/piglin_bartering.json");
+  if (barter) conversions.push(piglinBarter(barter));
   const tradePrefix = "data/minecraft/villager_trade/";
   for (const [path, text] of files) {
     if (!path.startsWith(tradePrefix) || !path.endsWith(".json")) continue;
@@ -276,6 +290,8 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
     for (const o of Object.keys(c.outputs)) items.add(o);
   }
   conversions.push(...mechanics(tags, items));
+  for (const c of conversions) for (const slot of c.inputs) for (const item of slot.options) items.add(item);
+  for (const fuel of FUELS) items.add(fuel.item);
   conversions.sort((a, b) => a.id.localeCompare(b.id));
   return { version, conversions, tags, skipped, items };
 }
@@ -283,11 +299,12 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
 /** Reads recipes and item tags from a vanilla server jar (versions/<v>/server-<v>.jar) */
 export function loadGameData(jarPath: string): GameData {
   const zip = readFileSync(jarPath);
-  const files = zipTexts(zip, ["data/minecraft/recipe/", "data/minecraft/tags/item/", "data/minecraft/villager_trade/"]);
+  const files = zipTexts(zip, ["data/minecraft/recipe/", "data/minecraft/tags/item/", "data/minecraft/villager_trade/", "data/minecraft/loot_table/gameplay/piglin_bartering.json"]);
   if (![...files.keys()].some((k) => k.startsWith("data/minecraft/recipe/"))) {
     throw new Error(`${jarPath} has no recipes. Use the game jar in versions/<v>/server-<v>.jar, not the launcher jar.`);
   }
-  const version = /server-([^/\\]+)\.jar$/.exec(jarPath)?.[1] ?? "unknown";
+  const metadata = zipTexts(zip, ["version.json"]).get("version.json");
+  const version = (metadata && (JSON.parse(metadata) as { id?: string }).id) ?? /server-([^/\\]+)\.jar$/.exec(jarPath)?.[1] ?? "unknown";
   // Blocks that appear in no recipe or tag still have a loot table: their names complete the item list
   const lootPrefix = "data/minecraft/loot_table/blocks/";
   const blocks = zipEntries(zip)
