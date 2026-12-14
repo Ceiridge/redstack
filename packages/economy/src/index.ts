@@ -41,6 +41,8 @@ export interface Process {
     readonly seconds: number;
     /** One shared supply of this offer across all ingredient choices and sites. */
     readonly maxRunsPerHour?: number;
+    /** One-off bill for one fixed setup, not per run. */
+    readonly machineMaterials?: ItemRates;
     readonly basis: "game-mechanic" | "estimate" | "measured";
     readonly yieldBasis?: import("./valuation.js").Conversion["basis"];
     /** Ingredients before adding fuel, and products excluding returned containers. */
@@ -167,7 +169,7 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
   const net: Record<string, number> = {};
   const usage = new Map<string, { hostile: number; passive: number; mspt: number }>();
   const processing = new Map<string, Record<string, number>>();
-  const setups = new Map<string, { site: Site; station: string; seconds: number }>();
+  const setups = new Map<string, { site: Site; station: string; seconds: number; materials?: ItemRates }>();
   const offers = new Map<string, { runs: number; limit: number }>();
 
   // 1. Site load
@@ -192,7 +194,7 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
       processing.set(s.id, byStation);
       if (s.machineLimits && station !== "player") {
         const key = JSON.stringify([s.id, station, stationKey(p)]);
-        const setup = setups.get(key) ?? { site: s, station, seconds: 0 };
+        const setup = setups.get(key) ?? { site: s, station, seconds: 0, materials: s.machineMaterials?.[station] ?? p.recipe.machineMaterials };
         setup.seconds += seconds * e.count;
         setups.set(key, setup);
       }
@@ -255,15 +257,16 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
   // 2. Item balance
   const buildCost: Record<string, number> = {};
   const machines = new Map<string, number>();
-  for (const { site, station, seconds } of setups.values()) {
+  for (const { site, station, seconds, materials } of setups.values()) {
     const key = JSON.stringify([site.id, station]);
-    const count = Math.ceil((seconds - 1e-6) / 3600);
+    const count = seconds > 0 ? Math.max(1, Math.ceil((seconds - 1e-6) / 3600)) : 0;
     const total = (machines.get(key) ?? 0) + count;
     machines.set(key, total);
     if (total > (site.machineLimits?.[station] ?? 0)) {
       diags.push({ severity: "error", code: "machine-limit", message: `${site.name} needs ${total} dedicated ${station} machines.` });
     }
-    for (const [i, n] of Object.entries(site.machineMaterials?.[station] ?? {})) {
+    if (count && !materials) diags.push({ severity: "info", code: "no-machine-materials", message: `No materials for a ${station} setup at ${site.name}.` });
+    for (const [i, n] of Object.entries(materials ?? {})) {
       buildCost[i] = (buildCost[i] ?? 0) + n * count;
     }
   }

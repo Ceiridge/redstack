@@ -13,6 +13,8 @@ const rows = sizeWorkshop([...ctx.processes.values()], plan);
 
 Pass the same processes that the solver used. The list includes the farms.
 The report skips farms and zero runs. An unknown process ID causes an error.
+The default report sizes fixed setups. Pass `ctx.sites` as the third argument to follow each site's limits.
+Sites without `machineLimits` pool the time for all recipes on the same station kind.
 
 ## Read the result
 
@@ -22,7 +24,8 @@ Multiply `inputsPerRun` and `outputsPerRun` by that rate to size the supply and 
 | Field | Meaning |
 |---|---|
 | `secondsPerHour` | Sum of runs per hour times seconds per run |
-| `machines` | Sum of `ceil(job.secondsPerHour / 3600)` for automatic jobs |
+| `machines` | Sum of `ceil(job.secondsPerHour / 3600)` for fixed setups |
+| `shared` | If true, add all job times before rounding up the machine count. |
 | `utilization` | Fraction of the full machine hours in use: `secondsPerHour / (3600 * machines)` |
 | `playerMinutes` | Minutes of hand work per hour on the `player` row |
 

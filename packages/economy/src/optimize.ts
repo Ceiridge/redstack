@@ -77,7 +77,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     if (max < 0 || !Number.isFinite(max) || (!p.recipe && !Number.isSafeInteger(max))) throw new Error(`Invalid limit for ${p.id}.`);
     if (max) counts.push({ p, s, j: n++, max });
   }
-  const setups = new Map<string, { site: string; station: string; j: number; work: [number, number][] }>();
+  const setups = new Map<string, { site: string; station: string; j: number; work: [number, number][]; materials?: Process["buildCost"] }>();
   for (const s of sites) {
     if (s.machineMaterials && !s.machineLimits) throw new Error(`Set machineLimits for machine materials at ${s.id}.`);
     for (const [kind, limit] of Object.entries(s.machineLimits ?? {})) {
@@ -88,7 +88,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     if (!p.recipe || !s.machineLimits || p.recipe.station === "player") continue;
     const { station, seconds } = p.recipe;
     const key = JSON.stringify([s.id, station, stationKey(p)]);
-    const setup = setups.get(key) ?? { site: s.id, station, j: n++, work: [] };
+    const setup = setups.get(key) ?? { site: s.id, station, j: n++, work: [], materials: s.machineMaterials?.[station] ?? p.recipe.machineMaterials };
     setup.work.push([j, seconds]);
     setups.set(key, setup);
   }
@@ -125,10 +125,9 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     }
   }
 
-  for (const { j, site, station, work } of setups.values()) {
+  for (const { j, work, materials } of setups.values()) {
     row([...work, [j, -3600]], 0);
-    const materials = ctx.sites.get(site)!.machineMaterials?.[station] ?? {};
-    for (const [item, count] of Object.entries(materials)) {
+    for (const [item, count] of Object.entries(materials ?? {})) {
       if (!Number.isSafeInteger(count) || count < 0) throw new Error(`Invalid material count for ${item}.`);
       if (o.horizonHours) c[j]! -= count * (ctx.quotes.get(item)?.buyPrice ?? 0) / o.horizonHours;
     }

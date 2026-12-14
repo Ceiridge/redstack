@@ -1,4 +1,4 @@
-import type { Conversion, Fuel, ItemRates, Plan, Process, Quote } from "./index.js";
+import type { Conversion, Fuel, ItemRates, Plan, Process, Quote, Site } from "./index.js";
 import { smeltsPerFuel } from "./valuation.js";
 
 type Recipe = NonNullable<Process["recipe"]>;
@@ -35,8 +35,9 @@ export interface WorkshopSize {
   readonly siteId: string;
   readonly station: string;
   readonly secondsPerHour: number;
-  /** Dedicated machines, or full-hour operators for the shared player budget. */
+  /** Machines under the site's setup policy, or full-hour operators. */
   readonly machines: number;
+  readonly shared: boolean;
   readonly utilization: number;
   readonly playerMinutes?: number;
   readonly jobs: readonly WorkshopJob[];
@@ -53,8 +54,8 @@ export function stationKey(p: Process): string {
 // Match evaluatePlan's tolerance for solver noise at a full station.
 const stationsFor = (seconds: number) => Math.max(1, Math.ceil((seconds - 1e-6) / 3600));
 
-/** Size a steady-state plan. Round up each distinct automatic job, not the station total. */
-export function sizeWorkshop(processes: readonly Process[], plan: Plan): WorkshopSize[] {
+/** Default to fixed setups. A site without machine limits pools the time instead. */
+export function sizeWorkshop(processes: readonly Process[], plan: Plan, sites?: ReadonlyMap<string, Site>): WorkshopSize[] {
   const byId = new Map(processes.map(p => [p.id, p]));
   if (byId.size !== processes.length) throw new Error("Use unique process IDs to size the workshop.");
   const groups = new Map<string, { siteId: string; station: string; jobs: Map<string, WorkshopJob> }>();
@@ -76,15 +77,15 @@ export function sizeWorkshop(processes: readonly Process[], plan: Plan): Worksho
     jobs.set(key, {
       recipeId: id, inputsPerRun: p.inputsPerHour, outputsPerRun: p.outputsPerHour,
       runsPerHour: (prev?.runsPerHour ?? 0) + count, secondsPerHour,
-      ...(station !== "player" && { machines: stationsFor(secondsPerHour) }),
       basis: sameTiming ? basis : "estimate", ref: sameTiming ? ref : undefined, yieldBasis,
     });
   }
   return [...groups.values()].map(({ siteId, station, jobs: grouped }) => {
-    const jobs = [...grouped.values()];
+    const shared = station === "player" || !!sites && !sites.get(siteId)?.machineLimits;
+    const jobs = [...grouped.values()].map(j => shared ? j : { ...j, machines: stationsFor(j.secondsPerHour) });
     const secondsPerHour = jobs.reduce((sum, j) => sum + j.secondsPerHour, 0);
-    const machines = station === "player" ? stationsFor(secondsPerHour) : jobs.reduce((sum, j) => sum + j.machines!, 0);
-    return { siteId, station, secondsPerHour, machines, jobs,
+    const machines = shared ? stationsFor(secondsPerHour) : jobs.reduce((sum, j) => sum + j.machines!, 0);
+    return { siteId, station, secondsPerHour, machines, jobs, shared,
       utilization: Math.min(1, secondsPerHour / (machines * 3600)),
       ...(station === "player" && { playerMinutes: secondsPerHour / 60 }) };
   });
@@ -291,6 +292,18 @@ export function farmChain(farm: Process, steps: readonly Process[], market: Read
     ...(!saleable.has(i) && { sellPrice: undefined, bulkPrice: undefined }),
     ...(products.has(i) && { buyPrice: undefined }),
   });
+  // The workshop can also make many things that neither use a crop nor feed
+  // its production. Keep only the upstream closure of the candidate chain.
   const allowed = steps.filter(p => downstream.has(p) || !Object.keys(p.outputsPerHour).some(i => saleable.has(i)));
-  return { quotes, products, processes: new Map([farm, ...allowed].map(p => [p.id, p])) };
+  const required = new Set([farm, ...downstream]);
+  const needs = new Set([...required].flatMap(p => Object.keys(p.inputsPerHour)));
+  do {
+    before = needs.size;
+    for (const p of allowed) {
+      if (required.has(p) || !Object.keys(p.outputsPerHour).some(i => needs.has(i))) continue;
+      required.add(p);
+      for (const i of Object.keys(p.inputsPerHour)) needs.add(i);
+    }
+  } while (needs.size !== before);
+  return { quotes, products, processes: new Map([farm, ...allowed.filter(p => required.has(p))].map(p => [p.id, p])) };
 }

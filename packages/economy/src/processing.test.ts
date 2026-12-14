@@ -77,6 +77,10 @@ it("sizes each stage of a tag line even when both jobs fit one pooled crafter-ho
   near(size!.secondsPerHour, 294 * 4 + 2646 * 0.8);
   near(size!.utilization, size!.secondsPerHour / 7200);
   assert.ok(size!.jobs.every(j => j.basis === "estimate" && j.machines === 1));
+  const [shared] = sizeWorkshop([...ctx.processes.values()], r.plan, ctx.sites);
+  assert.equal(shared!.machines, 1);
+  near(shared!.utilization, size!.secondsPerHour / 3600);
+  assert.ok(shared!.jobs.every(j => j.machines === undefined));
 });
 
 it("combines split runs by setup before rounding and keeps sites, ingredients, quantities and returns separate", () => {
@@ -243,6 +247,7 @@ it("credits the tested farm's own products but neither imported substitutes nor 
     ...prices, cheap: { buyPrice: 1 }, dried: { buyPrice: 1 }, other: { sellPrice: 500 },
   });
   const chain = farmChain(farm, [...ctx.processes.values()].filter(p => p.recipe), ctx.quotes);
+  assert.ok(![...chain.processes.values()].some(p => p.recipe?.id === "trade"));
   const r = optimizePlan({ ...ctx, ...chain }, { maxCountPerProcess: 1, requireFarm: true });
   near(r.objective, 80 * 90 + 180 - 90 * 8);
   assert.equal(r.evaluation.netItemsPerHour.cheap, undefined);
