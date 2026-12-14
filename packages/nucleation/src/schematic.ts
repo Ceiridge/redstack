@@ -10,6 +10,7 @@ import {
   type ItemSlot,
   type Placed,
   type ResolvedAssembly,
+  type ResolvedBlock,
   type SchematicFormat,
   type SchematicReader,
   type SchematicWriter,
@@ -324,4 +325,30 @@ export function schematicComponent(o: SchematicComponentOptions): ComponentType 
         .map(({ p }) => p);
     o.setup?.(c, find);
   });
+}
+
+/** Reattach the design's ports, rates and labels to the file's actual blocks, in world-relative design coordinates. */
+export function readSnapshot(design: ResolvedAssembly, bytes: Uint8Array): ResolvedAssembly {
+  const blocks = new Map<string, ResolvedBlock>();
+  for (const b of nucleationReader.read(bytes, "litematic")) {
+    const k = b.pos.join();
+    const original = design.blocks.get(k);
+    const { id, props } = parseBlockString(b.block);
+    const { items, data } = blockEntityFields(b.nbt ?? "");
+    if (original ? original.block.id !== id && !(original.block.id === "minecraft:water" && id === "minecraft:bubble_column") : id !== "minecraft:water") {
+      throw new Error(`Unexpected ${id} at (${k}) in the exported file. Expected ${original?.block.id ?? "air"}.`);
+    }
+    if (id === "minecraft:comparator" && props["powered"] === "true" && !(Number(data["OutputSignal"]) > 0)) {
+      throw new Error(`Missing comparator output at (${k}). Export with --settle.`);
+    }
+    const block = { id, props, ...(items.length ? { items } : {}), ...(Object.keys(data).length ? { data } : {}) };
+    blocks.set(k, { block, pos: b.pos, instanceId: original?.instanceId ?? design.name });
+  }
+  for (const [k, b] of design.blocks) {
+    if (!blocks.has(k) && !/^minecraft:(cave_|void_)?air$/.test(b.block.id)) throw new Error(`Missing ${b.block.id} at (${k}) in the exported file.`);
+  }
+  const frameKey = (f: Pick<ItemFrame, "at" | "facing" | "item">) => `${f.at.join()} ${f.facing} ${f.item}`;
+  const actual = readItemFrames(bytes, "litematic").map(frameKey).sort();
+  if (actual.join(";") !== (design.frames ?? []).map(frameKey).sort().join(";")) throw new Error("Item frames differ from the design.");
+  return { ...design, blocks };
 }

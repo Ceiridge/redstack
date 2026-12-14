@@ -11,6 +11,7 @@ import {
   nucleationWriter,
   readHopperMinecarts,
   readItemFrames,
+  readSnapshot,
   registry,
   schematicComponent,
   toNucleationSchematic,
@@ -24,6 +25,21 @@ const Probe = component({ name: "Probe" }, (c) => {
 });
 
 describe("schematic export", () => {
+  it("replays file inventories and directions at negative coordinates without restoring the design's defaults", () => {
+    const build = (x: number, stock: number) => assembly("stock", (a) => {
+      a.block(B.hopper().outputTo(stock ? "east" : "west").containing(["minecraft:stone", stock || 1])).at([x, -1, 0]);
+    }).resolve();
+    const { bytes } = nucleationWriter.write(build(-4, 17), { format: "litematic", targetDataVersion: 4790 });
+    const h = readSnapshot(build(-4, 0), bytes).blocks.get("-4,-1,0")!;
+    assert.equal(h.block.props.facing, "east");
+    assert.equal(h.block.items?.[0]?.count, 17);
+    assert.throws(() => readSnapshot(build(-3, 0), bytes), /Unexpected minecraft:hopper/);
+  });
+
+  it("rejects a powered comparator whose signal was lost in the file", () => {
+    const a = assembly("s", (f) => f.block(B.comparator().with({ powered: true })).at([-4, -1, 0])).resolve();
+    assert.throws(() => readSnapshot(a, nucleationWriter.write(a, { format: "litematic" }).bytes), /Missing comparator output/);
+  });
   for (const rotation of [0, 1, 2, 3]) {
     it(`litematic round trip keeps all block states (rotation ${rotation})`, () => {
       const r = assembly("probe", (f) => void f.add(Probe).at([3, 5, 7]).rotated(rotation)).resolve();
