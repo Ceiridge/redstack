@@ -95,6 +95,26 @@ function bruteForce(ctx: EvaluationContext, max: number): number {
 }
 
 describe("optimizePlan", () => {
+  it("installs whole machines per recipe and amortizes the installed hardware only", () => {
+    const farm: Process = { id: "farm", name: "farm", inputsPerHour: {}, outputsPerHour: { cane: 30 }, site: { needsPlayerNearby: true } };
+    const jobs: Process[] = ["paper", "book"].map((item, i) => ({
+      id: item, name: item, inputsPerHour: { [i ? "paper" : "cane"]: 1 }, outputsPerHour: { [item]: 1 },
+      recipe: { id: item, station: "crafting", seconds: 2, basis: "estimate" }, site: farm.site,
+    }));
+    const context = (limit: number): EvaluationContext => ({
+      processes: new Map([farm, ...jobs].map(p => [p.id, p])), accounts: 1,
+      quotes: new Map([["book", quote("book", 10)], ["paper", quote("paper", 2)], ["iron", quote("iron", undefined, 5)]]),
+      sites: new Map([["site", { id: "site", name: "site", kind: "afk", needsAccount: true, processingSeconds: { crafting: 3600 },
+        machineLimits: { crafting: limit }, machineMaterials: { crafting: { iron: 10 } } }]]),
+    });
+    const options = { maxCountPerProcess: 1, horizonHours: 2 };
+    assert.equal(optimizePlan(context(1), options).objective, 35);
+    const two = optimizePlan(context(2), options);
+    assert.equal(two.objective, 250);
+    assert.equal(two.evaluation.buildCostValue, 100);
+    assert.ok(evaluatePlan(two.plan, context(1)).diagnostics.some(d => d.code === "machine-limit"));
+    assert.equal(optimizePlan(context(2), { ...options, horizonHours: 0.1 }).objective, 0);
+  });
   it("shares one restock allowance across materials and staffed sites", () => {
     const jobs: Process[] = ["a", "b"].map(id => ({
       id, name: id, site: { needsPlayerNearby: true }, inputsPerHour: { [id]: 1 }, outputsPerHour: { gem: 1 },

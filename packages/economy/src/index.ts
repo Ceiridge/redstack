@@ -10,6 +10,8 @@
  * resources such as the mob cap.
  */
 
+import { stationKey } from "./processing.js";
+
 export type ItemRates = Readonly<Record<string, number>>;
 
 /** What a process needs from its site */
@@ -39,7 +41,7 @@ export interface Process {
     readonly seconds: number;
     /** One shared supply of this offer across all ingredient choices and sites. */
     readonly maxRunsPerHour?: number;
-    readonly basis: "game-mechanic" | "estimate";
+    readonly basis: "game-mechanic" | "estimate" | "measured";
     readonly yieldBasis?: import("./valuation.js").Conversion["basis"];
     /** Ingredients before adding fuel, and products excluding returned containers. */
     readonly ingredients?: readonly string[];
@@ -60,6 +62,10 @@ export interface Site {
   readonly msptBudget?: number;
   /** Shared seconds of processor time per hour, by station kind. */
   readonly processingSeconds?: ItemRates;
+  /** Fixed setups: one machine cannot run two different jobs, even part-time. */
+  readonly machineLimits?: ItemRates;
+  /** Materials per installed machine by station kind. */
+  readonly machineMaterials?: Readonly<Record<string, ItemRates>>;
 }
 
 export interface PlanEntry {
@@ -161,6 +167,7 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
   const net: Record<string, number> = {};
   const usage = new Map<string, { hostile: number; passive: number; mspt: number }>();
   const processing = new Map<string, Record<string, number>>();
+  const setups = new Map<string, { site: Site; station: string; seconds: number }>();
   const offers = new Map<string, { runs: number; limit: number }>();
 
   // 1. Site load
@@ -183,6 +190,12 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
       const { station, seconds } = p.recipe;
       byStation[station] = (byStation[station] ?? 0) + seconds * e.count;
       processing.set(s.id, byStation);
+      if (s.machineLimits && station !== "player") {
+        const key = JSON.stringify([s.id, station, stationKey(p)]);
+        const setup = setups.get(key) ?? { site: s, station, seconds: 0 };
+        setup.seconds += seconds * e.count;
+        setups.set(key, setup);
+      }
       if (p.recipe.maxRunsPerHour !== undefined) {
         const { id, maxRunsPerHour: limit } = p.recipe;
         const offer = offers.get(id) ?? { runs: 0, limit };
@@ -241,6 +254,19 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
 
   // 2. Item balance
   const buildCost: Record<string, number> = {};
+  const machines = new Map<string, number>();
+  for (const { site, station, seconds } of setups.values()) {
+    const key = JSON.stringify([site.id, station]);
+    const count = Math.ceil((seconds - 1e-6) / 3600);
+    const total = (machines.get(key) ?? 0) + count;
+    machines.set(key, total);
+    if (total > (site.machineLimits?.[station] ?? 0)) {
+      diags.push({ severity: "error", code: "machine-limit", message: `${site.name} needs ${total} dedicated ${station} machines.` });
+    }
+    for (const [i, n] of Object.entries(site.machineMaterials?.[station] ?? {})) {
+      buildCost[i] = (buildCost[i] ?? 0) + n * count;
+    }
+  }
   for (const e of plan.entries) {
     const p = ctx.processes.get(e.processId);
     if (!p || !ctx.sites.has(e.siteId)) continue;

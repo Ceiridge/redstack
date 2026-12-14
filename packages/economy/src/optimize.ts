@@ -15,6 +15,7 @@
 
 import { type EvaluationContext, type Optimizer, type Plan, type PlanEvaluation, type Process, evaluatePlan } from "./index.js";
 import { solveMilp } from "./milp.js";
+import { stationKey } from "./processing.js";
 
 export interface OptimizeOptions {
   /** Upper bound per process and site */
@@ -76,6 +77,21 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     if (max < 0 || !Number.isFinite(max) || (!p.recipe && !Number.isSafeInteger(max))) throw new Error(`Invalid limit for ${p.id}.`);
     if (max) counts.push({ p, s, j: n++, max });
   }
+  const setups = new Map<string, { site: string; station: string; j: number; work: [number, number][] }>();
+  for (const s of sites) {
+    if (s.machineMaterials && !s.machineLimits) throw new Error(`Set machineLimits for machine materials at ${s.id}.`);
+    for (const [kind, limit] of Object.entries(s.machineLimits ?? {})) {
+      if (kind === "player" || !Number.isSafeInteger(limit) || limit < 0) throw new Error(`Invalid machine count for ${kind}.`);
+    }
+  }
+  for (const { p, s, j } of counts) {
+    if (!p.recipe || !s.machineLimits || p.recipe.station === "player") continue;
+    const { station, seconds } = p.recipe;
+    const key = JSON.stringify([s.id, station, stationKey(p)]);
+    const setup = setups.get(key) ?? { site: s.id, station, j: n++, work: [] };
+    setup.work.push([j, seconds]);
+    setups.set(key, setup);
+  }
   const sell = new Map(items.filter(i => ctx.quotes.get(i)?.sellPrice).map(i => [i, n++]));
   const bulk = new Map(items.filter(i => ctx.quotes.get(i)?.bulkPrice).map(i => [i, n++]));
   const buy = new Map(items.filter(i => ctx.quotes.get(i)?.buyPrice !== undefined).map(i => [i, n++]));
@@ -106,6 +122,15 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
       let value = 0;
       for (const [item, k] of Object.entries(p.buildCost ?? {})) value += k * (ctx.quotes.get(item)?.buyPrice ?? 0);
       c[j]! -= value / o.horizonHours;
+    }
+  }
+
+  for (const { j, site, station, work } of setups.values()) {
+    row([...work, [j, -3600]], 0);
+    const materials = ctx.sites.get(site)!.machineMaterials?.[station] ?? {};
+    for (const [item, count] of Object.entries(materials)) {
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error(`Invalid material count for ${item}.`);
+      if (o.horizonHours) c[j]! -= count * (ctx.quotes.get(item)?.buyPrice ?? 0) / o.horizonHours;
     }
   }
 
@@ -171,6 +196,10 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     for (const [station, seconds] of Object.entries(s.processingSeconds ?? {})) {
       const jobs = here.filter(x => x.p.recipe?.station === station).map(x => [x.j, x.p.recipe!.seconds] as const);
       if (!jobs.length) continue;
+      if (s.machineLimits && station !== "player") {
+        const fixed = [...setups.values()].filter(x => x.site === s.id && x.station === station);
+        row(fixed.map(x => [x.j, 1] as const), s.machineLimits[station] ?? 0);
+      }
       if (u === undefined) row(jobs, seconds);
       else row([...jobs, [u, -seconds]], 0);
     }
@@ -179,6 +208,7 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   if (used.size) row([...used.values()].map((j) => [j, 1] as const), ctx.accounts);
 
   const integers = new Set([...counts.filter(x => !x.p.recipe).map((x) => x.j), ...used.values(), ...sells.values()]);
+  for (const x of setups.values()) integers.add(x.j);
   // Net flow alone admits closed loops with no first input. If the best plan
   // contains one, it must add at least one currently absent, startable farm
   // or drop the blocked jobs. Re-solve without excluding valid alternatives.
