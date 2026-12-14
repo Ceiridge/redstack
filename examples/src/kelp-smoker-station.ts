@@ -7,8 +7,8 @@
  * Kelp is dropped at one spot; a carousel carries it round until a tap hopper with room takes it:
  * drop hole → lift run → inlet pocket → lane over the tap hoppers → overflow → return stream → bubble lift → …
  * A hopper takes a whole stack entity into a free slot (HopperBlockEntity.addItem), then passes one item per 8
- * game ticks into the barrel below, so each smoker's tap absorbs about 16.7 stacks in the 6,000 game ticks before
- * a dropped stack despawns. Drop at most that per smoker at once, the rest in rounds 5 minutes apart.
+ * game ticks into the barrel below. The carousel brings a burst past each tap only once per lap.
+ * See docs/experiments/automatic-lines.md for the difference between hopper and carousel capacity.
  *
  * Packing (`packing`):
  * - `stack`: `SmokerStack` layers (an odd number), the lane runs through all layers, fuel trickles down; the
@@ -75,7 +75,7 @@ export interface StationFigures {
   /** Hours of smoking the full stock lasts */
   readonly stockHours: number;
   readonly stockStacks: number;
-  /** Stacks the taps absorb within 5 minutes: the largest single drop */
+  /** Planned five-minute round, in separate loads for compact stations. */
   readonly dropStacks: number;
 }
 
@@ -138,7 +138,7 @@ export function stationFigures(o: StationOptions = {}): StationFigures & { reado
   const perSmoker = stackStacksPerSmoker(barrels);
   // Measured on Fabric (stack, 20 smokers): about 600 game ticks per lap, one stack per tap and lap
   const round = DESPAWN_TICKS / 600;
-  return { smokers, barrels, stockHours: (perSmoker * 64) / KELP_PER_SMOKER_HOUR, stockStacks: smokers * perSmoker, dropStacks: Math.floor(smokers * STACKS_PER_TAP_IN_5_MIN), intakeHoppersPerSmoker: 1, roundStacksPerSmoker: round, roundsFor5h: Math.ceil(fiveHours / round) };
+  return { smokers, barrels, stockHours: (perSmoker * 64) / KELP_PER_SMOKER_HOUR, stockStacks: smokers * perSmoker, dropStacks: Math.floor(smokers * round), intakeHoppersPerSmoker: 1, roundStacksPerSmoker: round, roundsFor5h: Math.ceil(fiveHours / round) };
 }
 
 /** The stack takes fuel above its headers; the flat bank exposes the hoppers themselves. */
@@ -152,7 +152,7 @@ function headInputs(f: ComponentBuilder, unit: ReturnType<typeof atPorts>, perHo
   const hole = carouselIntake(f, { item: KELP, perHour, group: "kelpDrops", entry: "fall", rotation: 2,
     inlet: unit.port("in", 3), overflow: unit.port("overflow"), dropHeight });
   f.block(M.wall).above(unit.port("in").at);
-  f.note("Kelp: drop it into this hole. Each smoker's tap takes about 17 stacks before a dropped stack despawns (5 minutes): drop more in rounds.", hole);
+  f.note("Drop kelp here. Use the round size in the stock note. Wait five minutes between rounds.", hole);
 }
 
 const returnNote = "Empty shulker boxes: drop them into this hole; they fall into the chest over the loader.";
@@ -315,7 +315,8 @@ export function intakeScenario(o: StationOptions, stacks = stationFigures(o).dro
     sampleEveryTicks: 100,
     actions: [{ type: "drop", at: groupCells(r, "kelpDrops")[0]!, item: KELP, count }],
     measure: { containers, items: [KELP] },
-    expectations: [{ type: "stock-range", item: KELP, min: lastColumn ? 64 : Math.floor(0.99 * Math.min(count, stationFigures(o).dropStacks * 64)), max: count, at: "end" }],
+    expectations: [{ type: "stock-range", item: KELP, min: lastColumn ? 64 : Math.min(count, stationFigures(o).dropStacks * 64), max: count, at: "end" },
+      { type: "no-ground-items" }],
   });
 }
 
@@ -410,7 +411,7 @@ for (const [packing, smokers] of [["stack", 20], ["stack", 40], ["stack", 80], [
   const tag = `${packing}-${smokers}`;
   scenarios[`kelp-station-intake-${tag}`] = () => intakeScenario(o);
   scenarios[`kelp-station-intake-${tag}-last`] = () => intakeScenario(o, undefined, true);
-  scenarios[`kelp-station-intake-${tag}-over`] = () => intakeScenario(o, Math.round(1.5 * stationFigures(o).dropStacks));
+  scenarios[`kelp-station-intake-${tag}-over`] = () => intakeScenario(o, Math.floor(stationFigures(o).smokers * STACKS_PER_TAP_IN_5_MIN));
   // Fuel for one line per side of ten smokers; larger stations hold more than a double chest before the last smoker
   // gets coal (see the buffer check)
   if (smokers === 20) scenarios[`kelp-station-fuel-${tag}`] = () => fuelScenario(o);

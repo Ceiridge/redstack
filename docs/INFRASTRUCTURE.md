@@ -79,6 +79,9 @@ The tap limit checks hopper capacity. The water path can still limit delivery.
 `kelp-infrastructure.test.ts` compares nine stations and three factories with commit `06748f9`.
 The hashes cover block states, contents and palette roles. They also cover reserved cells and item frames.
 The tests compare modelled delivery separately. These checks do not measure in-game output.
+The [Fabric checks](experiments/automatic-lines.md) cover the 20-smoker intake and compact production.
+The two-module factory also passed `kelp-factory-v2-2-short`. It delivered one full box in the short window.
+The batch rate includes work in progress. This test does not check steady operation.
 The six-module model still gives about 61,269 blocks/h. The earlier Fabric run measured 68,730 blocks/h.
 The static checks still warn about box ejection near the loader and unconnected ports.
 

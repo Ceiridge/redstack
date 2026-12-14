@@ -6,7 +6,8 @@ import { scenario } from "@redstack/testing";
 export function compostBank(segments = 2, recipe = mossCompost.block, feedPerHour = 30_000) {
   return assembly("compost-bank", (c) => {
     const stream = c.add(DeepWaterDistributor, { segments }).at([0, 0, 0]);
-    c.output("feed", stream.onlyPort("in").cells[0]!, { item: recipe.item, rate: { perHour: feedPerHour, basis: "estimate" } });
+    c.output("feed", stream.onlyPort("in").cells[0]!, { item: recipe.item, external: true,
+      rate: { perHour: feedPerHour, basis: "estimate", note: "Loose compostables supplied from outside the bank." } });
     c.connect(c.port("feed"), stream.port("in"));
     const outputs = stream.onlyPort("out").cells.map((p) => {
       const cell = c.add(CompostCell, { recipe, inletHopper: false }).at(p);

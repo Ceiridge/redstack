@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { bounds, extentReport, runChecks } from "@redstack/core";
-import { analyzeFlow } from "@redstack/flow";
+import { analyzeFlow, requiredInputs } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
 import { kelpFarm } from "./kelp-farm.js";
 import { kelpTwin } from "./kelp-twin.js";
 import { compactMossFarm } from "./compact-moss.js";
+import { compostBank } from "./compost-bank.js";
 import carvingStation, { carvingStationChests, standLimits } from "./pumpkin-carving-station.js";
 import { barrelsFor, compactLapTicks, compactShape, kelpSmokerStation, stackShape, stationFigures } from "./kelp-smoker-station.js";
 import { containerSignal } from "@redstack/stdlib";
@@ -33,6 +34,10 @@ describe("example farms", () => {
     assert.ok(source.replace(/^    /gm, "").includes(code), "README code differs from examples/src/water-composter.ts");
   });
 
+  it("charges the compost bank for its external moss supply", () => {
+    const flow = analyzeFlow(compostBank().resolve());
+    assert.ok(Math.abs(requiredInputs(flow)["minecraft:moss_block"]! - 30_000) < 1e-6);
+  });
   it("compact moss: keeps the complete loop inside a ten-block cube and exports only surplus", () => {
     for (const [period, split] of [[184, false], [192, false], [196, false], [184, true]] as const) {
       const farm = compactMossFarm(period, split).resolve();
@@ -135,7 +140,8 @@ describe("kelp smoker station", () => {
       assert.equal(f.smokers, smokers);
       assert.equal(f.barrels, 2);
       assert.equal(f.stockStacks, smokers * 70);
-      assert.equal(f.dropStacks, Math.floor(smokers * (5 + 750 / 64)));
+      assert.equal(f.dropStacks, smokers * 10);
+      assert.equal(f.roundsFor5h, 6);
       const blocks = [...r.blocks.values()];
       const smokerCells = blocks.filter((b) => b.block.id === "minecraft:smoker");
       assert.equal(smokerCells.length, smokers);

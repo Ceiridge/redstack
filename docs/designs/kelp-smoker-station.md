@@ -212,9 +212,9 @@ spawns the whole delivery at once (open question 1).
 
 ## What Fabric must measure next
 
-1. `kelp-station-intake-bank-20` and `-stack-20`: 334 stacks dropped at the hole; all in the columns after 6,100
-   game ticks, none on the ground. Then `-over` (1.5 times as much): how much is lost, and that nothing jams.
-2. The same with `-last`: the column farthest along the lane gets kelp (the carousel reaches it).
+1. [Measured](../experiments/automatic-lines.md#kelp-intake): `kelp-station-intake-bank-20` and `-stack-20` each took 200 of 200 stacks.
+   At 334 stacks (`-over`) the bank took 319 and the stack took 236.
+2. Both `-last` checks reached the farthest column.
 3. A 2-hour production run of `bank-20` with prefilled fuel lines: 1,600 blocks/h into boxes, the crafter clock lever
    stops it cleanly.
 4. The lift speed on Fabric (how long a carousel lap takes at N = 80) and how many stacks per second the pocket's
