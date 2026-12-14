@@ -54,6 +54,19 @@ a shears crafter: 237 placements, 760 m³, projected profit 1,063,733.
 At 24 hours the search added the paper shuttle: 8,113 placements, 56,164 m³,
 projected profit 29,787,950. Both assume full market access and timely service.
 
+Try a shorter opportunity with the [Hard raid build](experiments/raid-farm.md#packed-output-with-glass-rings):
+
+```sh
+pnpm redstack find --lifetime 2 --build-speed 600 --assume ominous_bottle=1100@34 --sell totem_of_undying=18500@120
+```
+
+At 600 placements/h the raid farm alone needs 2.64 hours. The search
+chooses the carving station and shears instead. The installed raid farm
+still wins the operating comparison at 2,432,749/h. At 1,200 placements/h
+the recommendation changes to the raid farm. The projection prorates
+average rates. Allow for the first raid, unfinished boxes and site preparation
+before relying on a short window.
+
 ## Search one site
 
 ```sh
