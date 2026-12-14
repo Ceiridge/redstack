@@ -67,6 +67,10 @@ export type Action =
    * streams. A fractional coordinate moves the point: x + 0.5 drops on the boundary to the next cell (a lane's seam).
    */
   | { readonly type: "drop"; readonly at: Vec3; readonly item: string; readonly count: number }
+  /** Throw a stack with the player's normal velocity and pickup delay from the AFK cell. */
+  | { readonly type: "throw"; readonly lookAt: Vec3; readonly item: string; readonly count: number }
+  /** Right-click the chest from the AFK cell and verify that the game recorded an open. */
+  | { readonly type: "open-chest"; readonly lookAt: Vec3 }
   /**
    * The AFK player holds right-click from the AFK spot until the run ends, like an AFK player in survival:
    * `mainHand` in the selected hotbar slot, `offHand` in the offhand, every other slot a full stack of `fill`

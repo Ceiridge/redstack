@@ -146,7 +146,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     const out: string[] = [];
     if (this.#opts.noFakePlayer) {
       for (const act of s.actions) {
-        if (act.type === "hold-use" || act.type === "stop-use") out.push(`no fake player: "${act.type}" needs one`);
+        if (act.type === "hold-use" || act.type === "stop-use" || act.type === "throw" || act.type === "open-chest") out.push(`no fake player: "${act.type}" needs one`);
         if (act.type !== "use") continue;
         const id = s.assembly.blocks.get(key(act.at))?.block.id;
         if (id !== "minecraft:lever") out.push(`no fake player: "use" works on levers only, not on ${id ?? "air"} at (${act.at.join(",")})`);
@@ -518,6 +518,24 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       else if (act.type === "use") await this.#use(server, a, act.at, act.from ?? standingCell(a, act.at), afk);
       else if (act.type === "hold-use") await this.#holdUse(server, act, afk);
       else if (act.type === "stop-use") await server.command(`player ${bot} stop`);
+      else if (act.type === "throw" || act.type === "open-chest") {
+        await server.command(`gamemode survival ${bot}`);
+        await server.command(`player ${bot} look at ${w(act.lookAt).join(" ")}`);
+        if (act.type === "throw") {
+          await server.ok(`item replace entity ${bot} weapon.mainhand with ${act.item} ${act.count}`, /Replaced/);
+          await server.command(`player ${bot} dropStack once`);
+          await server.sprint(2);
+        } else {
+          await server.ok("scoreboard objectives add rsOpen minecraft.custom:minecraft.open_chest", /Created/);
+          try {
+            await server.command(`player ${bot} use once`);
+            await server.sprint(2);
+            await server.ok(`scoreboard players get ${bot} rsOpen`, /has 1 /);
+          } finally {
+            await server.command("scoreboard objectives remove rsOpen");
+          }
+        }
+      }
       else if (act.type === "drop") {
         const [x, y, z] = w(act.at);
         for (let left = act.count; left > 0; left -= 64) {
