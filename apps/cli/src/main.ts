@@ -16,6 +16,8 @@
  *   redstack shrink  <scenarios.js> <name> [--ticks n] [--tolerance x] [--all]   removes blocks the test does not need
  *   redstack squeeze <scenarios.js> <name> [name...] [--fixed id,id] [--static] [--tolerance x]   moves parts closer while checks and tests pass
  *   redstack compare <a.js[#export]> <b.js[#export]> … [--market sheet.csv]   candidates side by side: profit, build cost, blocks, box
+ *   redstack search <scenarios.js> <names...|--all> --item id [--backend id] [--min-rate n] [--max-footprint n] [--rank rate|footprint|mspt] [--limit n]
+ *   redstack compare-reports <before.report.json> <after.report.json> [--tolerance x]   rates, server time and ground items
  *   redstack release <module.js[#export]> [scenario...] -o <dir> [--backend fabric|mc-tick] [--data-version n] [--palette name] [--decor]
  *                    [--scenarios file.js] [--ticks n]   ready to publish? checks, game tests, schematic round trip, viewer (see release-command.ts)
  *   redstack market <sheet|values|crafts|chains|item> [--market sheet.csv] [--top] [--automatic] [--all]   item values through every recipe (see market-command.ts)
@@ -56,6 +58,8 @@ import { probeCommand } from "./probe-command.js";
 import { shrinkCommand } from "./shrink-command.js";
 import { squeezeCommand } from "./squeeze-command.js";
 import { compareCommand } from "./compare-command.js";
+import { compareReportsCommand } from "./compare-reports-command.js";
+import { searchCommand } from "./search-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { exitCode, releaseCommand } from "./release-command.js";
 import { testCommand } from "./test-command.js";
@@ -71,7 +75,7 @@ async function settleContext(target: string): Promise<ResolvedAssembly | undefin
 
 function usage(): never {
   console.error(
-    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|squeeze|compare|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n] [--fixed id,id] [--static]",
+    "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|squeeze|compare|search|compare-reports|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n] [--fixed id,id] [--static]",
   );
   process.exit(2);
 }
@@ -155,6 +159,10 @@ async function main(): Promise<void> {
       all: { type: "boolean", default: false },
       trading: { type: "boolean", default: false },
       limit: { type: "string" },
+      item: { type: "string" },
+      "min-rate": { type: "string" },
+      "max-footprint": { type: "string" },
+      rank: { type: "string" },
       at: { type: "string" },
       ticks: { type: "string" },
       tolerance: { type: "string" },
@@ -166,8 +174,13 @@ async function main(): Promise<void> {
     },
   });
   const [cmd, target, ...rest] = positionals;
-  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "squeeze", "compare", "release"];
+  const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "squeeze", "compare", "search", "compare-reports", "release"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
+  if (cmd === "search" || cmd === "compare-reports") {
+    const ok = cmd === "search" ? await searchCommand(target, rest, values) : compareReportsCommand([target, ...rest], values);
+    process.exitCode = ok ? 0 : 1;
+    return;
+  }
   const with3d = !values["no-3d"];
   // Findings of an in-game test, shown where they happened
   const testReport = values.report ? (JSON.parse(readFileSync(resolve(values.report), "utf8")) as TestReport) : undefined;
