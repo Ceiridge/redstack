@@ -20,6 +20,7 @@ import {
   torchClockPeriod,
   type Recipe,
   ShulkerLoader,
+  SculkListener,
   SettleChute,
   ShulkerUnloader,
   SmelterArray,
@@ -37,6 +38,7 @@ import { distributorScenario } from "./deep-water-distributor.js";
 import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
 import { waterComposterScenario } from "./water-composter.js";
 import { carvingStationScenario } from "./pumpkin-carving-station.js";
+import { helixCorner } from "./pumpkin-carving-hub-v2.js";
 import { classicFilterRate, whitelistFullSpeed, whitelistRestart } from "./whitelist-scenarios.js";
 import { compactMossScenario, compactMossReserveScenario, compactMossRestartScenario, compactMossStoppedScenario } from "./compact-moss.js";
 import { clockScenario, extenderScenario, observerWireScenario } from "./signal-scenarios.js";
@@ -233,6 +235,85 @@ export function kelpTwinScenario(): Scenario {
       items: ["minecraft:kelp", "minecraft:bone_meal"],
     },
     expectations: [{ type: "matches-flow-model", tolerance: 0.1 }],
+  });
+}
+
+/** Separate the place and shear by more than the sensor cooldown. Count each phase independently. */
+function dustTuning(shear: boolean): Scenario {
+  const r = assembly(shear ? "sculk-dust-tuning" : "sculk-dust-place", (f) => {
+    f.add(SculkListener, { tuning: "dust" }).at([0, 0, 0]);
+    f.block(B.of("stone")).at([0, 0, 1]);
+    f.block(B.dropper().outputTo("east")).at([1, 0, 0]);
+    f.block(B.chest()).at([2, 0, 0]);
+  }).resolve();
+  const item = "minecraft:stone";
+  const lookAt: Vec3 = [0.5, 0.5, 2];
+  return scenario(r, {
+    requires: ["fake-player", "redstone", "block-updates", "items"],
+    world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 5] },
+    durationTicks: 60, sampleEveryTicks: 20, warmupTicks: 0,
+    actions: [
+      { type: "wait", ticks: 40 },
+      { type: "insert", at: [1, 0, 0], item, count: 8 },
+      { type: "hold-use", lookAt, mainHand: "minecraft:pumpkin" },
+      { type: "wait", ticks: 40 }, { type: "stop-use" },
+      ...(shear ? [{ type: "hold-use" as const, lookAt, mainHand: "minecraft:shears" }] : []),
+    ],
+    measure: { containers: [[2, 0, 0]], items: [item] },
+    expectations: [{ type: "stock-range", item, min: Number(shear), max: Number(shear), at: "end" }],
+  });
+}
+
+/** Leave one slot one item short for 80 ticks. A premature break cannot deliver a full box. */
+function cakeLoader(fast: boolean): Scenario {
+  const r = assembly(fast ? "fast-shulker-loader-cake" : "shulker-loader-cake", (f) => {
+    const reference = "minecraft:cake";
+    const loader = (fast ? f.add(FastShulkerLoader, { reference }) : f.add(ShulkerLoader, { reference, compact: true })).at([0, 0, 0]);
+    loader.to(Chest);
+  }).resolve();
+  const item = "minecraft:stone";
+  const chest = r.instances.get("Chest#1")!.origin;
+  return scenario(r, {
+    durationTicks: 120, sampleEveryTicks: 20, warmupTicks: 0,
+    actions: [
+      { type: "wait", ticks: 40 },
+      { type: "insert", at: fast ? [0, 1, -1] : [0, 2, 0], item: "minecraft:shulker_box", count: 2, stack: 1 },
+      { type: "insert", at: [0, 0, 0], item, count: 1727 },
+      { type: "wait", ticks: 80 },
+      { type: "insert", at: [-1, 0, 0], item, count: 1 },
+    ],
+    measure: { containers: [chest], items: [item, "minecraft:shulker_box"] },
+    expectations: [
+      { type: "stock-range", item, min: 1728, max: 1728, at: "end" },
+      { type: "stock-range", item: "minecraft:shulker_box", min: 1, max: 1, at: "end" },
+      { type: "no-ground-items" },
+    ],
+  });
+}
+
+/** Force repeated box changes before a missed box can despawn. */
+function boxSwaps(): Scenario {
+  const r = assembly("fast-shulker-swaps", (f) => {
+    f.add(FastShulkerLoader, { sealed: true, reference: "minecraft:cake" }).at([0, 0, 0]).to(DoubleChest);
+    f.add(SupplyChest, { item: "minecraft:shulker_box", double: true }).at([0, 2, -1]);
+  }).resolve();
+  const item = "minecraft:pumpkin_seeds";
+  const boxes = 48;
+  return scenario(r, {
+    durationTicks: 100, sampleEveryTicks: 20, warmupTicks: 0,
+    actions: [
+      ...[0, 1].map((x) => ({ type: "insert" as const, at: [x, 2, -1] as Vec3, item: "minecraft:shulker_box", count: 27, stack: 1 })),
+      { type: "wait", ticks: 120 },
+      ...Array.from({ length: boxes }, () => [
+        { type: "insert" as const, at: [0, 0, 0] as Vec3, item, count: 1728 },
+        { type: "wait" as const, ticks: 60 },
+      ]).flat(),
+    ],
+    measure: { containers: [[0, -2, 2], [1, -2, 2]], items: [item] },
+    expectations: [
+      { type: "stock-range", item, min: boxes * 1728, max: boxes * 1728, at: "end" },
+      { type: "no-ground-items" },
+    ],
   });
 }
 
@@ -626,6 +707,12 @@ export const scenarios: Record<string, () => Scenario> = {
   "hopper-line-throughput": hopperLineThroughput,
   "hopper-collector": hopperCollector,
   "shulker-loader": shulkerLoaderScenario,
+  "shulker-loader-cake": () => cakeLoader(false),
+  "fast-shulker-loader-cake": () => cakeLoader(true),
+  "fast-shulker-swaps": boxSwaps,
+  "sculk-dust-place": () => dustTuning(false),
+  "sculk-dust-tuning": () => dustTuning(true),
+  "helix-corner": helixCorner,
   "shulker-unloader": shulkerUnloaderScenario,
   "fast-shulker-loader": fastShulkerLoaderScenario,
   "item-filter": itemFilterScenario,

@@ -52,13 +52,11 @@
  */
 
 import { B, type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly } from "@redstack/core";
-import { itemFacts, timing } from "@redstack/mechanics";
-import { AfkClicker, CALIBRATED_SENSOR_ACTIVE_TICKS, ChestTower, DoubleChest, FastShulkerLoader, PulseFeeder, SculkPair, SettleChute, ShulkerLoader, StrayCatcher, SupplyChest } from "@redstack/stdlib";
+import { itemFacts } from "@redstack/mechanics";
+import { CarvingCore, ChestTower, DoubleChest, PUMPKINS_PER_HOUR, SupplyChest } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
-/** Game ticks per pumpkin with right-click held (a click every 4 game ticks), measured */
-export const TICKS_PER_PUMPKIN = 16;
-export const PUMPKINS_PER_HOUR = 72_000 / TICKS_PER_PUMPKIN;
+export { PUMPKINS_PER_HOUR, TICKS_PER_PUMPKIN } from "@redstack/stdlib";
 /** Uses before shears break (durability 238) */
 const SHEARS_USES = itemFacts("shears").maxDamage;
 
@@ -71,39 +69,16 @@ const SHEARS_USES = itemFacts("shears").maxDamage;
  */
 export function pumpkinCarvingStation(storage: "shulkers" | "chests" = "shulkers") {
   return assembly("pumpkin-carving-station", (f) => {
-  // P is free again when the hearing sensor's active time is over and the piston has retracted
-  const player = f.add(AfkClicker, { clearTicks: CALIBRATED_SENSOR_ACTIVE_TICKS + timing.piston.extendTicks }).at([0, 0, 0]);
-  // The sensors hear the carving and fire the piston above P; each detection also drops the next pumpkin
-  const ears = f.add(SculkPair, { hears: "shear" }).attach("out", player.port("trigger"));
-  const pumpkins = f.add(PulseFeeder, { item: "minecraft:pumpkin" }).attach("out", player.port("offhand"));
-  f.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
-  const long = storage === "shulkers";
-  // The pumpkin dropper above the player's head closes the north side of the chute's drop cell
-  f.add(SettleChute, { item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / SHEARS_USES, double: long, north: false }).attach("out", player.port("mainhand"));
+  const core = f.add(CarvingCore, { storage }).at([0, 0, 0]);
   if (storage === "chests") {
-    for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower, { item: output === "product" ? "minecraft:carved_pumpkin" : "minecraft:pumpkin_seeds" }).attach("in", player.port(output));
+    for (const output of ["product", "dropsWest", "dropsDown"]) f.add(ChestTower, { item: output === "product" ? "minecraft:carved_pumpkin" : "minecraft:pumpkin_seeds" }).attach("in", core.port(output));
   } else {
-    // Under the station, where the layout search put them (volume 600, optimal on 2026-12-12). They stay there, so
-    // a station built before keeps its layout and takes only the changes of 2026-12-13.
-    f.layout({ maxNodes: 20_000, weights: { volume: 1, hoppers: 5 }, routeRadius: 6 });
-    // DonutSMP's /sell sells the contents of a full box and leaves the empty box: boxes are reused, not bought
-    const seeds = f.add(FastShulkerLoader, { boxesReused: true }).rotated(2).at([0, -4, -1]);
-    // A stray carved pumpkin in a seed box keeps it below signal 15 and the seed loader stops. One catcher in each
-    // seed lane, under its last hopper that passes items sideways. Not beside the loader's gap: a broken box that
-    // sprang sideways got stuck under the rim of a catcher there and despawned (1,728 seeds lost in the hour run).
-    const catchers = [[1, -5, 0], [1, -4, -2]] as const;
-    f.add(StrayCatcher, { item: "minecraft:carved_pumpkin", facing: "east" }).at(catchers[0]);
-    f.add(StrayCatcher, { item: "minecraft:carved_pumpkin", facing: "north" }).at(catchers[1]);
-    f.route(player.port("dropsWest"), seeds.port("inWest"), { drains: [catchers[0]] });
-    f.route(player.port("dropsDown"), seeds.port("inSouth"), { drains: [catchers[1]] });
-    const carved = f.add(ShulkerLoader, { boxesReused: true }).rotated(2).at([5, -4, 0]);
-    f.route(player.port("product"), carved.port("in"));
     // Empty boxes as needed: one per 27 stacks. A full box fills one slot of the collecting double chest.
     const BOX = 27 * 64;
     // The collecting chests' frames show what the full boxes hold
-    for (const [loader, perHour, double, item] of [[seeds, (4 * PUMPKINS_PER_HOUR) / BOX, true, "minecraft:pumpkin_seeds"], [carved, PUMPKINS_PER_HOUR / BOX, false, "minecraft:carved_pumpkin"]] as const) {
-      f.add(SupplyChest, { item: "minecraft:shulker_box", perHour, double }).attach("out", loader.port("boxes"));
-      f.add(DoubleChest, { stackSize: BOX, item }).attach("in", loader.port("out"));
+    for (const [loader, perHour, double, item] of [["seeds", (4 * PUMPKINS_PER_HOUR) / BOX, true, "minecraft:pumpkin_seeds"], ["carved", PUMPKINS_PER_HOUR / BOX, false, "minecraft:carved_pumpkin"]] as const) {
+      f.add(SupplyChest, { item: "minecraft:shulker_box", perHour, double }).rotated(2).attach("out", core.port(`${loader}Supply`));
+      f.add(DoubleChest, { stackSize: BOX, item }).rotated(2).attach("in", core.port(loader));
     }
     // Stock for about four hours, at the feeder chest's height on the west side, so the box does not grow. Chests
     // face east; a left half joins the half south of it. Each chest half sits on a hopper.
@@ -251,7 +226,8 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
   const origin = (type: string) => [...r.instances.values()].find((i) => i.template.typeName === type)!.origin;
   const chute = origin("SettleChute");
   const chests = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:chest");
-  const chestsOf = (part: string) => chests.filter((b) => b.instanceId === part || b.instanceId.startsWith(`${part}#`)).map((b) => b.pos);
+  const belongs = (id: string, part: string) => r.instances.get(id)?.template.typeName === part;
+  const chestsOf = (part: string) => chests.filter((b) => belongs(b.instanceId, part)).map((b) => b.pos);
   // The output: chest towers, or the collecting chests plus what is still on its way (the box being filled and every
   // hopper), so the rate does not jump by whole boxes
   const inFlight = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper" || /shulker_box$/.test(b.block.id)).map((b) => b.pos);
@@ -259,11 +235,11 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
   // Shears: the chute's chest and the station's own stock chests from z = 1 on (pumpkins north of it)
   const shearsChests = [...chestsOf("SettleChute"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] >= 1)];
   // The stock counted: those chests and the chute's dropper (its hopper is counted as in flight)
-  const shearsStock = [...shearsChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && b.instanceId.startsWith("SettleChute")).map((b) => b.pos)];
+  const shearsStock = [...shearsChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && belongs(b.instanceId, "SettleChute")).map((b) => b.pos)];
   const countShears = shearsPerHour !== undefined;
   // Pumpkins: the feeder's and the station's stock chests (north of z = 1) and the feeder's dropper
   const pumpkinChests = [...chestsOf("PulseFeeder"), ...chestsOf("pumpkin-carving-station").filter((p) => p[2] < 1)];
-  const pumpkinStock = [...pumpkinChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && b.instanceId.startsWith("PulseFeeder")).map((b) => b.pos)];
+  const pumpkinStock = [...pumpkinChests, ...[...r.blocks.values()].filter((b) => b.block.id === "minecraft:dropper" && belongs(b.instanceId, "PulseFeeder")).map((b) => b.pos)];
   const paths = carvingPaths(r);
   const guard: Vec3 = [2, 0, 0];
   const carved = "minecraft:carved_pumpkin", seeds = "minecraft:pumpkin_seeds";
@@ -284,7 +260,7 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
     ...(standAt ? { standAt } : {}),
   });
   // A chute with a button (2026-12-13 and before) needs the first pair by hand; one that re-fires drops it itself
-  const button = [...r.blocks.values()].find((b) => b.block.id === "minecraft:stone_button" && b.instanceId.startsWith("SettleChute"))?.pos;
+  const button = [...r.blocks.values()].find((b) => b.block.id === "minecraft:stone_button" && belongs(b.instanceId, "SettleChute"))?.pos;
   const damage = spares?.spareDamage ?? test.storm?.damage;
   const shears = damage !== undefined ? `minecraft:shears[damage=${damage}]` : "minecraft:shears";
   return scenario(r, {

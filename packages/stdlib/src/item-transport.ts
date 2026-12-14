@@ -1,6 +1,5 @@
 import { B, type ComponentBuilder, M, type Vec3, component, hopperItemsPerHour, mirrored } from "@redstack/core";
-import { referenceSetup } from "./hand-setup.js";
-import { itemsForSignal } from "./shulker.js";
+import { reference14 } from "./shulker.js";
 import { TorchClock, torchClockPeriod } from "./redstone.js";
 
 /**
@@ -372,12 +371,9 @@ export const WhitelistFilter = component(
     c.block(solid()).at([1, -1, 2]);
     c.block(B.comparator("subtract").signalTowards("west")).at([1, 0, 1]);
     c.block(solid()).at([1, -1, 1]);
-    const refItems = itemsForSignal(14, 9);
-    const ref = c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing([reference, refItems])).at([2, 0, 1]);
+    reference14(c, [2, 0, 1], reference, "The comparator unlocks the hopper under the filter only while the filter holds 64.");
     c.note(`By hand: 63 ${name(item)} in the first slot of this hopper and a full stack of ${name(filler)} in each other slot. It then fits only ${name(item)}: it takes them out of the hopper above and lets everything else go on.`, filter);
     c.label(filter, item);
-    c.note(referenceSetup(reference, refItems, "The comparator in front of it unlocks the hopper under the filter only while the filter holds 64."), ref);
-    c.label(ref);
     c.essential([filter, lock], "a whitelist: nothing but the filter's item reaches the output (docs/experiments/pumpkin-carving.md, 2026-12-13, whitelist)");
     if (path) {
       c.input("in", path, { description: "everything on the path: from above or from a hopper pointing into it" });

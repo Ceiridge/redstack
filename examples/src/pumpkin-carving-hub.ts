@@ -16,13 +16,11 @@
 
 import { B, type Assembly, M, type ResolvedAssembly, type Vec3, assembly, component } from "@redstack/core";
 import { type Scenario, scenario } from "@redstack/testing";
-import { itemFacts, timing } from "@redstack/mechanics";
-import { AfkClicker, BubbleLift, CALIBRATED_SENSOR_ACTIVE_TICKS, FastShulkerLoader, MeteredInput, filledShulker, PulseFeeder, SculkPair, SettleChute, ShulkerLoader, StrayCatcher } from "@redstack/stdlib";
+import { itemFacts } from "@redstack/mechanics";
+import { BubbleLift, CarvingCore, MeteredInput, PUMPKINS_PER_HOUR, filledShulker } from "@redstack/stdlib";
 
 const PUMPKIN = "minecraft:pumpkin";
-/** Game ticks per pumpkin with right-click held (measured on the carving station) */
-export const TICKS_PER_PUMPKIN = 16;
-export const PUMPKINS_PER_HOUR = 72_000 / TICKS_PER_PUMPKIN;
+export { PUMPKINS_PER_HOUR, TICKS_PER_PUMPKIN } from "@redstack/stdlib";
 const SHEARS_USES = itemFacts("shears").maxDamage;
 /** Stacks a tap hopper absorbs before a dropped stack despawns: 5 slots at once, then one item per 8 game ticks for 6,000 game ticks */
 export const STACKS_PER_TAP_IN_5_MIN = 5 + 6_000 / 8 / 64;
@@ -308,24 +306,11 @@ export function pumpkinCarvingHub(o: HubOptions = {}): Assembly {
   const cells = o.cells ?? DEFAULT_CELLS;
   return assembly(cells === DEFAULT_CELLS ? "pumpkin-carving-hub" : `pumpkin-carving-hub-${cells}`, (f) => {
     // The carving core, as in the compact station (docs/experiments/pumpkin-carving.md)
-    const player = f.add(AfkClicker, { clearTicks: CALIBRATED_SENSOR_ACTIVE_TICKS + timing.piston.extendTicks }).at([0, 0, 0]);
-    const ears = f.add(SculkPair, { hears: "shear" }).attach("out", player.port("trigger"));
-    const pumpkins = f.add(PulseFeeder, { item: PUMPKIN, chest: false }).attach("out", player.port("offhand"));
-    f.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
-    f.add(SettleChute, { item: "minecraft:shears", perHour: PUMPKINS_PER_HOUR / SHEARS_USES, double: true, north: false }).attach("out", player.port("mainhand"));
-    f.layout({ maxNodes: 20_000, weights: { volume: 1, hoppers: 5 }, routeRadius: 6 });
-    const seeds = f.add(FastShulkerLoader, { boxesReused: true }).rotated(2).at([0, -4, -1]);
-    const catchers = [[1, -5, 0], [1, -4, -2]] as const;
-    f.add(StrayCatcher, { item: "minecraft:carved_pumpkin", facing: "east" }).at(catchers[0]);
-    f.add(StrayCatcher, { item: "minecraft:carved_pumpkin", facing: "north" }).at(catchers[1]);
-    f.route(player.port("dropsWest"), seeds.port("inWest"), { drains: [catchers[0]] });
-    f.route(player.port("dropsDown"), seeds.port("inSouth"), { drains: [catchers[1]] });
-    const carved = f.add(ShulkerLoader, { boxesReused: true }).rotated(2).at([5, -4, 0]);
-    f.route(player.port("product"), carved.port("in"));
+    const core = f.add(CarvingCore, { stockChest: false }).at([0, 0, 0]);
 
     // Pumpkins: the stock west of the control area, its line into the feeder's hopper
     const stock = f.add(PumpkinStock, { cells }).rotated(2).at([-4, 0, 0]);
-    f.connect(stock.port("out"), pumpkins.port("stock"));
+    f.connect(stock.port("out"), core.port("pumpkins"));
     const drop = f.add(DropSpot, { item: PUMPKIN, perHour: PUMPKINS_PER_HOUR }).at([-4, -1, -4]);
     f.connect(drop.port("out"), stock.port("drop"));
 
@@ -338,8 +323,8 @@ export function pumpkinCarvingHub(o: HubOptions = {}): Assembly {
     // Empty boxes: one hopper in the floor at the AFK entrance. It passes them north into a line to the carved loader,
     // and the hopper under it pulls them into the seed loader's double chest: half each while both have room
     const boxes = f.add(BoxSplitter, {}).at([0, 0, 0]);
-    f.connect(boxes.port("seeds"), seeds.port("boxes"));
-    f.connect(boxes.port("carved"), carved.port("boxes"));
+    f.connect(boxes.port("seeds"), core.port("seedsSupply"));
+    f.connect(boxes.port("carved"), core.port("carvedSupply"));
     const boxDrop = f.add(DropSpot, { item: BOX, perHour: 0 }).at([-1, 0, 0]);
     f.connect(boxDrop.port("out"), boxes.port("in"));
 
@@ -351,8 +336,8 @@ export function pumpkinCarvingHub(o: HubOptions = {}): Assembly {
     // The two hopper paths from the loaders' outputs into the ejector's chest (as the router laid them), declared with
     // the items inside the boxes they carry
     const collect = f.add(BoxCollector, {}).at([0, 0, 0]);
-    f.connect(seeds.port("out"), collect.port("seeds"));
-    f.connect(carved.port("out"), collect.port("carved"));
+    f.connect(core.port("seeds"), collect.port("seeds"));
+    f.connect(core.port("carved"), collect.port("carved"));
     f.connect(collect.port("out"), ejector.port("in"));
     const full = f.add(FullBoxChests, {}).at([-1, 0, -4]);
     f.connect(lift.port("out"), full.port("in"));
@@ -373,8 +358,6 @@ export function pumpkinCarvingHub(o: HubOptions = {}): Assembly {
     f.note("Step 3 – Inventory: shears in hotbar slot 1 (selected); about 32 pumpkins in the offhand; one slot with a few pumpkin seeds and one with a few carved pumpkins; every other slot a FULL stack of anything.");
     f.note("Step 4 – Stand in the marked cell, look at the middle of the front face of the pumpkin spot and hold right-click. Do not sneak. Stopping for a while: switch the shears pause lever at your feet (south-east) on, and off again before you carve.");
     f.note(`Step 5 – Every few hours, at the control area west of the AFK spot: drop the pumpkins into the holes over the trough on the west side (up to ${round} stacks at once, about ${((round * 64) / PUMPKINS_PER_HOUR).toFixed(0)} hours; more 5 minutes later); drop the empty boxes /sell returned onto the hopper in the floor at the AFK entrance; take the full boxes out of the two chests on the east side (eye level and floor; 8 hours of room); look up and top up the shears chest (6.7 hours).`);
-    void seeds;
-    void carved;
     f.delivers("minecraft:carved_pumpkin", PUMPKINS_PER_HOUR, "measured", "the carving station's core: 4,500/h (docs/experiments/pumpkin-carving.md)");
     f.delivers("minecraft:pumpkin_seeds", 4 * PUMPKINS_PER_HOUR, "game-mechanic", "4 per carving");
     f.needs(PUMPKIN, PUMPKINS_PER_HOUR, "game-mechanic", "one per carving");
@@ -405,7 +388,7 @@ export function dropCell(r: ResolvedAssembly): Vec3 {
 export function intakeScenario(o: HubOptions, stacks: number, loads?: { readonly stacks: number; readonly everyTicks: number }, atLeast = stacks): Scenario {
   const r = pumpkinCarvingHub(o).resolve();
   const at = dropCell(r);
-  const feeder = [...r.blocks.values()].filter((b) => b.instanceId.startsWith("PulseFeeder") && /^minecraft:(hopper|dropper)$/.test(b.block.id)).map((b) => b.pos);
+  const feeder = of(r, "PulseFeeder", /^minecraft:(hopper|dropper)$/);
   const drops = loads
     ? Array.from({ length: Math.ceil(stacks / loads.stacks) }, (_, i) => [
       ...(i > 0 ? [{ type: "wait" as const, ticks: loads.everyTicks }] : []),
@@ -503,7 +486,7 @@ export function hubScenario(durationTicks = 6_000, run: HubRun = {}): Scenario {
   const full = of(r, "FullBoxChests", /^minecraft:(chest|hopper)$/);
   const inFlight = [...r.blocks.values()].filter((b) => !b.instanceId.startsWith("PumpkinStock") && (b.block.id === "minecraft:hopper" || /shulker_box$/.test(b.block.id) || b.instanceId.startsWith("MeteredInput") && CONTAINER.test(b.block.id))).map((b) => b.pos);
   // The seed path: the routes into the seed loader and the loader's box; carved pumpkins must never be there
-  const seedPath = [...r.blocks.values()].filter((b) => /^HopperRoute#[12]$/.test(b.instanceId) || (b.instanceId.startsWith("FastShulkerLoader") && /^minecraft:(hopper|shulker_box)$/.test(b.block.id) && b.pos[1] === -4)).map((b) => b.pos);
+  const seedPath = [...r.blocks.values()].filter((b) => /\/HopperRoute#[12]$/.test(b.instanceId) || (b.instanceId.includes("/FastShulkerLoader#") && /^minecraft:(hopper|shulker_box)$/.test(b.block.id) && b.pos[1] === -4)).map((b) => b.pos);
   const shearsStock = [...shearsChests, ...of(r, "SettleChute", /^minecraft:(hopper|dropper)$/), [-2, 2, 2] as Vec3];
   const stacks = run.pumpkinStacks ?? 90;
   return scenario(r, {

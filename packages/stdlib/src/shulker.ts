@@ -1,8 +1,20 @@
-import { B, M, component, hopperItemsPerHour } from "@redstack/core";
+import { B, M, type ComponentBuilder, type Vec3, component, hopperItemsPerHour } from "@redstack/core";
 import { containerSignal as mechanicsContainerSignal, stacksOf } from "@redstack/mechanics";
 import { referenceSetup } from "./hand-setup.js";
 
 const SHULKER_SLOTS = 27;
+
+/** A whole cake gives 14 (CakeBlock.getOutputSignal). Unlike a dropper it needs a floor. */
+export function reference14(c: ComponentBuilder, at: Vec3, reference: string, why: string) {
+  if (reference === "minecraft:cake") {
+    c.block(M.support).below(c.block(B.of("minecraft:cake", { bites: 0 })).at(at));
+    return;
+  }
+  const count = itemsForSignal(14, 9);
+  const ref = c.block(B.dropper().outputTo("up").containing([reference, count])).at(at);
+  c.note(referenceSetup(reference, count, why), ref);
+  c.label(ref);
+}
 
 /**
  * Comparator signal of a container holding `count` items of each stack size, filled slot by slot: the game's
@@ -43,9 +55,9 @@ export const ShulkerLoader = component(
     name: "ShulkerLoader",
     description: "Fills empty shulker boxes from a hopper and outputs them when full. Inputs: in (items), boxes (empty shulker boxes). Output: out (full boxes).",
     status: "game-tested",
-    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", boxesReused: false },
+    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", boxesReused: false, compact: false },
   },
-  (c, { box, reference, boxesReused }) => {
+  (c, { box, reference, boxesReused, compact }) => {
     const solid = () => c.materialBlock(M.support);
     const slab = () => B.of("minecraft:smooth_stone_slab", { type: "top", waterlogged: false });
     // The box being filled, the dispenser that places it, the hopper that feeds the dispenser
@@ -67,31 +79,31 @@ export const ShulkerLoader = component(
     c.block(solid()).at([1, -1, 0]);
     c.block(B.comparator("compare").signalTowards("north")).at([1, 0, 1]);
     c.block(solid()).at([1, -1, 1]);
-    const refItems = itemsForSignal(14, 9);
-    c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing([reference, refItems])).at([1, 0, 2]);
-    c.note(referenceSetup(reference, refItems, "The comparator next to it compares the box with this reference: a box counts as full only at signal 15, never at 14."), [1, 0, 2]);
-    c.label([1, 0, 2]);
+    reference14(c, [1, 0, 2], reference, "A box counts as full only at signal 15, never at 14.");
 
     // Comparator → repeater → dust → repeater into the piston (dust next to the
     // comparator would bend towards it instead of pointing at the piston)
-    c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
+    // At strength one a strongly powered block still feeds the dust and the delayed repeater beside it.
+    const edge = compact ? 2 : 3;
+    c.block(compact ? solid() : B.repeater(1).signalTowards("east")).at([2, 0, 0]);
     c.block(solid()).at([2, -1, 0]);
-    for (const p of [[3, 0, 0], [3, 0, -1], [2, 0, -1]] as const) {
+    const turn: Vec3[] = compact ? [[2, 0, -1]] : [[3, 0, 0], [3, 0, -1], [2, 0, -1]];
+    for (const p of turn) {
       c.block(B.of("minecraft:redstone_wire", {})).at(p);
       c.block(solid()).at([p[0], -1, p[2]]);
     }
     c.block(B.repeater(1).signalTowards("west")).at([1, 0, -1]);
     c.block(solid()).at([1, -1, -1]);
     // … and, 12 game ticks later, to the dispenser (through the block above the push cell)
-    c.block(B.repeater(4).signalTowards("south")).at([3, 0, 1]);
-    c.block(solid()).at([3, -1, 1]);
-    for (const p of [[3, 0, 2], [3, 0, 3]] as const) {
+    c.block(B.repeater(4).signalTowards("south")).at([edge, 0, 1]);
+    c.block(solid()).at([edge, -1, 1]);
+    for (const p of [[edge, 0, 2], [edge, 0, 3]] as const) {
       c.block(B.of("minecraft:redstone_wire", {})).at(p);
       c.block(solid()).at([p[0], -1, p[2]]);
     }
-    for (const p of [[2, 1, 3], [1, 1, 3], [0, 1, 3]] as const) {
-      c.block(B.of("minecraft:redstone_wire", {})).at(p);
-      c.block(slab()).at([p[0], 0, p[2]]);
+    for (let x = edge - 1; x >= 0; x--) {
+      c.block(B.of("minecraft:redstone_wire", {})).at([x, 1, 3]);
+      c.block(slab()).at([x, 0, 3]);
     }
     c.block(B.repeater(1).signalTowards("north")).at([0, 1, 2]);
     c.block(solid()).at([0, 0, 2]);
@@ -103,7 +115,7 @@ export const ShulkerLoader = component(
     c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "one filling hopper; the output counts items inside boxes");
     // `boxesReused`: full boxes are sold for their contents and come back empty, so they cost nothing per hour
     c.consumes(box, boxesReused ? 0 : hopperItemsPerHour(c.env) / (27 * 64), "game-mechanic", boxesReused ? "boxes come back empty" : "one box per 27 stacks", { port: "boxes" });
-    c.note(`The reference dropper holds ${refItems} × ${reference} (signal 14). Keep the dispenser stocked with empty boxes.`);
+    if (reference !== "minecraft:cake") c.note("Keep the dispenser stocked with empty boxes.");
     void S;
     void SHULKER_SLOTS;
   },
@@ -208,9 +220,9 @@ export const FastShulkerLoader = component(
     name: "FastShulkerLoader",
     description: "Shulker loader with two filling hoppers (18,000 items/h). Inputs: in, boxes. Output: out.",
     status: "game-tested",
-    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", drop: false, boxesReused: false, fallTo: 2 },
+    params: { box: "minecraft:shulker_box", reference: "minecraft:cobblestone", drop: false, boxesReused: false, fallTo: 2, sealed: false },
   },
-  (c, { box, reference, drop, boxesReused, fallTo }) => {
+  (c, { box, reference, drop, boxesReused, fallTo, sealed }) => {
     if (fallTo !== 1 && fallTo !== 2) throw new Error("FastShulkerLoader: fallTo (rows the dropped box falls below the box) must be 1 or 2.");
     const solid = () => c.materialBlock(M.support);
     const wire = () => B.of("minecraft:redstone_wire", {});
@@ -229,32 +241,39 @@ export const FastShulkerLoader = component(
       if (fallTo === 2) c.keepClear([0, -2, 0]);
       // The broken box springs out sideways: in kelp-factory-v2-2 a full box hopped south out of the gap and lay
       // on the wall of the stream below. Close the gap's open sides (north and east are the circuit's blocks).
-      for (const p of [[0, -1, 1], [-1, -1, 0]] as const) c.block(solid()).at(p);
     } else c.block(B.hopper().outputTo("south")).at([0, -2, 0]);
+    if (drop || sealed) for (const p of [[0, -1, 1], [-1, -1, 0]] as const) c.block(solid()).at(p);
 
     // Full detection: box − reference(14)
-    c.block(B.comparator("subtract").signalTowards("east")).at([1, 0, 0]);
+    const read = sealed ? 2 : 1;
+    if (sealed) c.block(solid()).at([1, 0, 0]);
+    c.block(B.comparator("subtract").signalTowards("east")).at([read, 0, 0]);
     c.block(solid()).at([1, -1, 0]);
-    c.block(B.comparator("compare").signalTowards("south")).at([1, 0, -1]);
-    c.block(solid()).at([1, -1, -1]);
-    c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing([reference, itemsForSignal(14, 9)])).at([1, 0, -2]);
-    c.note(referenceSetup(reference, itemsForSignal(14, 9), "The comparator next to it compares the box with this reference: a box counts as full only at signal 15, never at 14."), [1, 0, -2]);
-    c.label([1, 0, -2]);
-    c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
+    c.block(B.comparator("compare").signalTowards("south")).at([read, 0, -1]);
+    c.block(solid()).at([read, -1, -1]);
+    reference14(c, [read, 0, -2], reference, "A box counts as full only at signal 15, never at 14.");
+    if (!sealed) c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
     c.block(solid()).at([2, -1, 0]);
 
-    // Up to the piston: dust stairs to a repeater that powers the block above the piston
-    c.block(wire()).at([3, 0, 0]);
+    // The sealed variant reads through the wall. A cross on the output block reaches the piston repeater.
+    // The original uses dust stairs to power the block above the piston.
+    c.block(sealed ? solid() : wire()).at([3, 0, 0]);
     c.block(solid()).at([3, -1, 0]);
-    c.block(solid()).at([3, 0, 1]);
-    c.block(wire()).at([3, 1, 1]);
-    c.block(solid()).at([2, 1, 1]);
-    c.block(wire()).at([2, 2, 1]);
-    c.block(solid()).at([2, 1, 0]);
-    c.block(wire()).at([2, 2, 0]);
-    c.block(solid()).at([1, 1, 0]);
-    c.block(B.repeater(1).signalTowards("west")).at([1, 2, 0]);
-    c.block(solid()).at([0, 2, 0]);
+    if (sealed) {
+      c.block(B.of("redstone_wire", { north: "side", south: "side", west: "side", east: "side", power: 0 })).at([3, 1, 0]);
+      c.block(solid()).at([2, 1, 0]);
+      c.block(B.repeater(1).signalTowards("west")).at([1, 1, 0]);
+    } else {
+      c.block(solid()).at([3, 0, 1]);
+      c.block(wire()).at([3, 1, 1]);
+      c.block(solid()).at([2, 1, 1]);
+      c.block(wire()).at([2, 2, 1]);
+      c.block(solid()).at([2, 1, 0]);
+      c.block(wire()).at([2, 2, 0]);
+      c.block(solid()).at([1, 1, 0]);
+      c.block(B.repeater(1).signalTowards("west")).at([1, 2, 0]);
+      c.block(solid()).at([0, 2, 0]);
+    }
 
     // Re-arm the dispenser 8 game ticks later, through the block below it
     c.block(B.repeater(4).signalTowards("north")).at([3, 0, -1]);
@@ -282,6 +301,6 @@ export const FastShulkerLoader = component(
     for (const port of ["inWest", "inSouth"]) c.passes(port, "out", hopperItemsPerHour(c.env), "game-mechanic", "one filling hopper");
     // A box holds 27 stacks: one empty box per 1,728 items (of a 64-stack item)
     c.consumes(box, boxesReused ? 0 : (2 * hopperItemsPerHour(c.env)) / (27 * 64), "game-mechanic", boxesReused ? "boxes come back empty" : "one box per 27 stacks", { port: "boxes" });
-    c.note("Keep the dispenser stocked with empty boxes.");
+    if (reference !== "minecraft:cake") c.note("Keep the dispenser stocked with empty boxes.");
   },
 );

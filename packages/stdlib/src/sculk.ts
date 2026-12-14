@@ -50,11 +50,11 @@ export function stacksForSignal(signal: number, slots: number): number {
 export const SculkListener = component(
   {
     name: "SculkListener",
-    description: "Calibrated sculk sensor tuned by a barrel to one vibration frequency. Out: south. Deafen: the block behind it.",
+    description: "Calibrated sculk sensor tuned by a barrel or a dust line. Out: south. Deafen: the block behind it.",
     status: "game-tested",
-    params: { hears: "shear", source: "west" as "west" | "east" },
+    params: { hears: "shear", source: "west" as "west" | "east", tuning: "barrel" as "barrel" | "dust" },
   },
-  (c, { hears, source }) => {
+  (c, { hears, source, tuning }) => {
     const frequency = vibrationFrequency(hears);
     if (frequency > 13) throw new Error(`SculkListener: ${hears} has frequency ${frequency}; 14 and 15 are kept for deafening.`);
     const side = source === "west" ? -1 : 1;
@@ -62,13 +62,20 @@ export const SculkListener = component(
     c.listens(sensor, { frequency, radius: timing.calibratedSculkSensor.listenerRadius });
     // X must conduct: the comparator powers it strongly, and the sensor reads that power
     const back = c.block(M.support).at([0, 0, -1]);
-    const comparator = c.block(B.comparator().signalTowards(source === "west" ? "east" : "west")).at([side, 0, -1]);
-    c.block(M.support).below(comparator);
-    const stacks = stacksForSignal(frequency, 27);
-    const barrel = c.block(B.of("minecraft:barrel", { facing: "up", open: false }).containing(["minecraft:cobblestone", stacks * 64])).at([2 * side, 0, -1]);
-    const alike = gameEventIds().filter((e) => vibrationFrequency(e) === frequency).map((e) => e.replace("minecraft:", ""));
-    c.label(barrel);
-    c.note(`Barrel: exactly ${stacks} full stacks of any item (comparator ${frequency}: the sensor hears only ${alike.join(", ")}).`, barrel);
+    if (tuning === "dust") {
+      const length = 16 - frequency;
+      const line = c.line(() => B.of("redstone_wire"), [side, 0, -1], source, length);
+      for (const wire of line) c.block(M.support).below(wire);
+      c.block(B.of("redstone_block")).nextTo(line[length - 1]!, source);
+    } else {
+      const comparator = c.block(B.comparator().signalTowards(source === "west" ? "east" : "west")).at([side, 0, -1]);
+      c.block(M.support).below(comparator);
+      const stacks = stacksForSignal(frequency, 27);
+      const barrel = c.block(B.of("minecraft:barrel", { facing: "up", open: false }).containing(["minecraft:cobblestone", stacks * 64])).at([2 * side, 0, -1]);
+      const alike = gameEventIds().filter((e) => vibrationFrequency(e) === frequency).map((e) => e.replace("minecraft:", ""));
+      c.label(barrel);
+      c.note(`Barrel: exactly ${stacks} full stacks of any item (comparator ${frequency}: the sensor hears only ${alike.join(", ")}).`, barrel);
+    }
     c.output("out", [0, 0, 1], { kind: "signal", optional: true, description: `${CALIBRATED_SENSOR_ACTIVE_TICKS}-tick pulse when the sensor hears frequency ${frequency}` });
     c.input("deafen", back, { kind: "signal", optional: true, description: "strong power 14–15 into the sensor's back: deaf to the machine" });
   },

@@ -14,5 +14,6 @@ export * from "./flying-machine.js";
 export * from "./sculk.js";
 export * from "./player.js";
 export * from "./chute.js";
+export * from "./carving.js";
 export * from "./storage.js";
 export * from "./smoker-pair.js";

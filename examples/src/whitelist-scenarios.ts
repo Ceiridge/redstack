@@ -20,7 +20,7 @@ const STACK: Record<string, number> = { "minecraft:egg": 16, "minecraft:shears":
  */
 function bench(west: ReadonlyArray<{ id: string; count: number }>) {
   return assembly("whitelist-bench", (f) => {
-    f.add(WhitelistFilter, { item: SEEDS, out: "down", junk: "north" }).at([0, 0, 0]);
+    f.add(WhitelistFilter, { item: SEEDS, out: "down", junk: "north", reference: "minecraft:cake" }).at([0, 0, 0]);
     f.block(B.chest()).at([0, 2, -1]);
     f.block(B.chest()).at([0, -1, 0]);
     f.block(B.hopper().outputTo("east")).at([-1, 2, 0]);

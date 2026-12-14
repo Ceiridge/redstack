@@ -93,7 +93,7 @@ const lookAtP = () => c(`player ${bot} look at ${W([3, 0.5, 0.5]).join(" ")}`);
 const standAt = (x, z) => c(`tp ${bot} ${W([x, 0, z]).join(" ")}`);
 const spareOnPlate = () => { const p = W(plate); return c(`summon item ${p[0] + 0.5} ${p[1] + 0.1} ${p[2] + 0.5} {Item:{id:"minecraft:shears",count:1},Motion:[0.0,0.0,0.0]}`); };
 const area = [[-6, -12, -8], [10, 5, 8]];
-const seedPath = [...r.blocks.values()].filter((b) => /hopper|shulker_box/.test(b.block.id) && /^(HopperRoute#1|HopperRoute#2|FastShulkerLoader#1)/.test(b.instanceId) || (b.instanceId.startsWith("AfkClicker") && b.block.id === "minecraft:hopper" && b.pos.join() !== "3,-1,0"));
+const seedPath = [...r.blocks.values()].filter((b) => /hopper|shulker_box/.test(b.block.id) && /(?:^|\/)(HopperRoute#[12]|FastShulkerLoader#1)$/.test(b.instanceId) || (b.instanceId.includes("AfkClicker#") && b.block.id === "minecraft:hopper" && b.pos.join() !== "3,-1,0"));
 const carvedInSeedPath = async () => { let n = 0; for (const b of seedPath) n += counts(await c(`data get block ${W(b.pos).join(" ")}`))["minecraft:carved_pumpkin"] ?? 0; return n; };
 
 if (mode === "late") {
@@ -292,7 +292,7 @@ if (mode === "late") {
   const lever = block("minecraft:lever");
   if (!lever) throw new Error("The station has no pause lever.");
   const torchId = r.blocks.get(torch.join(",")).block.id;
-  const feeder = [...r.blocks.values()].find((b) => b.block.id === "minecraft:dropper" && b.instanceId.startsWith("PulseFeeder")).pos;
+  const feeder = [...r.blocks.values()].find((b) => b.block.id === "minecraft:dropper" && b.instanceId.includes("PulseFeeder#")).pos;
   const hopper = [...r.blocks.values()].find((b) => b.block.id === "minecraft:hopper" && b.instanceId === chute.id).pos;
   const state = async () => ({
     lever: await is(lever, "minecraft:lever[powered=true]"),

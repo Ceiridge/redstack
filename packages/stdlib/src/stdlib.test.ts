@@ -15,6 +15,7 @@ import {
   Crafter,
   CrafterRow,
   DeepWaterDistributor,
+  FastShulkerLoader,
   HopperLine,
   ItemStream,
   KelpBonemealCore,
@@ -22,6 +23,7 @@ import {
   PlayerPickup,
   SETTLE_CHUTE_REFIRE_TICKS,
   SettleChute,
+  SculkListener,
   SupplyChest,
   cactusGrowthPerHour,
   containerSignal,
@@ -30,6 +32,27 @@ import {
   streamJoints,
   withSettings,
 } from "./index.js";
+
+describe("carving controls", () => {
+  it("keeps the full box away from the comparator and closes the sides of the gap", () => {
+    const r = assembly("sealed", (c) => c.add(FastShulkerLoader, { sealed: true, reference: "minecraft:cake" }).at([0, 0, 0])).resolve();
+    for (const cell of ["1,0,0", "1,-1,0", "-1,-1,0", "0,-1,1", "0,-1,-1"]) {
+      assert.equal(r.blocks.get(cell)?.block.role, "support", cell);
+    }
+    assert.equal(r.blocks.get("0,-2,0")?.block.id, "minecraft:hopper");
+    assert.equal(r.blocks.get("2,0,-2")?.block.props.bites, 0);
+    assert.ok([...r.blocks.values()].every(({ block }) => !block.items?.length));
+  });
+
+  it("builds a dust line of the right length from either side", () => {
+    for (const source of ["west", "east"] as const) {
+      const side = source === "west" ? -1 : 1;
+      const t = SculkListener.instantiate({ source, tuning: "dust" });
+      assert.equal(t.blocks.filter(({ block }) => block.id === "minecraft:redstone_wire").length, 16 - vibrationFrequency("shear"));
+      assert.deepEqual(t.blocks.find(({ block }) => block.id === "minecraft:redstone_block")?.pos, [11 * side, 0, -1]);
+    }
+  });
+});
 
 /** Follows hopper outputs from every hopper; returns hoppers whose path does not reach `target`. */
 function strandedHoppers(r: ResolvedAssembly, target: string): string[] {

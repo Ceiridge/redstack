@@ -36,7 +36,7 @@ describe("pumpkin carving hub", () => {
     assert.deepEqual(runChecks(r).filter((d) => LABEL_FINDINGS.has(d.code)).map((d) => d.message), []);
     const items = new Set((r.frames ?? []).map((f) => f.item.replace("minecraft:", "")));
     for (const item of ["pumpkin", "shulker_box", "shears"]) assert.ok(items.has(item), item);
-    const lever = [...r.blocks.values()].find((b) => b.block.id === "minecraft:lever" && b.instanceId.startsWith("SettleChute"))!.pos;
+    const lever = [...r.blocks.values()].find((b) => b.block.id === "minecraft:lever" && b.instanceId.includes("/SettleChute#"))!.pos;
     assert.ok((r.frames ?? []).some((f) => f.labels.some((c) => c.join() === lever.join())));
   });
 });
