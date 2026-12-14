@@ -25,6 +25,7 @@ export function toAssembly(x: Exported, name: string): Assembly {
 
 /** A module's default export, or a named one with `module.js#name` (a design, a component, or a function that makes one) */
 export async function loadAssembly(target: string): Promise<Assembly> {
+  if (target.startsWith("craft:")) return (await import("./craft-target.js")).craftTarget(target).default;
   const [path, name] = target.split("#") as [string, string | undefined];
   const mod = (await import(pathToFileURL(resolve(path)).href)) as Record<string, unknown>;
   if (name !== undefined && !(name in mod)) throw new Error(`${path} has no export "${name}". Exports: ${Object.keys(mod).join(", ")}.`);

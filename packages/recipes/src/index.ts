@@ -42,6 +42,8 @@ export interface GameData {
   readonly items: ReadonlySet<string>;
   /** Recipe types left out, with how many recipes each */
   readonly skipped: ReadonlyMap<string, number>;
+  /** Occupied slots for single-ingredient recipes. Slot zero is top left. */
+  readonly grids: ReadonlyMap<string, readonly [string, string, string]>;
 }
 
 /** Continuous furnace operation. Fast furnaces halve the burn ticks before use. */
@@ -248,13 +250,24 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
   }
   const tags = resolveTags(raw);
   const conversions: Conversion[] = [];
+  const grids = new Map<string, [string, string, string]>();
   const skipped = new Map<string, number>();
   for (const [path, text] of files) {
     if (!path.startsWith(recipePrefix) || !path.endsWith(".json")) continue;
     const id = `minecraft:${path.slice(recipePrefix.length, -5)}`;
-    const c = parseRecipe(id, JSON.parse(text) as Json, tags);
+    const raw = JSON.parse(text) as Json;
+    const c = parseRecipe(id, raw, tags);
     if ("skipped" in c) skipped.set(c.skipped, (skipped.get(c.skipped) ?? 0) + 1);
-    else conversions.push(c);
+    else {
+      conversions.push(c);
+      if (c.inputs.length === 1 && (raw.type === "minecraft:crafting_shaped" || raw.type === "minecraft:crafting_shapeless")) {
+        const n = c.inputs[0]!.count;
+        const pattern = raw.pattern as string[] | undefined;
+        const row = (y: number) => pattern ? (pattern[y] ?? "").replace(/[^ ]/g, "X").replaceAll(" ", ".").padEnd(3, ".")
+          : "X".repeat(n).padEnd(9, ".").slice(y * 3, y * 3 + 3);
+        grids.set(id, [row(0), row(1), row(2)]);
+      }
+    }
   }
   // The imbue recipe copies potion contents. A generic arrow price must
   // never turn a water bottle into an expensive effect.
@@ -293,7 +306,7 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
   for (const c of conversions) for (const slot of c.inputs) for (const item of slot.options) items.add(item);
   for (const fuel of FUELS) items.add(fuel.item);
   conversions.sort((a, b) => a.id.localeCompare(b.id));
-  return { version, conversions, tags, skipped, items };
+  return { version, conversions, tags, skipped, items, grids };
 }
 
 /** Reads recipes and item tags from a vanilla server jar (versions/<v>/server-<v>.jar) */

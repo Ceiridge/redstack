@@ -26,9 +26,10 @@ export async function testCommand(
   modulePath: string,
   names: readonly string[],
   opts: { json: boolean; outDir: string; backend?: string; parallel?: number; converge?: boolean; reuse?: boolean; cacheEnv?: string; list?: boolean },
+  generated?: Record<string, () => Scenario>,
 ): Promise<boolean> {
   if (opts.cacheEnv !== undefined && (!opts.reuse || !opts.cacheEnv.trim())) throw new Error("Use --cache-env <id> with --reuse.");
-  const { scenarios: all, benches } = await loadTests(modulePath);
+  const { scenarios: all, benches } = generated ? { scenarios: generated, benches: {} as Record<string, BenchSpec> } : await loadTests(modulePath);
   const selectedBenches = names.length ? names.filter((n) => Object.hasOwn(benches, n)) : Object.keys(benches);
   const selected = names.length ? names.filter((n) => !Object.hasOwn(benches, n)) : Object.keys(all);
   for (const n of selected) if (!Object.hasOwn(all, n)) throw new Error(`Unknown scenario "${n}". Use "redstack list ${modulePath}" to see the available tests.`);
@@ -61,6 +62,7 @@ export async function testCommand(
       const scenario = opts.converge && !base.converge ? { ...base, converge: DEFAULT_CONVERGE } : base;
       const why = unsupported(backend, scenario);
       if (why.length) {
+        if (generated) allPassed = false;
         skip(n, backend.id, why);
         continue;
       }
@@ -101,6 +103,7 @@ function isTracer(b: TestBackend): b is TestBackend & SignalTracer {
 
 /** The module's scenarios and logic testbenches; at least one of the two */
 async function loadTests(modulePath: string): Promise<{ scenarios: Record<string, () => Scenario>; benches: Record<string, BenchSpec> }> {
+  if (modulePath.startsWith("craft:")) return { scenarios: await loadScenarios(modulePath), benches: {} };
   const mod = (await import(pathToFileURL(resolve(modulePath)).href)) as { scenarios?: Record<string, () => Scenario>; benches?: Record<string, BenchSpec> };
   if (!mod.scenarios && !mod.benches) throw new Error(`${modulePath} exports neither "scenarios" nor "benches".`);
   return { scenarios: mod.scenarios ?? {}, benches: mod.benches ?? {} };
@@ -130,6 +133,7 @@ export function reportFileName(scenario: string, backendId: string): string {
 
 /** The module's `scenarios` export: factories by name */
 export async function loadScenarios(modulePath: string): Promise<Record<string, () => Scenario>> {
+  if (modulePath.startsWith("craft:")) return (await import("./craft-target.js")).craftTarget(modulePath).scenarios;
   const mod = (await import(pathToFileURL(resolve(modulePath)).href)) as { scenarios?: Record<string, () => Scenario> };
   if (!mod.scenarios) throw new Error(`${modulePath} does not export "scenarios".`);
   return mod.scenarios;

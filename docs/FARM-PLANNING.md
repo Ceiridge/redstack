@@ -36,10 +36,16 @@ It includes the items that stay in the machine during startup.
 `first` and `shift` count stacks. `topUp` gives the refill target per visit.
 Only vacant slots can take a refill.
 
-`craftLine` accepts one ingredient. Both the ingredient and the result must stack to 64.
-The output must fit through one hopper per lane.
-The feed levers stop the bank.
+`craftLine` accepts one ingredient that stacks to 64. The result can stack to 1, 16 or 64.
+One output hopper must carry each lane. The craft must yield at most one item per input item.
+The [one-slot line](experiments/automatic-lines.md) uses a switched comparator clock with an eight-tick period.
+Other lines use a full-grid detector. Their levers lock the feed.
 The output has no automatic stop. Empty the lower chests on schedule.
+
+`pnpm redstack all craft:shears` reads the grid from the server JAR.
+For a material tag, choose a member with `craft:chest@oak_planks`.
+`pnpm redstack list craft:shears` shows the generated tests.
+The shears chest holds 54 tools. At full speed it fills in 43.2 seconds.
 
 ## Read the result
 

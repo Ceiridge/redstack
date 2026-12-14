@@ -190,7 +190,8 @@ export function disabledSlots(r: Recipe): number[] {
  * a chest recipe (eight planks) turns into buttons, pressure plates or
  * sticks. So it fires only when every slot is filled: its comparator reads
  * 9 only then, and a subtract comparator against 8 (a reference dropper)
- * gives the go.
+ * gives the go. With one open slot, use the external fire signal instead.
+ * At full hopper speed the comparator cannot reset between items.
  *
  * Slots without an ingredient are disabled, so the pattern's shape is fixed.
  * Ingredients come through one hopper, which puts each item into the
@@ -207,7 +208,7 @@ export function disabledSlots(r: Recipe): number[] {
 export const Crafter = component(
   {
     name: "Crafter",
-    description: "Crafts exactly one recipe, firing only on a full grid. Input: in. Output: out.",
+    description: "Crafts one recipe. A full grid triggers the craft. For a single slot, supply pulses at fire.",
     status: "game-tested",
     params: {
       recipe: { pattern: ["PPP", "P.P", "PPP"], key: { P: "minecraft:oak_planks" }, result: "minecraft:chest" } as Recipe,
@@ -221,8 +222,8 @@ export const Crafter = component(
     }
     const disabled = disabledSlots(recipe);
     const perCraft = 9 - disabled.length;
-    const solid = () => c.materialBlock(M.support);
-    const crafter = c.block(
+    if (!perCraft) throw new Error("Crafter: enable at least one ingredient slot.");
+    c.block(
       B.of("minecraft:crafter", { orientation: "south_up", triggered: false, crafting: false }).withData(
         disabled.length ? { disabled_slots: `[I;${disabled.join(",")}]` } : {},
       ),
@@ -230,36 +231,32 @@ export const Crafter = component(
     if (disabled.length) c.note(crafterSetup([], disabled, "Only the open slots take the ingredient."), [0, 0, 0]);
     const feed = c.block(B.hopper().outputTo("down")).at([0, 1, 0]);
     const out = c.block(B.hopper().outputTo("down")).at([0, 0, 1]);
-    // Full-grid detection: crafter (9 when full) − reference (8)
-    c.block(B.comparator("subtract").signalTowards("east")).at([1, 0, 0]);
-    c.block(solid()).at([1, -1, 0]);
-    c.block(B.comparator("compare").signalTowards("north")).at([1, 0, 1]);
-    c.block(solid()).at([1, -1, 1]);
-    c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing(["minecraft:cobblestone", itemsForSignal(8, 9)])).at([1, 0, 2]);
-    c.note(referenceSetup("minecraft:cobblestone", itemsForSignal(8, 9), "It is the reference (signal 8) the crafter's comparator is measured against: the crafter fires only with every open slot filled."), [1, 0, 2]);
-    c.label([1, 0, 2]);
-    // → repeater → dust → repeater into a block behind the crafter, which powers it
-    c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
-    c.block(solid()).at([2, -1, 0]);
-    for (const p of [[3, 0, 0], [3, 0, -1], [2, 0, -1]] as const) {
-      c.block(wire()).at(p);
-      c.block(solid()).at([p[0], -1, p[2]]);
-    }
-    c.block(B.repeater(1).signalTowards("west")).at([1, 0, -1]);
-    c.block(solid()).at([1, -1, -1]);
-    c.block(solid()).at([0, 0, -1]);
-
+    if (perCraft === 1) {
+      // The next item arrives before the full-grid detector resets.
+      c.input("fire", [0, 0, 0], { kind: "signal", description: "One rising edge every 8 game ticks." });
+    } else fullGridTrigger(c);
     const ingredient = [...ingredients][0]!;
     c.input("in", feed, { ...(ingredients.size === 1 ? { item: ingredient } : {}), description: "ingredients from above" });
     c.output("out", out.down, { item: recipe.result });
-    c.contract({ startup: "Set the disabled slots and the reference before filling the hopper.",
+    c.contract({ startup: perCraft === 1 ? "Disable the unused slots and start the clock." : "Set the disabled slots and the reference before filling the hopper.",
       full: "spill", mechanisms: ["crafter"], endpoints: { in: { role: "buffer" } } });
-    // One craft per grid; a grid takes perCraft items from one hopper (8 game ticks each)
-    const crafts = hopperItemsPerHour(c.env) / perCraft;
+    const crafts = Math.min(hopperItemsPerHour(c.env) / perCraft, perCraft === 1 ? 72_000 / 8 : Infinity);
     c.converts("in", "out", { input: ingredient, output: recipe.result, outputPerInput: (recipe.count ?? 1) / perCraft, maxPerHour: crafts * perCraft }, "estimate", `${perCraft} ingredients per craft`);
-    void crafter;
   },
 );
+
+/** Full-grid detection: crafter (9 when full) − reference (8). */
+function fullGridTrigger(c: ComponentBuilder) {
+  c.block(M.support).below(c.block(B.comparator("subtract").signalTowards("east")).at([1, 0, 0]));
+  c.block(M.support).below(c.block(B.comparator("compare").signalTowards("north")).at([1, 0, 1]));
+  c.block(B.of("minecraft:dropper", { facing: "up", triggered: false }).containing(["minecraft:cobblestone", itemsForSignal(8, 9)])).at([1, 0, 2]);
+  c.note(referenceSetup("minecraft:cobblestone", itemsForSignal(8, 9), "It is the reference (signal 8) the crafter's comparator is measured against: the crafter fires only with every open slot filled."), [1, 0, 2]);
+  c.label([1, 0, 2]);
+  c.block(M.support).below(c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]));
+  for (const p of [[3, 0, 0], [3, 0, -1], [2, 0, -1]] as const) supportedDust(c, p);
+  c.block(M.support).below(c.block(B.repeater(1).signalTowards("west")).at([1, 0, -1]));
+  c.block(M.support).at([0, 0, -1]);
+}
 
 type Face = "west" | "north" | "east" | "south";
 const FACES: readonly Face[] = ["west", "north", "east", "south"];

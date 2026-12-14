@@ -12,7 +12,7 @@ export function schematicDescription(a: ResolvedAssembly): string {
 
 /** Settle a slice inside the whole build so cut edges retain their water and wire connections. */
 export async function settled(a: ResolvedAssembly, target: string): Promise<ResolvedAssembly> {
-  const mod = (await import(pathToFileURL(resolve(target.split("#")[0]!)).href)) as { settleContext?: unknown };
+  const mod = (target.startsWith("craft:") ? {} : await import(pathToFileURL(resolve(target.split("#")[0]!)).href)) as { settleContext?: unknown };
   const context = isAssembly(mod.settleContext) ? mod.settleContext.resolve() : undefined;
   const password = process.env["REDSTACK_RCON_PASSWORD"];
   if (!password) throw new Error("--settle needs the Fabric test server: REDSTACK_RCON_PASSWORD is not set.");

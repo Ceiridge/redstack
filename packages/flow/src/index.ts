@@ -328,6 +328,9 @@ export function formatFlowReport(f: FlowAnalysis): string {
     for (const [i, e] of l.entries.entries()) lines.push(`    ${i === 0 ? "binds" : "     "} ${fmt(e.perHour)}/h – ${e.reason}`);
   }
   lines.push("Storage:");
-  for (const s of f.sinks) lines.push(`  ${s.instanceId}: ${fmt(s.inflowPerHour)}/h, full after ${fmt(s.hoursToFull)} h`);
+  for (const s of f.sinks) {
+    const time = s.hoursToFull < 0.1 ? `${fmt(3600 * s.hoursToFull)} s` : `${fmt(s.hoursToFull)} h`;
+    lines.push(`  ${s.instanceId}: ${fmt(s.inflowPerHour)}/h, full after ${time}`);
+  }
   return lines.join("\n");
 }

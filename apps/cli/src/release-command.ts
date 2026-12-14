@@ -200,7 +200,8 @@ export function formatRelease(r: ReleaseReport): string {
   const f = r.figures;
   const rates = (m: Readonly<Record<string, number>>) => Object.entries(m).map(([item, v]) => `${n(v)} ${short(item)}/h`).join(", ") || "none";
   lines.push(`Figures (flow model): out ${rates(f.outputs)}; in ${rates(f.inputs)}`);
-  lines.push(`  ${n(f.blocks)} blocks, ${f.handSteps} hand step(s), box ${f.box.join(" × ")} = ${n(f.volume)}, storage full after ${Number.isFinite(f.unattendedHours) ? `${f.unattendedHours.toFixed(1)} h` : "never"}`);
+  const time = f.unattendedHours < 0.1 ? `${n(f.unattendedHours * 3600)} s` : Number.isFinite(f.unattendedHours) ? `${f.unattendedHours.toFixed(1)} h` : "never";
+  lines.push(`  ${n(f.blocks)} blocks, ${f.handSteps} hand step(s), box ${f.box.join(" × ")} = ${n(f.volume)}, storage full after ${time}`);
   for (const [scenario, m] of Object.entries(f.measuredPerHour)) lines.push(`  measured in ${scenario}: ${rates(m)}`);
   const skipped = r.steps.filter((s) => s.status === "skip").length;
   const failed = r.steps.filter((s) => s.status === "fail").length;
@@ -239,6 +240,7 @@ function staticChecks(design: Assembly, decor: boolean): ReleaseStep[] {
 /** The scenarios module: the design module's own `scenarios` export, else scenarios.js beside it */
 async function scenariosModule(target: string, given: string | undefined): Promise<string | undefined> {
   if (given) return given;
+  if (target.startsWith("craft:")) return target;
   const path = target.split("#")[0]!;
   const mod = (await import(pathToFileURL(resolve(path)).href)) as { scenarios?: unknown };
   if (mod.scenarios) return path;
@@ -256,6 +258,7 @@ async function scenarioSteps(target: string, names: readonly string[], design: A
   const path = await scenariosModule(target, o.scenarios);
   if (!path) return { steps: [fail("(none)", "no scenarios module: export `scenarios` from the module, put scenarios.js beside it, or pass --scenarios file.js")], reports: [], files: [] };
   const all = await loadScenarios(path);
+  if (!names.length && !o.scenarios && target.startsWith("craft:")) names = Object.keys(all);
   if (!names.length && !o.scenarios && !target.includes("#")) {
     const mod = (await import(pathToFileURL(resolve(target)).href)) as { releaseScenarios?: readonly string[] };
     names = mod.releaseScenarios ?? [];
