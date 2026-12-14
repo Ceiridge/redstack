@@ -44,6 +44,50 @@ cost per plant rise more than the area saves.
 v1 (our own, measured) and the wiki's flying machine with minecarts. v2 must deliver at least as much per plant as
 v1 at a fraction of the effort.
 
+## One account, five hours between visits (2026-12-14)
+
+For a single AFK account, beat the six-hour Hard raid result of 2.65 M/h
+at 18,900 per totem. At 430 per paper this takes over 6,164 paper/h.
+Compare seven, eight and nine layers with 20 lines each. Share the two
+clocks, streams and paper crafter. Allow five hours of output storage.
+Reject a size if its steady inflow exceeds the crafter's 7,714 paper/h.
+Include two cane placements per plant in the tall builds.
+
+```sh
+pnpm redstack compare "sugar-cane-shuttle#seven" "sugar-cane-shuttle#eight" "sugar-cane-shuttle#nine"
+```
+
+| Layers | Placements | Envelope | Model paper/h | At 430 each |
+|---|---:|---|---:|---:|
+| 7 | 21,306 | 81 × 69 × 19 | 6,174 | 2,654,820/h |
+| 8 | 24,243 | 81 × 79 × 19 | 7,056 | 3,034,080/h |
+| 9 | 27,176 | 81 × 87 × 19 | 7,714 | 3,317,143/h |
+
+Seven leaves less than 0.2% margin. Nine feeds 7,938 cane/h to a single
+crafter at 102.9% of capacity. Choose eight: 2,240 plants, one crafter
+and 11 double chests. The model uses 3.15 per plant from the smaller farm.
+Only the selected tall build has a [Fabric measurement](../experiments/sugar-cane-shuttle.md#eight-layers-at-one-afk-spot).
+
+The tower missed the target with one collection at five hours: 28,662
+paper, or 5,732/h. Compare `#eight` with `#packed`. The latter uses the
+[sealed loader](../COMPONENTS.md) and a single output chest. One hopper
+can feed 9,000/h. Supply 27 reusable empty boxes plus the one in place.
+Require at least 18 full boxes at five hours (31,104 paper, 6,221/h).
+Count neither the box being filled nor the buffer.
+
+`#packed` delivered [19 boxes in each of three runs](../experiments/sugar-cane-shuttle.md#five-hours-with-a-sealed-loader).
+It needs five more placements than the tower but saves 13 blocks of height.
+The 81 × 66 × 19 build delivers 6,566.4 paper/h over five hours.
+At 430 each that gives 2,823,552/h. This beats the six-hour raid result
+by 6.5% at 18,900 per totem. Paper needs a price above 403.66
+at full volume or at least 6,165 sales/h at 430 with no other buyer.
+
+At 1,200 placements/h the paper build takes 20.21 hours. The raid takes 1.32.
+For each design multiply its hourly margin by the time left after construction.
+At constant prices the paper build catches up after about 239 to 310 hours
+from the start of construction. This uses the six-hour raid deliveries at
+18,500 to 18,900 per totem. It assumes free materials and no downtime.
+
 ## Result
 
 v2 (`examples/src/sugar-cane-shuttle.ts`) beats v1 on every count: 3.15 instead of 2.88 cane per plant and hour,

@@ -5,6 +5,120 @@ plant, 29 % of each layer cane. See the design brief [designs/sugar-cane.md](../
 candidates. Code: `examples/src/sugar-cane-shuttle.ts`, stdlib `HoneyShuttle`, experiments in
 `examples/src/flying-machine-experiments.ts`.
 
+## Settling a planted eight-layer field (2026-12-14)
+
+The first settled export failed read-back. A honey block occupied (4,3,0)
+instead of air. Did the extra layers start the engine, or did placing a
+dock with updates push one half before the other half was ready?
+
+Probe a three-line, one-layer shuttle with all levers still on. At ticks
+40 and 200, normal placement left the observers at (0,3,0) and **(4,4,0)**.
+Placing just `HoneyShuttle` strictly kept them at (0,3,0) and **(3,4,0)**
+at both samples. Both probes contained 183 water cells. The extra layers
+were not necessary to reproduce the failure. Use the same mixed placement
+for settlement as for the harvest trials. Replay the exported file strictly.
+
+### Full hoppers above a full chest
+
+The second export passed read-back. Three strict runs of 90,001 ticks
+with 18,000 ticks of warm-up put 6,601 ± 21 paper/h in the chests.
+All three failed `no-stuck-hoppers`: each hopper at Y −31 held 320 items.
+The first double chest at Y −32 held 3,456. Was the route blocked?
+
+Isolate two levels of `ChestTower`. Fill the bottom double chest and put
+960 paper above it. At tick 3,000 both hoppers held 320 and the upper chest
+held 320. Rebuild that state and collect the bottom chest at tick zero.
+After 3,001 ticks only 752 paper had reached the bottom. After 5,001 ticks
+all 960 had arrived. The total including the first collection was 4,416.
+Both hoppers drained. A full tier stores another 640 items above the chest.
+These are not yet available in the chests. Measure saleable output by
+emptying the bins every 18,000 ticks and keep the hopper check.
+
+### Eight layers at one AFK spot
+
+```sh
+pnpm redstack test sugar-cane-shuttle shuttle-tower-service --backend fabric
+pnpm redstack release "sugar-cane-shuttle#eight" shuttle-eight-growth --settle --data-version 4790 -o out/shuttle-check
+```
+
+The settled file used for both replays had SHA-256
+`86a23f6edbdbb5938b2aaa7b0d124ba31c3bd88c0d738e7eb481fdcb2ecc8b32`.
+It held 4,480 cane blocks, 5,176 water cells, 16 observers, 16 sticky
+pistons and three powered levers. The crafter had one cane in each
+top slot and the other six slots disabled. Settlement added 4,476 flowing
+water cells. They do not cost extra placements.
+
+Replay strictly on Fabric 26.3. Start the crafter, then the east and west
+docks. Use random tick speed 3 and one player at (34,50,0). At this
+alignment the 12 chunks require simulation distance 3 in the preflight.
+Each run lasted 90,001 ticks. After the first 18,000 ticks, the reported
+rates were 7,283, 7,176 and 7,249 paper/h: **7,236 ± 55 paper/h**
+(sample standard deviation). The three runs took 0.521, 0.527 and
+0.544 ms/tick. No hopper backed up. There were 22, 47 and 42 loose items
+at the last sample, including items in streams. Count only the paper in
+the chests. These runs do not establish lossless collection.
+
+The three-layer reference measured 2,646/h at 0.61 ms/tick in an earlier
+session. The eight-layer field uses 121,581 m³ instead of 55,404 m³.
+Do not infer a speedup from timings in different sessions.
+
+### A single visit after five hours
+
+The same file failed the long-visit trial. Use `shuttle-eight-growth`
+with one repeat, no warm-up, a 360,000-tick sample interval and 369,000
+ticks total. Measure `towerStorage` and `bins` as separate groups before
+each pickup. At 360,001 ticks, the tower
+held 33,784 paper. Only 28,662 were in the chests. After emptying them
+and waiting another 9,000 ticks with the farm running, the next pickup
+was 2,262. Twelve hoppers still held at least a stack each. The two
+pickups together gave 6,034/h, 14% below the model. Server time was
+0.605 ms/tick. A two-level drain test had underestimated the delay.
+
+Isolate the queue (`shuttle-tower-drain`): fill just the 16 hoppers of a nine-level tower with
+5,120 paper and empty the chests every 9,000 ticks. With no new supply
+the successive pickups were 2,260, 2,250 and 610. All 5,120 arrived.
+The lower hoppers drain at about the same speed as the upper hoppers
+refill them. Use the tower with frequent collections only. For long
+shifts, compare a sealed loader that moves one box per 1,728 paper.
+
+### Five hours with a sealed loader
+
+Can the loader deliver at least 18 full boxes without a visit?
+Keep all eight layers and the shared crafter. Replace the tower with
+`FastShulkerLoader` and one output chest. Use a whole cake as the reference.
+At X −6 the checks flagged possible redstone interference. X −7 cleared
+the clock and left the chest accessible.
+
+```sh
+pnpm redstack test sugar-cane-shuttle shuttle-tower-drain --backend fabric
+pnpm redstack release "sugar-cane-shuttle#packed" shuttle-packed-shift --settle --data-version 4790 -o out/shuttle-packed-release
+```
+
+The settled schematic has data version 4790 and SHA-256
+`c8e2d883c2e72d2afc76a13bea3207f8a72e379f7a0a63cf65a7e192a3ae131e`.
+Settlement added 4,476 flowing water cells to 24,248 placements.
+Both frames stayed in place. All three levers started in the stop position.
+
+Replay the file strictly on Fabric 26.3 at random tick speed 3.
+Put one player at (34,50,0). Leave one empty box in the loader.
+Put 27 more in the supply chest. Start the crafter before the docks.
+Read the pickup chest every 36,000 ticks without removing anything.
+Start each run with a fresh field and no warm-up.
+
+| Run | Ticks | Full boxes | Paper in pickup chest | Loose items | ms/tick |
+|---|---:|---:|---:|---:|---:|
+| 1 | 360,001 | 19 | 32,832 | 55 | 0.581 |
+| 2 | 360,001 | 19 | 32,832 | 48 | 0.591 |
+| 3 | 360,001 | 19 | 32,832 | 54 | 0.573 |
+
+All three runs passed. No hopper backed up. Loose items included stream
+traffic. The test does not prove that the field collects every drop.
+The pickup rate was **6,566.4 ± 0 paper/h** over five hours.
+Full boxes hide variation in the unfinished box. The growth estimate
+of 7,056/h still sizes transport and storage. The pickup rate is 6.9% lower.
+The planner uses the lower rate for sales. Collect every five hours
+and return the empty boxes. The test did not cover a second shift.
+
 ## Longer service interval (2026-12-14)
 
 Extra chests under the output collided with the clock. `paperShift(20, 4, 5)`

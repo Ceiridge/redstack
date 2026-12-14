@@ -29,7 +29,7 @@
  */
 
 import { B, type ComponentBuilder, M, type Vec3, assembly, groupCells, hopperItemsPerHour } from "@redstack/core";
-import { ChestTower, CrafterRow, FlatStream, HoneyShuttle, type Recipe, TorchClock } from "@redstack/stdlib";
+import { Chest, ChestTower, CrafterRow, FastShulkerLoader, FlatStream, HoneyShuttle, type Recipe, SupplyChest, TorchClock } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
 /** Plants per line (z = -7 … 7 without 0, the engine's column) */
@@ -44,18 +44,30 @@ const HUB_X = -4;
 export const CANE_PER_PLANT_HOUR = (72_000 * 3) / 4096 / 16;
 /** Measured (sugar-cane-shuttle-20x3, Fabric 26.3, 3 h): 2,646 paper/h from 840 plants */
 export const CANE_MEASURED = 3.15;
+// Neighbor updates during construction can move just one half of the engine.
+export const settlePlacement = { strict: (id: string) => id.includes("HoneyShuttle") };
 
 export const paperRecipe: Recipe = { pattern: ["SSS", "...", "..."], key: { S: "minecraft:sugar_cane" }, result: "minecraft:paper", count: 3 };
 
 const stone = () => M.wall;
 const caneX = (i: number) => 6 + 3 * i;
 
+function plantingCells(lines: number, layers: number, height: number) {
+  const cells: Vec3[] = [];
+  for (let j = 0; j < layers; j++) for (let i = 0; i < lines; i++) {
+    for (let z = -HALF; z <= HALF; z++) if (z !== 0) {
+      for (let h = 1; h <= height; h++) cells.push([caneX(i), LAYER * j + h, z]);
+    }
+  }
+  return cells;
+}
+
 /** x of the east dock for n lines */
 export function eastDock(lines: number): number {
   return 3 * lines + 8;
 }
 
-function buildLayer(f: ComponentBuilder, y: number, lines: number, soil: string) {
+function buildLayer(f: ComponentBuilder, y: number, lines: number, soil: string, planted: boolean) {
   // The docks' trapdoors sit beside the towers: west at y + 3 (a torch), east at y + 4 (a block)
   const end = eastDock(lines);
   const isCane = (x: number) => x >= 6 && x <= caneX(lines - 1) && (x - 6) % 3 === 0;
@@ -85,7 +97,10 @@ function buildLayer(f: ComponentBuilder, y: number, lines: number, soil: string)
           f.block(stone()).at([x, y, z]);
         } else {
           f.block(B.of(soil)).at([x, y, z]);
-          for (const h of [1, 2, 3]) f.keepClear([x, y + h, z]);
+          for (const h of [1, 2, 3]) {
+            if (planted && h <= 2) f.block(B.of("minecraft:sugar_cane")).at([x, y + h, z]);
+            else f.keepClear([x, y + h, z]);
+          }
         }
       } else if (isLane(x)) {
         if (gate) {
@@ -117,15 +132,17 @@ function tower(f: ComponentBuilder, x: number, top: number) {
   }
 }
 
-export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil = "minecraft:dirt") {
-  if (![lines, layers, outputChests].every(n => Number.isSafeInteger(n) && n > 0)) throw new Error("Use positive whole line, layer and chest counts.");
-  const measured = lines === 20 && layers === 3 && outputChests === 2 && soil === "minecraft:dirt";
+export function sugarCaneShuttle(lines = 20, layers = 3, outputChests: number | "boxes" = 2, soil = "minecraft:dirt", planted = false) {
+  const packed = outputChests === "boxes";
+  if (![lines, layers, packed ? 1 : outputChests].every(n => Number.isSafeInteger(n) && n > 0)) throw new Error("Use positive whole line, layer and chest counts.");
+  const measured = !planted && lines === 20 && layers === 3 && outputChests === 2 && soil === "minecraft:dirt";
   const basis = measured ? "measured" : "estimate";
-  const extended = outputChests > 2;
-  const suffix = extended ? `-tower-${Math.ceil(outputChests / 2)}` : "";
+  const extended = !packed && outputChests > 2;
+  const suffix = (packed ? "-packed" : extended ? `-tower-${Math.ceil(outputChests / 2)}` : "") + (planted ? "-planted" : "");
   return assembly(`sugar-cane-shuttle-${lines}x${layers}${suffix}`, (f) => {
     const end = eastDock(lines);
-    for (let j = 0; j < layers; j++) buildLayer(f, LAYER * j, lines, soil);
+    for (let j = 0; j < layers; j++) buildLayer(f, LAYER * j, lines, soil, planted);
+    if (!planted) f.group("setupPlacements", plantingCells(lines, layers, 2));
     const top = LAYER * (layers - 1);
 
     // Collectors: under the shafts at z = ±8, flowing west (rotated: +z of the stream is -x); joints every 6 cells
@@ -147,7 +164,17 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil 
     f.block(B.chest()).at([HUB_X, -6, 0]);
     f.block(B.hopper().outputTo("down")).at([HUB_X, -7, 0]);
     const row = f.add(CrafterRow, { recipe: paperRecipe, crafters: 1, outputLock: true }).at([HUB_X, -9, 0]);
-    if (extended) {
+    // Fit between the output lock and west dock clock, clear of the torch tower.
+    const box: Vec3 = [HUB_X - 3, -15, 2];
+    const spares: Vec3 = [box[0], box[1] + 2, box[2] - 1];
+    const pickup: Vec3 = [box[0], box[1] - 2, box[2] + 2];
+    if (packed) {
+      const loader = f.add(FastShulkerLoader, { sealed: true, reference: "minecraft:cake", boxesReused: true }).at(box);
+      f.route(row.port("out0"), loader.port("inSouth"));
+      f.connect(f.add(SupplyChest, { item: "minecraft:shulker_box" }).at(spares).port("out"), loader.port("boxes"));
+      loader.to(Chest({ item: "minecraft:paper", stackSize: 1728 }));
+      f.group("packedPaper", pickup);
+    } else if (extended) {
       // The clock occupies the old vertical route. Search beside its service side.
       const store = f.add(ChestTower, { levels: Math.ceil(outputChests / 2), item: "minecraft:paper" })
         .free({ rotations: [0, 2], within: { min: [HUB_X - 3, -13, 2], max: [HUB_X, -12, 4] } });
@@ -172,6 +199,17 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil 
     tower(f, end + 1, top + 4);
 
     const plants = LINE * lines * layers;
+    const tested = planted && lines === 20 && layers === 8 && soil === "minecraft:dirt";
+    const testedTower = tested && extended && Math.ceil(outputChests / 2) === 11;
+    if (testedTower || tested && packed) {
+      f.contract({
+        startup: "Start the crafter before the two dock clocks.", full: "spill", endpoints: {},
+        service: packed ? {
+          hours: 5, reason: "Collect full boxes and return empties before the loader runs out.",
+          measuredPickup: { counts: { "minecraft:paper": 19 * 1728 }, source: "Fabric: shuttle-packed-shift, docs/experiments/sugar-cane-shuttle.md" },
+        } : { hours: 0.25, reason: "Visit before the bottom chest fills. Full tiers retain paper in their hoppers." },
+      });
+    }
     f.output("harvest", [HUB_X, -5, 0], { item: "minecraft:sugar_cane", rate: { perHour: plants * CANE_MEASURED,
       basis, note: "Net of field losses, sugar-cane-shuttle-20x3 on Fabric." } });
     f.input("collection", [HUB_X, -5, 0]);
@@ -180,12 +218,21 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil 
     f.passes("collection", "buffer", hopperItemsPerHour(f.env), "game-mechanic");
     f.connect(f.port("buffer"), row.port("in0"));
     f.delivers("minecraft:paper", Math.round(plants * CANE_MEASURED), basis, `${plants} plants × 3.15 cane/h: sugar-cane-shuttle-20x3 on Fabric, 2,646 paper/h over 3 h (model 3.30)`);
-    f.note(`${plants} sugar cane plants: ${layers} layer(s) of ${lines} lines × ${LINE}. One honey flying machine per layer.`);
-    f.note("Build order: water (the sources at z = 0 and -1 of every lane), then the cane. Cane beside dry soil breaks at once.", [caneX(0), 1, 0]);
-    f.note("Start: flip both clock levers (west and east). Stop: flip them back; the machines finish their trip and stay docked.", [-5, CLOCK_Y + 1, 0]);
-    f.note("East clock lever: flip it together with the west one.", [end + 4, CLOCK_Y + 1, 0]);
-    const output: Vec3 = [HUB_X, extended ? -11 : -12, 0];
-    f.note("Empty the paper chests; when they are full the crafter stops and the cane waits in the buffer chest (1,728).", output);
+    const output: Vec3 = packed ? pickup : [HUB_X, extended ? -11 : -12, 0];
+    f.operate("Plant and prime", `Fill the lanes first. Plant ${plants} columns two blocks tall. Keep the engine strip clear.`, [
+      { at: [caneX(0), 0, 1], label: "Soil", note: "Put sources at z = 0 and -1 in each lane. Wait for water beside every dirt block." },
+      { at: [HUB_X, -9, 0], label: "Crafter", note: "Put one cane in each top slot. Disable the other six slots." },
+      ...(packed ? [{ at: [box[0], box[1] + 1, box[2]] as Vec3, label: "Loader", note: "Place one empty box below this piston. Leave the cake whole." }] : []),
+    ], { setupOnly: true });
+    f.operate("Start the clocks", (packed ? "Stock 27 empty shulkers. " : "") + "Turn off the crafter lever, then both dock levers. Keep the whole field loaded.", [
+      ...(packed ? [{ at: spares, label: "Empties", note: "Use undyed empty shulker boxes. Refill before the dispenser runs dry." }] : []),
+      ...levers(lines).map((at, i) => ({ at, label: ["West dock", "East dock", "Crafter"][i]!, note: "Lever off runs this clock." })),
+    ]);
+    const collect = packed ? (tested ? "Take full boxes every five hours and return empties. " : "Take full boxes and return empties. ")
+      : testedTower ? "Empty the paper chests every 15 minutes. " : "Empty the paper chests. ";
+    f.operate("Collect and stop", collect + "Switch both dock levers on. Let the buffer drain and stop the crafter.", [
+      { at: output, label: "Paper", note: packed ? "Take full shulkers here. Leave the partial box in the loader." : "Follow this output to the chests. Full storage stops the crafter, not the shuttles." },
+    ]);
     // Where the operator looks: the paper chests and the three levers
     f.viewpoint(output, "operator");
     for (const at of levers(lines)) f.viewpoint(at, "operator");
@@ -195,11 +242,16 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests = 2, soil 
 export default () => sugarCaneShuttle();
 
 /** Storage target, not a measured harvest rate. Round up to full double chests. */
-export function paperShift(lines: number, layers: number, hours: number) {
+export function paperShift(lines: number, layers: number, hours: number, planted = false) {
   if (!(hours > 0 && Number.isFinite(hours))) throw new Error("Specify positive service hours.");
   const chests = Math.ceil(lines * layers * LINE * CANE_MEASURED * hours / (27 * 64));
-  return sugarCaneShuttle(lines, layers, Math.max(2, chests));
+  return sugarCaneShuttle(lines, layers, Math.max(2, chests), "minecraft:dirt", planted);
 }
+
+export const seven = () => paperShift(20, 7, 5, true);
+export const eight = () => paperShift(20, 8, 5, true);
+export const nine = () => paperShift(20, 9, 5, true);
+export const packed = () => sugarCaneShuttle(20, 8, "boxes", "minecraft:dirt", true);
 
 /** Both shuttle clock levers and the crafter row's clock lever */
 export function levers(lines: number): Vec3[] {
@@ -213,8 +265,7 @@ export function levers(lines: number): Vec3[] {
  */
 function harvestOnce(lines: number, layers: number, ticks: number, soil = "minecraft:dirt"): Scenario {
   const r = sugarCaneShuttle(lines, layers, 2, soil).resolve();
-  const planting: { type: "set"; at: Vec3; block: string }[] = [];
-  for (let j = 0; j < layers; j++) for (let i = 0; i < lines; i++) for (let z = -HALF; z <= HALF; z++) if (z !== 0) for (const h of [1, 2, 3]) planting.push({ type: "set", at: [caneX(i), LAYER * j + h, z], block: "minecraft:sugar_cane" });
+  const planting = plantingCells(lines, layers, 3).map(at => ({ type: "set" as const, at, block: "minecraft:sugar_cane" }));
   return scenario(r, {
     name: `sugar-cane-shuttle-harvest-${lines}x${layers}${soil.endsWith("dirt") ? "" : `-${soil.replace("minecraft:", "")}`}`,
     requires: ["items", "redstone", "block-updates"],
@@ -222,7 +273,7 @@ function harvestOnce(lines: number, layers: number, ticks: number, soil = "minec
     warmupTicks: 0,
     sampleEveryTicks: ticks,
     // The machines without block updates (they would start while being built), the rest with (water must flow)
-    placement: { strict: (id) => id.includes("HoneyShuttle") },
+    placement: settlePlacement,
     actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
     measure: { containers: [...r.blocks.values()].filter(b => /hopper|chest|crafter/.test(b.block.id)).map(b => b.pos), items: ["minecraft:sugar_cane", "minecraft:paper"] },
     // Subtract the three cane in the crafter at startup. Three cane make three paper.
@@ -239,8 +290,7 @@ function harvestOnce(lines: number, layers: number, ticks: number, soil = "minec
 function growth(lines: number, layers: number, hours: number): Scenario {
   const r = sugarCaneShuttle(lines, layers).resolve();
   const plants = LINE * lines * layers;
-  const planting: { type: "set"; at: Vec3; block: string }[] = [];
-  for (let j = 0; j < layers; j++) for (let i = 0; i < lines; i++) for (let z = -HALF; z <= HALF; z++) if (z !== 0) for (const h of [1, 2]) planting.push({ type: "set", at: [caneX(i), LAYER * j + h, z], block: "minecraft:sugar_cane" });
+  const planting = groupCells(r, "setupPlacements").map(at => ({ type: "set" as const, at, block: "minecraft:sugar_cane" }));
   return scenario(r, {
     name: `sugar-cane-shuttle-${lines}x${layers}`,
     requires: ["items", "redstone", "block-updates", "random-ticks"],
@@ -248,7 +298,7 @@ function growth(lines: number, layers: number, hours: number): Scenario {
     durationTicks: 36_000 + 72_000 * hours,
     warmupTicks: 36_000,
     sampleEveryTicks: 3_600,
-    placement: { strict: (id) => id.includes("HoneyShuttle") },
+    placement: settlePlacement,
     actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
     measure: { containers: [[HUB_X, -6, 0]], collect: groupCells(r, "paper"), items: ["minecraft:paper", "minecraft:sugar_cane"] },
     expectations: [{ type: "rate-at-least", item: "minecraft:paper", perHour: plants * CANE_PER_PLANT_HOUR * 0.85 }],
@@ -256,6 +306,73 @@ function growth(lines: number, layers: number, hours: number): Scenario {
 }
 
 export const scenarios: Record<string, () => Scenario> = {
+  "shuttle-tower-service": () => {
+    const paper = "minecraft:paper";
+    const r = assembly("shuttle-tower-service", f => {
+      f.add(ChestTower, { levels: 2, item: paper }).at([0, 0, 0]);
+    }).resolve();
+    const bottom = groupCells(r, "bins").filter(p => p[1] === -2);
+    const rest = groupCells(r, "towerStorage").filter(p => p[1] !== -2);
+    const insert = (at: Vec3, count: number) => ({ type: "insert" as const, at, item: paper, count });
+    return scenario(r, {
+      requires: ["items", "block-updates"], durationTicks: 5000, sampleEveryTicks: 5000, warmupTicks: 0,
+      actions: [...bottom.map(at => insert(at, 1728)), ...rest.filter(p => p[1] === -1).map(at => insert(at, 320)), insert([0, 0, 0], 320)],
+      measure: { collect: bottom, containers: rest, items: [paper], groups: { bottom } },
+      expectations: [
+        { type: "stock-range", item: paper, min: 4416, max: 4416, at: "end" },
+        { type: "stock-range", item: `${paper}@bottom`, min: 960, max: 960, at: "end" },
+        { type: "no-stuck-hoppers" },
+      ],
+    });
+  },
+  "shuttle-packed-shift": () => {
+    const r = packed().resolve();
+    const box = "minecraft:shulker_box", item = "minecraft:paper";
+    return scenario(r, {
+      name: "shuttle-packed-shift", requires: ["items", "redstone", "block-updates", "random-ticks"],
+      world: { afkSpot: [34, 50, 0], gamerules: { random_tick_speed: 3 } },
+      durationTicks: 360000, sampleEveryTicks: 36000, repeats: 3, placement: settlePlacement,
+      actions: [{ type: "insert", at: groupCells(r, "supplyBins")[0]!, item: box, count: 27, stack: 1 },
+        ...levers(20).reverse().map(at => ({ type: "use" as const, at }))],
+      measure: { containers: groupCells(r, "packedPaper"), items: [item, box] },
+      expectations: [
+        { type: "full-boxes", item, box, itemsPerBox: 1728 },
+        { type: "stock-range", item: box, min: 18, max: 27, at: "end" },
+        { type: "matches-flow-model", tolerance: 0.1 }, { type: "no-stuck-hoppers" },
+      ],
+    });
+  },
+  "shuttle-tower-drain": () => {
+    // Reproduce the inventory left between tiers after a five-hour visit.
+    // No new production. Only paper delivered to a chest counts.
+    const item = "minecraft:paper";
+    const r = assembly("shuttle-tower-drain", f => {
+      f.add(ChestTower, { levels: 9, item }).at([0, 0, 0]);
+    }).resolve();
+    const feed = groupCells(r, "towerStorage").filter(p => r.blocks.get(p.join(","))!.block.id === "minecraft:hopper");
+    return scenario(r, {
+      durationTicks: 27000, sampleEveryTicks: 9000,
+      actions: feed.map(at => ({ type: "insert", at, item, count: 320 })),
+      measure: { collect: groupCells(r, "bins"), containers: [], items: [item], groups: { feed } },
+      expectations: [
+        { type: "stock-range", item, min: 5120, max: 5120, at: "end" },
+        { type: "stock-range", item: `${item}@feed`, min: 0, max: 0, at: "end" },
+        { type: "no-stuck-hoppers" },
+      ],
+    });
+  },
+  "shuttle-eight-growth": () => {
+    const r = eight().resolve();
+    return scenario(r, {
+      name: "shuttle-eight-growth", requires: ["items", "redstone", "block-updates", "random-ticks"],
+      world: { afkSpot: [34, 50, 0], gamerules: { random_tick_speed: 3 } },
+      durationTicks: 90000, warmupTicks: 18000, sampleEveryTicks: 18000, repeats: 3,
+      placement: settlePlacement,
+      actions: levers(20).reverse().map(at => ({ type: "use" as const, at })),
+      measure: { containers: [], collect: groupCells(r, "bins"), items: ["minecraft:paper"] },
+      expectations: [{ type: "matches-flow-model", tolerance: 0.1 }, { type: "no-stuck-hoppers" }],
+    });
+  },
   "shuttle-output-tower": () => {
     const r = paperShift(20, 4, 5).resolve();
     const bins = groupCells(r, "bins");
@@ -264,7 +381,7 @@ export const scenarios: Record<string, () => Scenario> = {
     return scenario(r, {
       name: "shuttle-output-tower", requires: ["items", "redstone", "block-updates"],
       durationTicks: 2500, warmupTicks: 0, sampleEveryTicks: 500, repeats: 1,
-      placement: { strict: id => id.includes("HoneyShuttle") },
+      placement: settlePlacement,
       actions: [{ type: "insert", at: [HUB_X, -11, 0], item: paper, count: 256 }],
       measure: { containers: bins.filter(p => p[1] === bottom), items: [paper] },
       expectations: [{ type: "stock-range", item: paper, min: 256, max: 256, at: "end" }, { type: "no-stuck-hoppers" }],

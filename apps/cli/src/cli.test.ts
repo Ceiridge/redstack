@@ -6,6 +6,11 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { placementOrder } from "@redstack/backend-fabric";
+import { placementConflicts, sub, type Vec3 } from "@redstack/core";
+import { serverPreflight } from "@redstack/stdlib";
+import { loadAssembly } from "./assembly-io.js";
+import { settlementPlan } from "./settle.js";
 import { moduleTarget, targets } from "./targets.js";
 import type { Options } from "./help.js";
 
@@ -39,8 +44,37 @@ it("accepts named examples and explicit paths, and keeps previews away from publ
   const consoleOptions: Options = {};
   await targets("render", "auto-console-corner", [], consoleOptions);
   assert.equal(consoleOptions.out, join("out", "preview", "auto-console-corner.html"));
+  const shuttle: Options = {};
+  await targets("all", "sugar-cane-shuttle#packed", [], shuttle);
+  assert.equal(shuttle.out, join("out", "preview", "sugar-cane-shuttle-packed.litematic"));
   const short = await targets("test", "hopper-line-throughput", [], {});
   assert.deepEqual(short, await targets("test", "scenarios", ["hopper-line-throughput"], {}));
+});
+
+it("keeps every shuttle docked during settlement while letting source water flow", async () => {
+  const target = moduleTarget("sugar-cane-shuttle#eight");
+  const assembly = (await loadAssembly(target)).resolve();
+  const { placement } = await settlementPlan(target);
+  const order = placementOrder({ assembly, placement });
+  const engines = order.filter(b => b.block.block.id === "minecraft:observer");
+  assert.equal(engines.length, 16);
+  assert.ok(engines.every(b => b.strict));
+  assert.ok(order.some(b => b.block.block.id === "minecraft:water" && !b.strict));
+});
+
+it("fits the carving station, three-layer shuttle and shears line around one operator", {
+  skip: !process.env.REDSTACK_GAME_JAR && "Set REDSTACK_GAME_JAR to the 26.3 game JAR.",
+}, async () => {
+  const afk: Vec3 = [0, 100, 0];
+  const parts = [["station", afk], ["sugar-cane-shuttle", [-34, 100, 14]], ["craft:shears", [-10, 100, 0]]] as const;
+  const placements = await Promise.all(parts.map(async ([name, origin]) => {
+    const assembly = (await loadAssembly(moduleTarget(name))).resolve();
+    const coverage = serverPreflight(assembly, { origin, afkSpot: sub(afk, origin), simulationDistance: 3 });
+    assert.equal(coverage.uncoveredChunks, 0, name);
+    return { assembly, origin };
+  }));
+  assert.deepEqual(serverPreflight(placements[0]!.assembly).afkSpot, [0, 0, 0]);
+  assert.deepEqual(placementConflicts(placements), []);
 });
 
 it("compares the full catalog, a shared smoker workshop and finite orders against the same market", {
@@ -60,9 +94,19 @@ it("compares the full catalog, a shared smoker workshop and finite orders agains
     const report = JSON.parse(cli(["find", "--market", "market.csv", "--assume", "kelp=47@57600,coal_block=925@720",
       "--capture", "orders.jsonl", "--json"], dir));
     assert.ok(report.layouts.some((l: { id: string }) => l.id === "kelp-smoker-station-compact-80-5h"));
-    assert.equal(report.baseline.combined.profitPerHour, 1137780);
+    const layouts = new Map<string, { blocks: number; setupPlacements: number; serviceHours: number; outputHours: number }>(
+      report.layouts.map((l: { id: string }) => [l.id, l]));
+    assert.equal(layouts.get("sugar-cane-shuttle-20x3")!.setupPlacements, 1680);
+    assert.equal(layouts.get("sugar-cane-shuttle-20x3")!.blocks, 9556);
+    const packed = layouts.get("sugar-cane-shuttle-20x8-packed-planted")!;
+    assert.equal(packed.blocks, 24248);
+    assert.equal(packed.setupPlacements, 0);
+    assert.equal(packed.serviceHours, 5);
+    assert.ok(packed.outputHours > 6);
+    assert.equal(layouts.get("raid-farm-2b-shulkers-45r")!.serviceHours, 5);
+    assert.equal(report.baseline.combined.profitPerHour, 2823552);
     assert.equal(report.scenario.combined.optimal, true);
-    assert.ok(Math.abs(report.scenario.combined.profitPerHour - 2497116) < 1e-6);
+    assert.ok(Math.abs(report.scenario.combined.profitPerHour - 4182888) < 1e-6);
     assert.ok(Math.abs(report.scenario.workshopOnly.profitPerHour - 1359336) < 1e-6);
     assert.equal(report.snapshot.batches[0].sold, 342);
     assert.equal(report.snapshot.batches[0].profit, 2441880);

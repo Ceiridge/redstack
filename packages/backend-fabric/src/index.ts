@@ -264,9 +264,9 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
    * dust connections and power, repeater and torch states, flowing water levels, as the game settles them.
    * Air comes back as undefined. Reads the region files with `worldDir`, otherwise needs Carpet (`/info block`).
    */
-  async settle(a: ResolvedAssembly, ticks = 200): Promise<Map<string, SettledBlock | undefined>> {
+  async settle(a: ResolvedAssembly, ticks = 200, placement: Scenario["placement"] = "with-updates"): Promise<Map<string, SettledBlock | undefined>> {
     // No random ticks: kelp and cane would grow during the settling
-    const s = scenario(a, { durationTicks: 1, world: { gamerules: { random_tick_speed: 0 } } });
+    const s = scenario(a, { durationTicks: 1, placement, world: { gamerules: { random_tick_speed: 0 } } });
     const rcon = await Rcon.connect(this.#opts.host, this.#opts.port, this.#opts.password);
     const server = new Server(rcon);
     try {

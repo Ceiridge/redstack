@@ -23,8 +23,8 @@ import { B, component } from "@redstack/core";
 export const HoneyShuttle = component(
   {
     name: "HoneyShuttle",
-    description: "Two-way honey flying machine with blades on its upper row, docked at both ends. Inputs: west, east (each edge sends it off).",
-    status: "draft",
+    description: "Two-way honey flying machine with blades on its lower row. Each edge at the occupied dock sends it off.",
+    status: "game-tested",
     params: { travel: 16, front: 6, back: 6, westPowered: false, eastPowered: false },
   },
   (c, { travel, front, back, westPowered, eastPowered }) => {

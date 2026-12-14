@@ -389,5 +389,7 @@ Use `combined` for the installed farm. At 1,122 per bottle after tax,
 If buyers take every packed totem at 18,500–18,900, the estimate rises to
 **2,604,321–2,656,188/h**. At 120 sales/h it falls to 2,432,749–2,480,749/h
 with the shop taking the rest. At 18,500, 48 premium sales/h beat the
-paper shuttle's 1,137,780/h. These are operating projections at 20 TPS.
+three-layer paper shuttle's 1,137,780/h. Even full orders at those prices
+fall short of the [packed shuttle](sugar-cane-shuttle.md#five-hours-with-a-sealed-loader)
+at 430 per paper (2,823,552/h). These are operating projections at 20 TPS.
 The capture does not establish sustained orders or bottle supply.

@@ -10,7 +10,7 @@ const suiteCommands = new Set(["test", "repair", "trim", "shrink", "squeeze", "p
 // Complete production examples, including distinct layouts in one module.
 const production = [
   "pumpkin-carving-hub-v2", "pumpkin-carving-station", "pumpkin-carving-hub",
-  "compact-moss", "cactus-farm", "sugar-cane-shuttle", "cane-harvest", "pumpkin-harvest", "raid-farm",
+  "compact-moss", "cactus-farm", "sugar-cane-shuttle", "sugar-cane-shuttle#packed", "cane-harvest", "pumpkin-harvest", "raid-farm",
   "kelp-farm", "kelp-twin", "kelp-smoker-station", "kelp-factory-v2-1", "kelp-factory-v2-2", "kelp-factory-v2-6",
   ...["Stack40", "Stack80", "Bank20", "Bank40", "Bank80", "Compact20", "Compact40", "Compact80"]
     .map(variant => `kelp-smoker-station#station${variant}`),
@@ -89,7 +89,7 @@ export async function targets(cmd: Command, input: string, args: string[], value
   if (cmd === "build" || cmd === "all" || cmd === "render") {
     const [file, variant] = target.split("#");
     const name = file!.startsWith("craft:") ? file!.replace(/[:@+~]/g, "-") : basename(file!, extname(file!));
-    const preview = file!.startsWith("craft:") || [...aliases.values(), "auto-console", "auto-console-corner", "cane-harvest", "pumpkin-harvest", "raid-farm"].includes(name);
+    const preview = file!.startsWith("craft:") || [...aliases.values(), "auto-console", "auto-console-corner", "cane-harvest", "pumpkin-harvest", "raid-farm", "sugar-cane-shuttle"].includes(name);
     const stem = name === aliases.get("station") && !variant ? `${name}-filtered` : name;
     const suffix = variant ? `-${variant.replace(/[^\w-]/g, "_")}` : "";
     if (cmd !== "render") {
