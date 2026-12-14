@@ -155,7 +155,8 @@ The stock list counts inserted, dropped and thrown items. Add the player's inven
 `verify` takes independent acceptance checks. `operatingTests` generates cold start, steady production, idle,
 starvation and refill, stop and resume, full storage, contamination, operator, endurance, chunk reload and restart cases.
 See `hubOperation` and `hubCycles` in [the hub](../examples/src/pumpkin-carving-hub-v2.ts).
-Use `combined-stock` for a 1:1 conversion such as three cane to three paper. Missing readings fail even when
+Use `combined-stock` for a 1:1 conversion such as three cane to three paper.
+Set `change: true` to subtract the starting stock at tick zero. Missing readings fail even when
 the expected count is zero. A scenario without expectations reports `MEASURED` and cannot prove a release by itself.
 
 ### Build an extension

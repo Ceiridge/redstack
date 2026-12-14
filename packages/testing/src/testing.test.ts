@@ -12,6 +12,12 @@ describe("measurement maths", () => {
     ];
     // 900 items in 7,200 ticks = 9,000 per hour (72,000 ticks)
     assert.equal(ratesFromSamples(samples, 200)["a"], 9_000);
+    assert.deepEqual(ratesFromSamples(samples, 8_000), {});
+  });
+
+  it("counts a full box delivered just after warm-up even if no second box follows", () => {
+    const samples = [0, 0, 1728, 1728, 1728].map((boxes, i) => ({ tick: i * 12000, stored: { packed: boxes } }));
+    assert.equal(ratesFromSamples(samples, 12000)["packed"], 3456);
   });
 
   it("uses the actual tick of each sample, not the requested one", () => {
@@ -84,6 +90,16 @@ describe("expectations", () => {
     assert.ok(accepted({ paper: 81, cane: 3 }));
     assert.ok(!accepted({ paper: 84 }));
     assert.ok(!accepted({ paper: 81, cane: 2 }));
+  });
+  it("subtracts crafter stock at tick zero and rejects a missing baseline", () => {
+    const check = { ...s, expectations: [{ type: "combined-stock", items: ["paper", "cane"], min: 83, max: 84, change: true }] as const };
+    const end = { tick: 1201, stored: { paper: 0, cane: 86 } };
+    const accepted = (cane?: number) => evaluateExpectations(check, [{ ...run({}), samples: [
+      ...(cane === undefined ? [] : [{ tick: 0, stored: { paper: 0, cane } }]), end,
+    ] }])[0]!.passed;
+    assert.ok(accepted(3));
+    assert.ok(!accepted(4));
+    assert.ok(!accepted());
   });
 
   it("detects a missed shift even if later production makes up the loss", () => {

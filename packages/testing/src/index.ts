@@ -141,7 +141,7 @@ export interface Measurement {
 
 export type Expectation =
   /** Count interchangeable stages of a 1:1 process together, after transport settles. */
-  | { readonly type: "combined-stock"; readonly items: readonly string[]; readonly min: number; readonly max: number }
+  | { readonly type: "combined-stock"; readonly items: readonly string[]; readonly min: number; readonly max: number; readonly change?: boolean }
   /** Change in cumulative stock between successive service boundaries, including the final shift. */
   | { readonly type: "shift-range"; readonly item: string; readonly min: number; readonly max: number }
   /** Exact stock at each shift end, before the operator empties the output. */
@@ -460,8 +460,7 @@ export function summarize(runs: readonly RunResult[]): Record<string, { mean: nu
  * consumption (e.g. bone meal draining from the supply containers).
  */
 export function ratesFromSamples(samples: readonly Sample[], warmupTicks: number): Record<string, number> {
-  const first = samples.findIndex((s) => s.tick >= warmupTicks);
-  const i0 = first < 0 ? 0 : first;
+  const i0 = samples.findIndex((s) => s.tick >= warmupTicks);
   const i1 = samples.length - 1;
   const start = samples[i0];
   const end = samples[i1];
@@ -479,7 +478,8 @@ export function ratesFromSamples(samples: readonly Sample[], warmupTicks: number
     // growing stock, the start counts at least what the window's next two samples extend back to (only samples
     // inside the window: the start-up before it grows slower), the end at least its predecessor.
     if (b > a) {
-      if (i0 + 2 <= i1) {
+      // A batch followed by a plateau is a real delivery, not evidence of a steady slope.
+      if (i0 + 2 <= i1 && v(i0 + 2) > v(i0 + 1)) {
         const [p, n] = [samples[i0 + 1]!, samples[i0 + 2]!];
         const back = v(i0 + 1) - ((v(i0 + 2) - v(i0 + 1)) * (p.tick - start.tick)) / (n.tick - p.tick);
         a = Math.max(a, Math.min(back, v(i0 + 1)));
@@ -518,11 +518,12 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
       switch (e.type) {
       case "combined-stock": {
         const totals = runs.map(({ samples }) => {
-          const end = samples.at(-1)?.stored;
-          return e.items.reduce((sum, item) => sum + (end?.[item] ?? NaN), 0);
+          const sum = (sample?: Sample) => e.items.reduce((n, item) => n + (sample?.stored[item] ?? NaN), 0);
+          if (e.change && (samples.length < 2 || samples[0]!.tick !== 0)) return NaN;
+          return sum(samples.at(-1)) - (e.change ? sum(samples[0]) : 0);
         });
         return { expectation: e, passed: totals.every(n => Number.isFinite(n) && n >= e.min && n <= e.max),
-          message: `${e.items.join(" + ")}: expected ${e.min}–${e.max} at the end; measured ${totals.map(n => Number.isFinite(n) ? n : "missing").join(", ")}.` };
+          message: `${e.items.join(" + ")}: expected ${e.min}–${e.max} ${e.change ? "net gain" : "at the end"}; measured ${totals.map(n => Number.isFinite(n) ? n : "missing").join(", ")}.` };
       }
       case "shift-stock":
       case "shift-range": {

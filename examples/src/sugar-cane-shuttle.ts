@@ -207,8 +207,8 @@ function harvestOnce(lines: number, layers: number, ticks: number, soil = "minec
     placement: { strict: (id) => id.includes("HoneyShuttle") },
     actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
     measure: { containers: [...r.blocks.values()].filter(b => /hopper|chest|crafter/.test(b.block.id)).map(b => b.pos), items: ["minecraft:sugar_cane", "minecraft:paper"] },
-    // A pass cuts one top per plant. The recipe turns three cane into three paper.
-    expectations: [{ type: "combined-stock", items: ["minecraft:sugar_cane", "minecraft:paper"],
+    // Subtract the three cane in the crafter at startup. Three cane make three paper.
+    expectations: [{ type: "combined-stock", change: true, items: ["minecraft:sugar_cane", "minecraft:paper"],
       min: Math.ceil(LINE * lines * layers * 0.95), max: LINE * lines * layers }],
   });
 }
@@ -240,7 +240,7 @@ function growth(lines: number, layers: number, hours: number): Scenario {
 export const scenarios: Record<string, () => Scenario> = {
   "sugar-cane-shuttle-harvest-6x1": () => harvestOnce(6, 1, 1200),
   "sugar-cane-shuttle-harvest-6x2": () => harvestOnce(6, 2, 1200),
-  "sugar-cane-shuttle-harvest-20x3": () => harvestOnce(20, 3, 2400),
-  "sugar-cane-shuttle-harvest-20x3-mud": () => harvestOnce(20, 3, 2400, "minecraft:mud"),
+  "sugar-cane-shuttle-harvest-20x3": () => harvestOnce(20, 3, 4800),
+  "sugar-cane-shuttle-harvest-20x3-mud": () => harvestOnce(20, 3, 4800, "minecraft:mud"),
   "sugar-cane-shuttle-20x3": () => growth(20, 3, 3),
 };

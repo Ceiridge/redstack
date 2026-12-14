@@ -77,6 +77,8 @@ export function operatingTests(a: ResolvedAssembly, base: ScenarioOptions & { na
   stop: readonly Action[];
   runTicks: number;
   waitTicks: number;
+  /** Let the intake drain before checking that idle and blocked machines keep all stock. */
+  settleStockTicks?: number;
   production: Checks;
   idle: Checks;
   /** Run without the missing supply, wait, then replenish it. */
@@ -90,6 +92,7 @@ export function operatingTests(a: ResolvedAssembly, base: ScenarioOptions & { na
 }) {
   const { stock, start, stop, production, service } = plan;
   const running = [...stock, ...start];
+  const settled = plan.settleStockTicks ? [...stock, { type: "wait" as const, ticks: plan.settleStockTicks }] : stock;
   const run = { type: "wait", ticks: plan.runTicks } as const;
   const wait = { type: "wait", ticks: plan.waitTicks } as const;
   const test = (suffix: string, actions: readonly Action[], checks: Checks, options: Partial<ScenarioOptions> = {}) =>
@@ -101,10 +104,10 @@ export function operatingTests(a: ResolvedAssembly, base: ScenarioOptions & { na
   return {
     cold: test("cold", running, production),
     production: test("production", [...running, run], production),
-    idle: test("idle", stock, plan.idle),
+    idle: test("idle", settled, plan.idle),
     refill: test("refill", [...plan.starvation.initial, wait, ...plan.starvation.refill], production),
     resume: test("resume", [...running, run, ...stop, wait, ...start], production),
-    full: test("full", [...plan.full.actions, ...running], plan.full.checks),
+    full: test("full", [...plan.full.actions, ...settled, ...start], plan.full.checks),
     contamination: test("contamination", [...running, ...plan.contamination.actions], plan.contamination.checks),
     operator: test("operator", plan.operator.actions, plan.operator.checks, plan.operator.options),
     endurance: shifts("endurance"),

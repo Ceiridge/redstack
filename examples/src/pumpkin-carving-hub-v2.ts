@@ -365,7 +365,7 @@ export function hubCycles() {
     measure: hubTest("shift").measure,
   }, {
     stock: plan.setup, start: plan.start, stop: [{ type: "stop-use" }, start],
-    runTicks: 6000, waitTicks: 6100, production,
+    runTicks: 6000, waitTicks: 6100, settleStockTicks: 600, production,
     idle: { throughout: { [carved]: 0, [box]: 110, [pumpkin]: 16384 }, clean: true },
     // Let the held use consume its last offhand stack, then refill both supplies as a returning player would.
     starvation: { initial: [...stock, ...plan.start], refill: [
