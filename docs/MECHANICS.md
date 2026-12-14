@@ -7,7 +7,7 @@ Since 26.1 Minecraft ships without obfuscation. Class and method names below are
 ## Use
 
 ```ts
-import { blockFacts, canStickTo, isConductor, isSticky, itemFacts, MECHANICS_VERSION, mechanicsFor, occludesVibrations, pushReaction, timing, vibrationFrequency } from "@redstack/mechanics";
+import { blockFacts, canStickTo, compostChances, fuels, isConductor, isSticky, itemFacts, MECHANICS_VERSION, mechanicsFor, occludesVibrations, pushReaction, timing, vibrationFrequency } from "@redstack/mechanics";
 
 vibrationFrequency("shear");                     // 6 ("minecraft:shear" works too)
 pushReaction("carved_pumpkin");                  // "destroy"
@@ -16,11 +16,13 @@ isConductor("oak_slab", { type: "double" });     // true
 occludesVibrations("white_wool");                // true
 canStickTo("slime_block", "honey_block");        // false (isSticky("slime_block") is true)
 itemFacts("shears").maxDamage;                   // 238
+fuels.find(f => f.item === "minecraft:coal")?.smelts; // 8
+compostChances["minecraft:kelp"];                // 0.3
 timing.calibratedSculkSensor.activeTicks;        // 10
 mechanicsFor("26.3").timing.hopper;              // another version's tables, when there are several
 ```
 
-- Ids may leave out `minecraft:`.
+- Functions accept ids without `minecraft:`. The tables use namespaced ids.
 - A block id may carry a state (`piston[extended=true]`), or you can give the properties as a second argument. Properties that you do not give keep their default values. Without a state, you get the default state.
 - An unknown block, item, game event, property or version throws an error that names the problem.
 - The top-level functions answer for the newest version (`MECHANICS_VERSION`, now "26.3"). `mechanicsFor(version)` gives the same functions for another version.
@@ -66,6 +68,22 @@ Several events share a frequency. For example, `entity_interact` is 6, the same 
 ### Items (`itemFacts`)
 
 `maxStackSize` (`Item#getDefaultMaxStackSize`) and `maxDamage` (`ItemStack#getMaxDamage` of the default stack: the number of uses before the item breaks, 0 if it does not wear).
+
+### Furnace fuels (`fuels`)
+
+`fuels` is a read-only array of `{ item, smelts, remainder? }`. Minecraft 26.3 has 347 fuels. The dump checks each default item stack for `DataComponents.COOKING_FUEL`.
+
+`smelts` gives the fuel capacity under continuous load in a regular furnace. The dump divides `AbstractFurnaceBlockEntity#getBurnDuration` by `BURN_TIME_STANDARD` (200 ticks). It checks that `getSpeedMultiplier` returns 1. A dried kelp block burns for 4,001 ticks. That gives 20.005 standard smelts. Idle time wastes fuel.
+
+`remainder` names the item that `AbstractFurnaceBlockEntity#consumeFuel` gets from `Item#getCraftingRemainder`. Only `minecraft:lava_bucket` leaves a `minecraft:bucket` in 26.3.
+
+### Composter probabilities (`compostChances`)
+
+`compostChances[item]` gives the probability that a hopper adds one layer at levels 1 through 6. The first compostable item always adds a layer. The table lists 122 compostable items in 26.3. Other ids return `undefined`.
+
+The dump resolves `DataComponents.COMPOSTABLE` for each default item stack. It uses the block state for each level as in `ComposterBlock#addLayer`. For a weighted list, it divides the weight of the one-layer outcomes by the total weight. The dump checks that level 0 always succeeds and that levels 1 through 6 share one probability.
+
+Both tables also appear on `mechanicsFor("26.3")`.
 
 ### Timing (`timing`)
 

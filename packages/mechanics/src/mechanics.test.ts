@@ -6,7 +6,9 @@ import {
   MECHANICS_VERSIONS,
   blockFacts,
   canStickTo,
+  compostChances,
   dampensVibrations,
+  fuels,
   gameEventFacts,
   isConductor,
   isSticky,
@@ -51,6 +53,36 @@ test("shears last 238 uses", () => {
 });
 
 // Other well-known values, as a check that the dump asks the right questions
+
+test("furnace fuels preserve fractional smelts and return the lava bucket's container", () => {
+  const byItem = new Map(fuels.map((f) => [f.item, f]));
+  assert.equal(byItem.size, fuels.length);
+  assert.equal(byItem.get("minecraft:coal")?.smelts, 8);
+  assert.equal(byItem.get("minecraft:bamboo")?.smelts, 0.25);
+  assert.equal(byItem.get("minecraft:dried_kelp_block")?.smelts, 4001 / 200);
+  assert.equal(byItem.get("minecraft:white_carpet")?.smelts, 67 / 200);
+  assert.deepEqual(byItem.get("minecraft:lava_bucket"), { item: "minecraft:lava_bucket", smelts: 100, remainder: "minecraft:bucket" });
+  assert.equal(byItem.get("minecraft:coal")?.remainder, undefined);
+  assert.ok(!byItem.has("minecraft:stone"));
+  for (const { item, smelts, remainder } of fuels) {
+    assert.equal(itemFacts(item).id, item);
+    if (remainder !== undefined) assert.equal(itemFacts(remainder).id, remainder);
+    assert.ok(Number.isFinite(smelts) && smelts > 0, item);
+  }
+});
+
+test("compost chances cover all five probabilities after the guaranteed first layer", () => {
+  assert.equal(compostChances["minecraft:kelp"], 0.3);
+  assert.equal(compostChances["minecraft:cactus"], 0.5);
+  assert.equal(compostChances["minecraft:moss_block"], 0.65);
+  assert.equal(compostChances["minecraft:bread"], 0.85);
+  assert.equal(compostChances["minecraft:cake"], 1);
+  assert.equal(compostChances["minecraft:stone"], undefined);
+  for (const [item, chance] of Object.entries(compostChances)) {
+    assert.equal(itemFacts(item).id, item);
+    assert.ok(chance > 0 && chance <= 1, item);
+  }
+});
 
 test("push reactions: block entities and obsidian block, glazed terracotta is push only", () => {
   assert.equal(pushReaction("stone"), "normal");
@@ -125,6 +157,10 @@ test("versions: the top-level functions answer for the newest", () => {
   assert.ok(MECHANICS_VERSIONS.includes("26.3"));
   const m = mechanicsFor("26.3");
   assert.equal(m.dataVersion, 5023);
+  assert.equal(m.fuels.length, 347);
+  assert.equal(Object.keys(m.compostChances).length, 122);
+  assert.equal(m.fuels, fuels);
+  assert.equal(m.compostChances, compostChances);
   assert.equal(m.vibrationFrequency("shear"), 6);
   assert.ok(m.blockIds().length > 1000);
 });
@@ -194,6 +230,8 @@ test("generateModule writes the default state, nested timing with sources, and s
     dataVersion: 1,
     blocks: [slab()],
     items: [{ id: "test:b", maxStackSize: 1, maxDamage: 5 }, { id: "test:a", maxStackSize: 64, maxDamage: 0 }],
+    fuels: [{ item: "test:b", smelts: 1.5, remainder: "test:a" }],
+    compostChances: { "test:a": 0.65 },
     gameEvents: [{ id: "test:e", frequency: 3, notificationRadius: 16, vibration: true, ignoredWhenSneaking: false }],
     timing: [
       { path: "hopper.moveCooldownTicks", value: 8, source: "HopperBlockEntity.MOVE_ITEM_SPEED" },
@@ -203,6 +241,8 @@ test("generateModule writes the default state, nested timing with sources, and s
   const src = generateModule(dump);
   assert.match(src, /"test:slab": \{"pushReaction":"normal",.*"defaultState":\{"type":"bottom","waterlogged":"false"\},"byState":\[/);
   assert.ok(src.indexOf('"test:a"') < src.indexOf('"test:b"'));
+  assert.match(src, /fuels: \[\s+\{"item":"test:b","smelts":1\.5,"remainder":"test:a"\}/);
+  assert.match(src, /compostChances: \{\s+"test:a": 0\.65,/);
   assert.match(src, /hopper: \{\n {6}\/\*\* HopperBlockEntity.MOVE_ITEM_SPEED \*\/\n {6}moveCooldownTicks: 8,/);
   assert.throws(() => generateModule({ ...dump, timing: [...dump.timing, { path: "hopper.slots.x", value: 1, source: "" }] }), /runs through a value/);
 });

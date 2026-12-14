@@ -4,7 +4,7 @@
  * scripts/mechanics-dump.mjs does the files and the server.
  */
 
-import type { GameEventData, ItemData, StateDependence, StateFacts, StateField } from "./types.js";
+import type { GameEventData, ItemData, ItemProcessingData, StateDependence, StateFacts, StateField } from "./types.js";
 
 export interface DumpState extends StateFacts {
   /** Property values in the order of DumpBlock.properties */
@@ -37,7 +37,7 @@ export interface DumpTiming {
   readonly source: string;
 }
 
-export interface MechanicsDump {
+export interface MechanicsDump extends ItemProcessingData {
   readonly version: string;
   readonly dataVersion: number;
   readonly blocks: readonly DumpBlock[];
@@ -131,6 +131,10 @@ export function generateModule(dump: MechanicsDump): string {
   }
   lines.push("  },", "  items: {");
   for (const { id, ...rest } of [...dump.items].sort((x, y) => x.id.localeCompare(y.id))) lines.push(`    ${json(id)}: ${json(rest)},`);
+  lines.push("  },", "  fuels: [");
+  for (const fuel of [...dump.fuels].sort((x, y) => x.item.localeCompare(y.item))) lines.push(`    ${json(fuel)},`);
+  lines.push("  ],", "  compostChances: {");
+  for (const id of Object.keys(dump.compostChances).sort()) lines.push(`    ${json(id)}: ${json(dump.compostChances[id])},`);
   lines.push("  },", "  gameEvents: {");
   for (const { id, ...rest } of [...dump.gameEvents].sort((x, y) => x.id.localeCompare(y.id))) lines.push(`    ${json(id)}: ${json(rest)},`);
   lines.push("  },", "  timing: {");

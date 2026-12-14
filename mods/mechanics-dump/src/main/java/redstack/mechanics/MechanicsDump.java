@@ -14,16 +14,19 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.GameEventTags;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BasePressurePlateBlock;
@@ -31,6 +34,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
 import net.minecraft.world.level.block.ComparatorBlock;
+import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.CrafterBlock;
 import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.ObserverBlock;
@@ -38,6 +42,7 @@ import net.minecraft.world.level.block.RedstoneTorchBlock;
 import net.minecraft.world.level.block.RepeaterBlock;
 import net.minecraft.world.level.block.SculkSensorBlock;
 import net.minecraft.world.level.block.entity.CalibratedSculkSensorBlockEntity;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.SculkSensorBlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
@@ -49,6 +54,16 @@ import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.gameevent.vibrations.VibrationSystem;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.level.storage.loot.LootContext;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ConstantValue;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProvider;
+import net.minecraft.world.level.storage.loot.providers.number.ints.NumberDispatcher;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt;
+import net.minecraft.world.level.storage.loot.providers.number.ints.WeightedListValue;
+import net.minecraft.world.phys.Vec3;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -109,8 +124,7 @@ public final class MechanicsDump {
 		blocks(w, level);
 		w.name("gameEvents");
 		gameEvents(w);
-		w.name("items");
-		items(w);
+		items(w, level);
 		w.name("timing");
 		timing(w, server, level);
 		w.endObject();
@@ -237,11 +251,11 @@ public final class MechanicsDump {
 
 	// Items ----------------------------------------------------------------
 
-	private static void items(JsonWriter w) throws IOException {
+	private static void items(JsonWriter w, ServerLevel level) throws IOException {
 		List<Item> items = new ArrayList<>();
 		BuiltInRegistries.ITEM.forEach(items::add);
 		items.sort(Comparator.comparing(i -> BuiltInRegistries.ITEM.getKey(i).toString()));
-		w.beginArray();
+		w.name("items").beginArray();
 		for (Item item : items) {
 			w.beginObject();
 			w.name("id").value(BuiltInRegistries.ITEM.getKey(item).toString());
@@ -250,6 +264,86 @@ public final class MechanicsDump {
 			w.endObject();
 		}
 		w.endArray();
+
+		FurnaceProbe furnace = new FurnaceProbe();
+		w.name("fuels").beginArray();
+		for (Item item : items) {
+			ItemStack stack = item.getDefaultInstance();
+			if (!stack.has(DataComponents.COOKING_FUEL)) continue;
+			w.beginObject().name("item").value(BuiltInRegistries.ITEM.getKey(item).toString());
+			w.name("smelts").value(furnace.smelts(level, stack));
+			// AbstractFurnaceBlockEntity#consumeFuel uses the item's crafting remainder.
+			var remainder = item.getCraftingRemainder();
+			if (remainder != null) {
+				if (remainder.count() != 1) throw new IllegalStateException(item + " leaves " + remainder + ": extend the fuel table to store counts.");
+				w.name("remainder").value(BuiltInRegistries.ITEM.getKey(remainder.item().value()).toString());
+			}
+			w.endObject();
+		}
+		w.endArray();
+
+		List<LootContext> contexts = new ArrayList<>();
+		for (int i = 0; i < ComposterBlock.MAX_LEVEL; i++) {
+			// ComposterBlock#addLayer with no interacting entity (hopper insertion).
+			var params = new LootParams.Builder(level)
+					.withParameter(LootContextParams.BLOCK_STATE, Blocks.COMPOSTER.defaultBlockState().setValue(ComposterBlock.LEVEL, i))
+					.withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(PROBE))
+					.create(LootContextParamSets.BLOCK_INTERACT);
+			contexts.add(new LootContext.Builder(params).create(Optional.empty()));
+		}
+		w.name("compostChances").beginObject();
+		for (Item item : items) {
+			var compostable = item.getDefaultInstance().get(DataComponents.COMPOSTABLE);
+			if (compostable == null) continue;
+			ResolvableInt layers = compostable.layers();
+			ContextIntProvider provider = switch (layers) {
+				case ResolvableInt.Reference ref -> contexts.getFirst().getResolver().getOrThrow(ref.key()).value();
+				case ResolvableInt.Constant c -> new ConstantValue(c.value());
+				default -> throw new IllegalStateException(item + ": unknown compost layers " + layers);
+			};
+			double chance = layerChance(provider, contexts.get(1));
+			for (int i = 0; i < contexts.size(); i++) {
+				if (layerChance(provider, contexts.get(i)) != (i == 0 ? 1 : chance)) {
+					throw new IllegalStateException(item + ": unexpected chance at level " + i + ". Extend the compost table to store per-level chances.");
+				}
+			}
+			w.name(BuiltInRegistries.ITEM.getKey(item).toString()).value(chance);
+		}
+		w.endObject();
+	}
+
+	/** Ask a regular furnace so the game resolves the fuel's block-dependent burn time. */
+	private static final class FurnaceProbe extends FurnaceBlockEntity {
+		FurnaceProbe() {
+			super(PROBE, Blocks.FURNACE.defaultBlockState());
+		}
+
+		double smelts(ServerLevel level, ItemStack stack) {
+			int ticks = getBurnDuration(level, stack);
+			if (ticks <= 0 || getSpeedMultiplier(level, stack) != 1) {
+				throw new IllegalStateException(stack + ": check the furnace burn time and speed before computing standard smelts.");
+			}
+			return (double) ticks / BURN_TIME_STANDARD;
+		}
+	}
+
+	/** Read exact weights instead of sampling the random layer count. */
+	private static double layerChance(ContextIntProvider provider, LootContext context) {
+		if (provider instanceof NumberDispatcher d) provider = d.selectValue(context).value();
+		if (provider instanceof ConstantValue c && c.value() == 1) return 1;
+		if (provider instanceof WeightedListValue list) {
+			int total = 0;
+			int successes = 0;
+			for (var entry : list.distribution().unwrap()) {
+				if (!(entry.value().value() instanceof ConstantValue c) || (c.value() != 0 && c.value() != 1)) {
+					throw new IllegalStateException("Expected zero or one compost layer per item. Check " + entry);
+				}
+				total += entry.weight();
+				if (c.value() == 1) successes += entry.weight();
+			}
+			if (successes > 0) return (double) successes / total;
+		}
+		throw new IllegalStateException("Extend layerChance for compost provider " + provider);
 	}
 
 	// Timing ---------------------------------------------------------------

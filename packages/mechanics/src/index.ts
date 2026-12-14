@@ -1,8 +1,8 @@
 /**
  * Game-mechanics tables generated from the running game (docs/MECHANICS.md):
  * block facts (piston behaviour, conduction, vibration occlusion, ...), item
- * stack sizes and durability, game event vibration frequencies and timing
- * constants. One data module per game version; the top-level functions use
+ * stack sizes and durability, fuels, compost chances, vibration frequencies
+ * and timing. One data module per game version; the top-level functions use
  * the newest, `mechanicsFor(version)` any other.
  */
 
@@ -12,6 +12,7 @@ import type {
   BlockFacts,
   GameEventFacts,
   ItemFacts,
+  ItemProcessingData,
   MechanicsData,
   PushReaction,
   StateFacts,
@@ -24,7 +25,7 @@ export type * from "./types.js";
 /** Block-state property values as given to a block, e.g. { extended: true, facing: "north" } */
 export type StateProps = Readonly<Record<string, string | number | boolean>>;
 
-export interface Mechanics {
+export interface Mechanics extends ItemProcessingData {
   readonly version: string;
   readonly dataVersion: number;
   readonly timing: Timing;
@@ -118,6 +119,8 @@ export function mechanicsOf(data: MechanicsData): Mechanics {
   return {
     version: data.version,
     dataVersion: data.dataVersion,
+    fuels: data.fuels,
+    compostChances: data.compostChances,
     timing: data.timing,
     blockFacts: block,
     itemFacts(itemId) {
@@ -160,6 +163,8 @@ const latest = mechanicsOf(newest);
 /** The game version the top-level functions answer for. */
 export const MECHANICS_VERSION: string = latest.version;
 export const timing: Timing = latest.timing;
+export const fuels = latest.fuels;
+export const compostChances = latest.compostChances;
 export const blockFacts = latest.blockFacts;
 export const itemFacts = latest.itemFacts;
 export const gameEventFacts = latest.gameEventFacts;

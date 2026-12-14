@@ -139,4 +139,4 @@ writeFileSync(file, generate.generateModule(dump));
 writeFileSync(join(dataDir, "index.ts"), generate.generateIndex(readdirSync(dataDir).filter((f) => /^v.+\.ts$/.test(f))));
 if (!args.includes("--keep-json")) rmSync(jsonOut);
 const states = dump.blocks.reduce((n, b) => n + b.states.length, 0);
-console.log(`Wrote ${file}: ${dump.blocks.length} blocks (${states} states), ${dump.items.length} items, ${dump.gameEvents.length} game events, ${dump.timing.length} timing entries.`);
+console.log(`Wrote ${file}: ${dump.blocks.length} blocks (${states} states), ${dump.items.length} items, ${dump.fuels.length} fuels, ${Object.keys(dump.compostChances).length} compostable items, ${dump.gameEvents.length} game events, ${dump.timing.length} timing entries.`);

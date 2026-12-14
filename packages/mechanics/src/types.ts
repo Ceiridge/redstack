@@ -92,6 +92,20 @@ export interface ItemFacts extends ItemData {
   readonly id: string;
 }
 
+export interface Fuel {
+  readonly item: string;
+  /** Standard furnace smelts per item under continuous load, including fractions. */
+  readonly smelts: number;
+  /** Item left after consuming the fuel, e.g. minecraft:bucket for a lava bucket. */
+  readonly remainder?: string;
+}
+
+export interface ItemProcessingData {
+  readonly fuels: readonly Fuel[];
+  /** Chance of adding one layer at levels 1–6, by namespaced item id. The first layer is guaranteed. */
+  readonly compostChances: Readonly<Record<string, number>>;
+}
+
 export interface GameEventData {
   /** VibrationSystem#getGameEventFrequency: comparator output of a sculk sensor that hears it; 0 = not a vibration */
   readonly frequency: number;
@@ -170,7 +184,7 @@ export interface Timing {
 }
 
 /** One game version's tables. */
-export interface MechanicsData {
+export interface MechanicsData extends ItemProcessingData {
   readonly version: string;
   readonly dataVersion: number;
   readonly blocks: Readonly<Record<string, BlockData>>;
