@@ -25,6 +25,18 @@ Each level checks the next: measurements calibrate the components' rate models, 
 
 ### Farm automation
 
+See [planning from output targets](FARM-PLANNING.md).
+
+- [x] Expose installed controls, stock, buffers and measurements through local contracts.
+- [x] Generate integration tests from installed parts and independent acceptance limits.
+- [x] Migrate the carving builds, smoker station, tag hub, filters, loaders and smelter.
+- [x] Size stock and packing from output and service targets.
+- [x] [Diagnose failures and retest repairs](REPAIR.md).
+- [x] [Simulate finite transport queues](DYNAMIC-FLOW.md) with losses and recovery.
+- [x] Compare built layouts with access and space limits.
+- [x] [Reuse verified passes](TEST-CACHE.md) during development.
+- [x] [Search parts and size transport lanes](CATALOG.md).
+
 See the [Fabric results and measurement fixes](experiments/farm-automation.md).
 
 - [x] Separate measurements from tests. Check for missing samples and compare the actual release fixtures.
@@ -44,7 +56,7 @@ Each phase has an exit criterion. A phase is done when it is met.
 - [x] Write `.litematic` via npm, check block states and rotations by round trip
 - [x] Independent cross-check with litemapy (older format, data version 4903): all blocks identical
 - [x] Loaded in Litematica's web preview (26.3 format) by the project owner
-- Findings on the npm build (0.12.3): block table, schematic I/O and GLB meshing work; the PNG renderer and the simulations (MCHPRS, mc-tick) are not included. mc-tick is now used directly from the submodule's Rust crates (see phase 3).
+- [x] [Nucleation 0.14.1](NUCLEATION.md): batch placement, binary export, built-in 3D models and file comparison.
 
 ### Phase 1 – Core ✅ (API v2)
 - [x] Geometry with relative directions and rotation

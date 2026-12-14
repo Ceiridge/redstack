@@ -2,11 +2,15 @@
 
 The standard library ([`packages/stdlib`](../packages/stdlib)) and what each component's status rests on.
 
+[Search the catalog](CATALOG.md) for ports and rates.
+[Plan a farm](FARM-PLANNING.md) from a recipe or a fixed machine.
+
 | Component | Status | Evidence |
 |---|---|---|
 | `CactusRow` (`CactusSlice`, `CactusRowCap`) | game-tested | survival per breaker, model matches a 16-cell farm |
 | `CactusCell` | game-tested | the earlier ring design, kept for comparison |
 | `HopperLine` | game-tested | 9,000 items/h measured = model |
+| `farm`, `stockPlan`, `craftLine` | planning helpers | [Layout comparison](designs/production-planner.md). The planner checks installed storage and access before it ranks layouts. |
 | `CompostCell` | game-tested | A hopper feeds the composter from above. A second hopper extracts bone meal below. Three Fabric runs with moss blocks: **729 ± 20 bone meal/h**. [Model and bank design](experiments/moss-composting.md) |
 | `compactMossFarm` (example) | game-tested | A 10 × 10 footprint with two working composters. A 184-tick clock delivered **323 ± 5 surplus bone meal/h into the chest** in six runs. [Clock and composter comparison](experiments/compact-moss.md) |
 | `ItemStream` | game-tested | Two-wide water channel. All six joints passed 71,640 cobblestone/h in three runs each. With `joint: "trapdoor"` the side inlet aligns loose items against a waterlogged chest. The other tests fed aligned items. Collect both lanes at `out`. [Geometry and test limits](experiments/water-streams.md#itemstream) |

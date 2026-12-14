@@ -16,3 +16,5 @@ The [crafter](../COMPONENTS.md) tests a new line assembled from a recipe.
 Use the four stone to four stone bricks recipe to test equal input and output rates.
 Compare two supply layouts before running a longer test. Count only items in the final containers.
 The target is one hopper of production per line with no clocks while idle.
+
+[Fabric comparison](../experiments/production-planner.md): the compact pair delivers 18,000 bricks/h with 50 blocks.

@@ -10,7 +10,7 @@ apps/cli ─┬─> nucleation ──> core           (+ nucleation, third-party
           ├─> backend-fabric ──> testing, core, flow
           └─> planning ──> core, flow, economy
 
-stdlib ──> core, mechanics             (tests also use flow, nucleation)
+stdlib ──> core, mechanics, flow       (tests also use nucleation)
 examples ──> core, stdlib, logic, testing, viz, nucleation
 
 testing ──> core, flow
@@ -41,6 +41,7 @@ logic ──> core, mechanics, testing    (redstone logic: cells, gates in code,
 - **Component:** one concept for everything. Blocks in a local frame placed by relations (`above`, `inFrontOf`, …; "forward" is north at rotation 0), ports, a rate model, and child components. Built with `component({ name, params }, (c, params) => …)`; calling the type sets parameters: `HopperLine({ length: 8 })`.
 - **Children and ports:** `c.add(Type)` adds a child; `a.to(Next)` docks Next's only matching input onto a's only output; `attach` / `connect` for explicit ports; `c.expose(name, child.port(…))` re-exports a child's port. Connections are resolved to the components that own the cells.
 - **Port:** a typed input or output with cells. An output delivers to target cells, an input accepts at cells. A connection is valid if the targets lie on the input cells.
+- **Machine contract:** `core` resolves local roles into installed inventories, controls and probes. The [planner](FARM-PLANNING.md) and test generator read the same positions. Tests take acceptance limits from the caller.
 - **Free cells:** `c.keepClear(...)` marks cells where nothing may be placed (growth space, fall paths, cactus neighbours). Not exported, but checked.
 - **Materials:** slots with a tag and a default (`M.wall`, `M.support`, `M.cactusBreaker`, …), overridden by role per assembly and verified against block tags. Blocks placed from a slot keep their role; a **palette** restyles them at export, only within a curated block class.
 - **Environment:** game version and server settings (`@redstack/core` type, presets in `stdlib`). Components read `c.env` for rates; backends apply it or refuse.
