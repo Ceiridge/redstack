@@ -39,10 +39,19 @@ pnpm redstack all stone-bricks
 Open `out/stone-bricks.html` to explore the build layer by layer. Load `out/stone-bricks.litematic` in Litematica.
 Run `pnpm assets` for Minecraft textures and an offline viewer. Try `pnpm redstack list` for more builds.
 
-## What happens when you change the design?
+## Move the composter. Redstack rebuilds the water channel.
 
-- **Move a machine.** The router reconnects its ports. In the [water composter](examples/src/water-composter.ts) it builds the channel to the new location.
-  The model predicts 351.9 bone meal/h. Three Fabric runs measured 352 ± 6.9.
+```ts
+const cell = c.add(CompostCell, { recipe }).at(receiver);
+c.route(c.port("loose"), cell.port("in"), { via: "water" });
+cell.to(Chest({ item: "minecraft:bone_meal" }));
+```
+
+Change `receiver` in the [water composter](examples/src/water-composter.ts). The router reconnects the parts.
+The model predicts 351.9 bone meal/h. Three Fabric runs measured 352 ± 6.9.
+
+## From the first test to the finished build
+
 - **Find the block that costs you output.** The viewer marks bottlenecks and dropped items.
   [Repair](docs/REPAIR.md) can try a hopper correction and run the full test twice before it suggests the change.
 - **Test the file you share.** A [settled release](docs/CLI.md#publish-the-carving-builds) loads the exported `.litematic` back into Minecraft.
