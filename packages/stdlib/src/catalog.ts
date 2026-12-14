@@ -4,6 +4,7 @@ import {
   VANILLA_26_3, billOfMaterials, bounds, checkConnections, component, flatten, hopperItemsPerHour, sub,
 } from "@redstack/core";
 import { BulkIntake, Helix } from "./bulk-stock.js";
+import { StreamCatch } from "./box-transport.js";
 import { CarvingCore } from "./carving.js";
 import { PulseFeeder, SettleChute } from "./chute.js";
 import { CompostCell } from "./composting.js";
@@ -15,6 +16,7 @@ import { BubbleLift, FlatStream, MeteredInput, StrayCatcher, WhitelistFilter } f
 import { KelpStemRow, SmokerBank, SmokerStack, TapLane } from "./kelp-factory.js";
 import { KelpBonemealCore, PlayerPickup } from "./kelp.js";
 import { Chest, DoubleChest, HopperLine, SupplyChest } from "./logistics.js";
+import { OperatorCounter, OperatorDrop } from "./operator-console.js";
 import { AfkClicker } from "./player.js";
 import { BatchHopper, Crafter, CrafterRow, ItemFilter, PatternCrafter, SmelterArray } from "./processing.js";
 import { ComparatorClock, EdgeDetector, HopperClock, PulseCounter, PulseExtender, TorchClock } from "./redstone.js";
@@ -65,6 +67,7 @@ const library = [
   entry(DeepWaterDistributor, "transport", "Feed loose items. Fit one receiver under each tap. The first taps fill first.",
     `${water}#loader-stream-comparison: 76,016 slabs/h across twelve boxes. No box swaps.`),
   entry(TapLane, "transport", "Align loose items on the pane seam. Drain the overflow. The first taps fill first.", factory),
+  entry(StreamCatch, "transport", "End the stream over the hopper. Keep its bottom outlet clear.", "docs/INFRASTRUCTURE.md"),
   entry(MeteredInput, "transport", "Use one to six droppers. Start the clock with its lever. Power hold to stop it.",
     "packages/stdlib/src/item-transport.ts: MeteredInput. Clock and hopper model only."),
   entry(PulseFeeder, "transport", "Supply rising edges and stock. Without a local chest the stock port is the only feed.", hub),
@@ -86,7 +89,7 @@ const library = [
   entry(ShulkerUnloader, "packing", "Start with the button. Separate empty boxes from the items at out.",
     "docs/COMPONENTS.md: ShulkerUnloader delivered 8,700/h with two boxes. The model gives the hopper limit."),
   entry(CompostCell, "processing", "The model assumes one compostable ingredient. Supply the composter from above.", "docs/experiments/moss-composting.md"),
-  entry(Crafter, "processing", "Use a single ingredient or a shapeless recipe. Set the disabled slots."),
+  entry(Crafter, "processing", "Set the disabled slots. Connect an external clock to fire for a one-slot recipe."),
   entry(PatternCrafter, "processing", "Seed the grid. Supply one face per ingredient up to four. All feeds must back up."),
   entry(CrafterRow, "processing", "Seed every grid. One empty feed can stop the row. Use outputLock if storage can fill."),
   entry(SmelterArray, "processing", "Supply fuel and input separately. Allow warm-up time."),
@@ -109,6 +112,8 @@ const library = [
       msPerTick: [0.61], source: "docs/experiments/sugar-cane-shuttle.md" }]),
   entry(AfkClicker, "player", "Keep the player in reach. Hold use without sneaking. Drain all three paths.", station),
   entry(PlayerPickup, "player", "Reserve standing space. Empty the player inventory before it fills."),
+  entry(OperatorDrop, "player", "Switch the lever off before throwing items. Keep the throw path clear.", "docs/experiments/console-pause.md"),
+  entry(OperatorCounter, "player", "Keep the lid and the chest face clear. Empty the chest before it fills.", "docs/experiments/console-pause.md"),
   entry(CarvingCore, "player", "Face east and supply pumpkins and shears. Match the box feeds to the storage mode.", hub,
     [{ backend: "fabric", fixture: "exported compact station, 72,001 ticks", msPerTick: [0.288], source: hub }]),
   entry(SettleChute, "player", "Keep the pressure plate clear of the player. Pause the spare tool supply before leaving.", station),

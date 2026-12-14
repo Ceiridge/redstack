@@ -12,7 +12,7 @@ const turns = [0, 1, 2, 3] as const;
 
 /** Origin: air over the hopper. The player faces north from two cells south. */
 export const OperatorDrop = component({
-  name: "OperatorDrop", status: "unverified",
+  name: "OperatorDrop", status: "game-tested",
   params: { item: "minecraft:moss_block", perHour: 3600, leverLeft: false },
 }, (c, { item, perHour, leverLeft }) => {
   mechanicsFor(c.env.minecraft).itemFacts(item);
@@ -48,7 +48,7 @@ export const OperatorDrop = component({
 
 /** Leave both the lid and the chest click free. The frame hangs on the backboard. */
 export const OperatorCounter = component({
-  name: "OperatorCounter", status: "unverified", params: { item: "minecraft:bone_meal" },
+  name: "OperatorCounter", status: "game-tested", params: { item: "minecraft:bone_meal" },
 }, (c, { item }) => {
   const { maxStackSize } = mechanicsFor(c.env.minecraft).itemFacts(item);
   const chest = c.add(Chest, { item, stackSize: maxStackSize }).at([0, 0, 0]).internal();
@@ -59,6 +59,9 @@ export const OperatorCounter = component({
   c.label([0, 0, 0], item, { frame: { at: sign.neighbor("south"), facing: "south" } });
   c.note(`Collect ${item} here before the chest fills.`, [0, 0, 0]);
   c.group("consoleChest", [0, 0, 0]);
+  // The child chest owns the delivery slots. Do not count them twice.
+  c.contract({ startup: "Leave space for delivery in the chest.", full: "hold",
+    endpoints: { consoleChest: { role: "probe", item } } });
   c.expose("in", chest.port("in"));
 });
 

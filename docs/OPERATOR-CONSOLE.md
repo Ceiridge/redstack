@@ -10,10 +10,10 @@ Your callback connects the two ports through a machine and adds any walls or oth
 pnpm exec tsc -b examples apps/cli
 node --test packages/stdlib/dist/operator-console.test.js examples/dist/auto-console.test.js
 pnpm redstack compare examples/dist/auto-console.js examples/dist/auto-console-corner.js
-pnpm redstack all examples/dist/auto-console.js -o out/auto-console.litematic
+pnpm redstack all auto-console
 ```
 
-Open `out/auto-console.html`. The [example](../examples/src/auto-console.ts) recycles surplus pumpkin pies into bone meal.
+Open `out/preview/auto-console.html`. The [example](../examples/src/auto-console.ts) recycles surplus pumpkin pies into bone meal.
 Each pie adds one compost layer in the 26.3 game tables. Seven layers give one bone meal.
 This makes a missed throw visible in the final count.
 
@@ -73,11 +73,12 @@ The winner covers only the tried placements and routes. The machine can use its 
 
 ## Check in game
 
-Follow the [Fabric setup](../packages/backend-fabric/README.md). Both consoles still need in-game checks.
+Follow the [Fabric setup](../packages/backend-fabric/README.md).
+Both layouts passed strict replay after the [placement fix](experiments/console-pause.md).
 
 ```sh
-pnpm redstack test examples/dist/auto-console.js paused operator --backend fabric
-pnpm redstack test examples/dist/auto-console-corner.js paused operator --backend fabric
+pnpm redstack release auto-console paused operator --settle --data-version 4790 -o out/validation-auto-console
+pnpm redstack release auto-console-corner paused operator --settle --data-version 4790 -o out/validation-auto-console-corner
 ```
 
 `paused` puts seven pies in the hopper. All seven must stay there for 200 ticks.

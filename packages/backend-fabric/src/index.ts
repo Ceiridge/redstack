@@ -248,14 +248,10 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     }
 
     // 2. Blocks bottom-up
-    const strict = (instanceId: string) =>
-      s.placement === "strict" ? true : s.placement === "with-updates" ? false : s.placement.strict(instanceId);
-    // Strict blocks first, then the rest bottom-up with updates
-    const blocks = [...a.blocks.values()].sort((x, y) => Number(strict(y.instanceId)) - Number(strict(x.instanceId)) || x.pos[1] - y.pos[1]);
-    for (const b of blocks) {
+    for (const { block: b, strict } of placementOrder(s)) {
       const p = w(b.pos);
       const nbt = blockEntitySnbt(b.block);
-      await server.ok(`setblock ${p.join(" ")} ${formatBlock(b.block)}${nbt}${strict(b.instanceId) ? " strict" : ""}`, /Changed the block/);
+      await server.ok(`setblock ${p.join(" ")} ${formatBlock(b.block)}${nbt}${strict ? " strict" : ""}`, /Changed the block/);
     }
     // 3. Item frames (labels), once their blocks stand: as a player hangs them, not fixed
     for (const f of a.frames ?? []) await server.ok(summonFrame(f, this.#opts.origin), /Summoned/);
@@ -1085,4 +1081,13 @@ export function summonFrame(f: ItemFrame, origin: Vec3): string {
   const pos = add(framePosition(f), origin);
   const cell = add(f.at, origin);
   return `summon minecraft:item_frame ${pos.join(" ")} {Facing:${facing}b,block_pos:[I;${cell.join(",")}],Item:{id:"${f.item}",count:1},Fixed:0b}`;
+}
+// setblock of a powered lever does not notify the neighbours of its support.
+// Install locked receivers once their controls exist. See experiments/console-pause.md.
+export function placementOrder({ assembly, placement }: Pick<Scenario, "assembly" | "placement">) {
+  return [...assembly.blocks.values()].map(block => {
+    const strict = typeof placement === "string" ? placement === "strict" : placement.strict(block.instanceId);
+    const locked = block.block.id === "minecraft:hopper" && String(block.block.props.enabled) === "false";
+    return { block, strict, phase: strict ? 0 : locked ? 2 : 1 };
+  }).sort((a, b) => a.phase - b.phase || a.block.pos[1] - b.block.pos[1]);
 }

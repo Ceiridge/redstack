@@ -19,6 +19,8 @@ export const StreamCatch = component(
     c.group("blockEntries", c.block(B.hopper().outputTo("down")).at([0, -1, 0]));
     c.input("in", [0, 0, 0], { item });
     c.output("out", [0, -2, 0], { item });
+    c.contract({ startup: "Connect the outlet before starting the stream.", full: "spill",
+      endpoints: { blockEntries: { role: "buffer", item } } });
     c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "One catching hopper.");
   },
 );
