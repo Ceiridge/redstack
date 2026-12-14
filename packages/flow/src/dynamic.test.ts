@@ -191,12 +191,14 @@ describe("resolved dynamic flow", () => {
     assert.equal(open.delivered, 0);
   });
 
-  it("refuses unsupported rates rather than inventing recipe output", () => {
+  it("does not invent output for a converter with no input", () => {
     const a = assembly("t", f => {
       f.input("feed", [0, 0, 0]);
       f.output("out", [0, 0, 1]);
       f.converts("feed", "out", { input: "cactus", output: "dye", maxPerHour: 100 }, "estimate");
     }).resolve();
-    assert.throws(() => dynamicFlowFromAssembly(a), /converts/);
+    const model = dynamicFlowFromAssembly(a);
+    assert.equal(simulateFlow(model, 72_000).byItem.dye!.produced, 0);
+    assert.equal(model.diagnostics[0]?.code, "dynamic-dead-end");
   });
 });
