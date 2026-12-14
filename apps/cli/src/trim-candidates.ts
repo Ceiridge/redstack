@@ -1,6 +1,6 @@
 import {
-  Block, DIR_VECTORS, STYLED_ROLES, type Dir, type ResolvedAssembly, type ResolvedBlock, type Vec3,
-  add, behaviourOf, eq, isContainer, key, normalizeRotation, pinnedCells, rotateDir, rotateVec, sub,
+  Block, DIR_VECTORS, M, STYLED_ROLES, type Dir, type ResolvedAssembly, type ResolvedBlock, type Vec3,
+  add, behaviourOf, eq, interfaces, isContainer, isDir, key, normalizeRotation, pinnedCells, rotateDir, rotateVec, sub,
 } from "@redstack/core";
 import type { StaticPriceFile } from "@redstack/market-static";
 import type { Scenario } from "@redstack/testing";
@@ -12,24 +12,66 @@ export type TrimChange = Cell & (
   | { kind: "shortcut"; from: Dir; to: Dir; localDirection: Dir; target: Vec3; remove: Vec3[] }
 );
 
+/** Production tests can fill chests remotely. Preserve the walking surface even
+ * when no selected test sends a player through the entrance. Like operatorSpot,
+ * follow level paths with a solid base and two cells of standing space. */
+function protectAccess(a: ResolvedAssembly, feet: Vec3[], pin: (p: Vec3) => void) {
+  const { up, down, north, south, east, west } = DIR_VECTORS;
+  for (const { block, pos } of a.blocks.values()) {
+    if (block.role === M.floor.role) feet.push(add(pos, up));
+    if (block.id === "minecraft:lever" || block.id.endsWith("_button")) {
+      const { facing, face } = block.props;
+      if (face === "floor" || face === "ceiling") pin(add(pos, face === "floor" ? down : up));
+      else if (typeof facing === "string" && isDir(facing)) pin(sub(pos, DIR_VECTORS[facing]));
+    }
+  }
+  for (const part of interfaces(a)) {
+    for (const e of part.endpoints) if (e.spec.role === "operator") feet.push(...e.cells);
+  }
+  for (const { pos } of a.clear.values()) if (a.clear.has(key(add(pos, up)))) feet.push(pos);
+  for (const p of feet) pin(add(p, down)); // A marked tile can also rest on a partial block.
+  const seen = new Set<string>();
+  for (const p of feet) {
+    const k = key(p);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const base = add(p, down);
+    const atFeet = a.blocks.get(k);
+    if (!behaviourOf(a.blocks.get(key(base))?.block.id ?? "") || a.blocks.has(key(add(p, up)))
+      || (atFeet && atFeet.block.id !== "minecraft:redstone_wire")) continue;
+    pin(base);
+    for (const step of [north, south, east, west]) feet.push(add(p, step));
+  }
+}
+
 /** A cell protected by any one scenario is protected throughout the search. */
 function protectedCells(suite: readonly Scenario[]) {
   const pinned = pinnedCells(suite[0]!.assembly);
   const pin = (p: Vec3) => pinned.add(key(p));
-  const floor = ([x, y, z]: Vec3) => pin([Math.floor(x), Math.floor(y) - 1, Math.floor(z)]);
   for (const s of suite) {
+    const feet: Vec3[] = [];
+    // At a fractional standing height the footing is in the same block as the feet.
+    const stand = ([x, y, z]: Vec3) => feet.push([Math.floor(x), Math.ceil(y), Math.floor(z)]);
     for (const i of s.assembly.instances.values()) {
-      const local = (p: Vec3) => pin(add(i.origin, rotateVec(p, i.rotation)));
+      const world = (p: Vec3) => add(i.origin, rotateVec(p, i.rotation));
+      const local = (p: Vec3) => pin(world(p));
       for (const e of i.template.essential ?? []) local(e.at);
       for (const group of i.template.groups?.values() ?? []) group.forEach(local);
       for (const port of i.ports.values()) port.absCells.forEach(pin);
+      for (const v of i.template.viewpoints ?? []) {
+        const p = world(v.at);
+        // An operator viewpoint can also point at a chest instead of a standing cell.
+        if (v.kind === "player" || !s.assembly.blocks.has(key(p))) stand(p);
+      }
     }
     for (const frame of s.assembly.frames ?? []) pin(frame.on);
-    if (s.world.afkSpot) floor(s.world.afkSpot);
+    if (s.world.afkSpot) stand(s.world.afkSpot);
     for (const a of [...s.actions, ...(s.service?.pause ?? []), ...(s.service?.resume ?? [])]) {
       if ("at" in a) pin(a.at);
-      if (a.type === "hold-use" && a.standAt) floor(a.standAt);
+      if (a.type === "hold-use" && a.standAt) stand(a.standAt);
+      if (a.type === "use" && a.from) stand(a.from);
     }
+    protectAccess(s.assembly, feet, pin);
     for (const f of s.feeds) pin(f.at);
     s.measure.containers?.forEach(pin);
     s.measure.collect?.forEach(pin);

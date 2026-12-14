@@ -7,7 +7,27 @@ redstack trim <module> <test> [tests...] [--limit n] [--tolerance x] [--prices f
               [--static | --backend fabric|horizon|mc-tick] [--server-dir path] [-o dir] [--json]
 ```
 
-## Run a search
+## Try a six-block build
+
+[The demo](../examples/src/trim-demo.ts) feeds 16 stone through three hoppers to a chest. The first hopper already touches the chest. `trim` can turn that hopper north and remove the two bends. The second edit removes a spare wall block.
+
+Run the local simulator:
+
+```sh
+pnpm redstack trim trim-demo production --backend mc-tick --limit 2 -o out/trim-local
+```
+
+Run the same fixture on a [Fabric test server](../packages/backend-fabric/README.md):
+
+```sh
+pnpm redstack trim trim-demo production --backend fabric --limit 2 --tolerance 0.005 -o out/trim-fabric
+```
+
+Each phase runs twice for 200 ticks. Every run must deliver exactly 16 stone. A Fabric sprint can take one extra tick. The 0.5% rate allowance covers that tick without relaxing the item count. This batch tests delivery rather than sustained throughput.
+
+The local simulator test checks both accepted edits. The preview has three blocks: two chests and one hopper. Use `--limit 1` for the shortcut alone.
+
+## Select tests for your design
 
 1. Use `search` to pick a variant. Use `squeeze` to move whole parts or `shrink` to investigate individual removals.
 2. Select tests for the same placed blocks and item frames. Include a production test with positive measured item output.
@@ -17,11 +37,7 @@ redstack trim <module> <test> [tests...] [--limit n] [--tolerance x] [--prices f
    pnpm redstack trim stone-bricks production idle --static --limit 4
    ```
 
-4. Run the tests on a [Fabric test server](../packages/backend-fabric/README.md):
-
-   ```sh
-   pnpm redstack trim stone-bricks production idle --backend fabric --limit 4 -o out/brick-trim
-   ```
+4. Include the `operator` scenario on Fabric to test actual access to the chests.
 
 `--static` checks each proposal against the original build. It accepts no edits. Fabric is the default backend. For hopper tests without players or crafting, `--backend mc-tick` uses the local simulator.
 
@@ -46,6 +62,12 @@ The price file uses the `compare` format. This example prices stone at 4 and cob
 
 The command protects `c.essential(...)` cells and blocks with inventory or block data. It also protects ports, named groups and the AFK floor. A single pass can miss better combinations. The flow model uses the original port and rate declarations.
 
+## Keep operator access
+
+The `stone-bricks` production test loads the chests remotely. It can pass without a path to the controls. `trim` preserves all four `M.floor` tiles even without the `operator` scenario. It also protects the blocks that hold levers and buttons.
+
+Mark paths with `M.floor` or reserve both feet and head space with `keepClear`. Declare standing cells with the `operator` endpoint role. `trim` protects the footing and follows connected level paths across solid blocks. It also protects footing at explicit player positions and `use.from` cells. For stairs or other unusual paths, mark the necessary blocks with `c.essential(...)`.
+
 ## How to read the evidence
 
 The baseline is a fresh run of the original build. Every selected test needs expectations. Static errors stop the baseline. A new error or warning from the block checks or flow model rejects an edit before a trial.
@@ -68,7 +90,7 @@ Use an empty output directory. Without `-o`, each run gets a new directory under
 For example, compare the first test with the confirmation of edit 1:
 
 ```sh
-pnpm redstack compare-reports out/brick-trim/baseline-1.report.json out/brick-trim/1-confirmation-1.report.json --tolerance 0
+pnpm redstack compare-reports out/trim-local/baseline-1.report.json out/trim-local/1-confirmation-1.report.json --tolerance 0
 ```
 
 If a complete search accepts edits, the command writes `trimmed.litematic` as a preview. An export error gives a nonzero exit code. The backend tested the resolved build before export. The preview has no replay evidence.
@@ -78,8 +100,8 @@ Apply the accepted edits to the design source in order. Check the rebuilt design
 ## Reproduce the focused checks
 
 ```sh
-pnpm exec tsc -p apps/cli
+pnpm exec tsc -b examples apps/cli
 node --test apps/cli/dist/trim-command.test.js
 ```
 
-The local simulator test needs the `mc-tick` binary. It checks a six-block build with three hoppers. The shortcut and removal leave three blocks with one hopper. Each run must deliver 16 items in 200 ticks. The test reads the exported file back to check the block count and hopper direction.
+The local simulator test needs the `mc-tick` binary. It reads the exported file back to check the block count and hopper direction. The Fabric compatibility check only compares the fixture with the backend's supported features. Only a Fabric run gives server evidence.

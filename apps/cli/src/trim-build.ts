@@ -179,7 +179,7 @@ export async function trimBuild(input: readonly Scenario[], opts: TrimOptions = 
     };
     attempts.push(attempt);
     if (added.length) {
-      attempt.reason = added.map(formatDiagnostic).join("; ");
+      attempt.reason = [...new Set(added.map(formatDiagnostic))].join("; ");
     } else if (!backend) {
       attempt.status = "proposed";
     } else {

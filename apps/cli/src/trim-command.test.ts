@@ -1,21 +1,26 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { defaultBinary } from "@redstack/backend-mctick";
+import { fileURLToPath } from "node:url";
+import { FabricCarpetBackend } from "@redstack/backend-fabric";
+import { McTickBackend, defaultBinary } from "@redstack/backend-mctick";
 import { B, M, type ResolvedAssembly, assembly, component, material } from "@redstack/core";
 import { schematicComponent } from "@redstack/nucleation";
 import {
   DEFAULT_CONVERGE, type Scenario, type TestBackend, type TestReport,
-  evaluateExpectations, ratesFromSamples, scenario, summarize,
+  evaluateExpectations, missingCapabilities, ratesFromSamples, scenario, summarize,
 } from "@redstack/testing";
 import { toAssembly } from "./assembly-io.js";
 import { readReport } from "./compare-reports-command.js";
+import { loadScenarios } from "./test-command.js";
 import { trimBuild } from "./trim-build.js";
 import { trimCommand } from "./trim-command.js";
 
 const item = "minecraft:stone";
+const demo = fileURLToPath(new URL("../../../examples/dist/trim-demo.js", import.meta.url));
 const plain = assembly("line", c => {
   c.block(B.chest()).at([0, 0, 0]);
   c.line(M.wall, [1, 0, 0], "right", 3);
@@ -128,6 +133,38 @@ describe("trim", () => {
     assert.deepEqual(result.report.attempts, []);
   });
 
+  it("keeps every stone-bricks aisle tile and lever backing without the operator test", async () => {
+    const suite = await loadScenarios(fileURLToPath(new URL("../../../examples/dist/stone-bricks.js", import.meta.url)));
+    const production = suite.production!();
+    const floor = [...production.assembly.blocks.values()].filter(b => b.block.role === M.floor.role);
+    assert.equal(floor.length, 4);
+    assert.equal(production.world.afkSpot, undefined);
+    const { report } = await trimBuild([production, suite.idle!()], { limit: 100 });
+    assert.equal(report.status, "static");
+    const edits = new Set(report.attempts.map(t => t.change.at.join()));
+    for (const tile of floor) assert.ok(!edits.has(tile.pos.join()));
+    for (const backing of ["-1,1,-1", "-2,1,-1"]) assert.ok(!edits.has(backing));
+  });
+
+  it("keeps a level walk to a rotated operator endpoint but still trims a detached wall", async () => {
+    const station = component({ name: "Station" }, c => {
+      const tile = c.origin(M.accent);
+      c.group("work", tile.up);
+      c.contract({ startup: "Stand on the marked block.", full: "hold", endpoints: { work: { role: "operator" } } });
+      c.block(M.frame).rightOf(tile);
+      c.block(M.window).rightOf(tile, 2);
+      c.block(M.wall).rightOf(tile, 4);
+    });
+    const a = assembly("aisle", c => {
+      c.block(B.chest()).at([0, 0, 0]);
+      c.add(station).at([2, 0, 0]).rotated(1);
+    }).resolve();
+    const result = await trimBuild([test(a)], { limit: 1 }, fake());
+    assert.equal(result.report.chosen, 1);
+    assert.deepEqual(result.report.attempts[0]?.change.at, [2, 0, 4]);
+    for (const z of [0, 1, 2]) assert.ok(result.assembly.blocks.has(`2,0,${z}`));
+  });
+
   it("shortens an empty hopper bend but leaves branches and prefilled hoppers alone", async () => {
     const build = (branch = false, filled = false) => assembly("bend", c => {
       c.block(B.chest()).at([0, 0, 0]);
@@ -144,6 +181,12 @@ describe("trim", () => {
     for (const other of [build(true), build(false, true)]) {
       assert.deepEqual((await trimBuild([test(other)])).report.attempts, []);
     }
+    const use: Scenario = { ...test(build()), actions: [{ type: "use", at: [0, 0, 0], from: [1, 1, 1] }] };
+    assert.deepEqual((await trimBuild([use])).report.attempts, []);
+    const stand: Scenario = { ...test(build()), actions: [
+      { type: "hold-use", lookAt: [0, 0, 0], mainHand: item, standAt: [1.5, 0.6875, 1.5] },
+    ] };
+    assert.deepEqual((await trimBuild([stand])).report.attempts, []);
   });
 
   it("refuses false evidence, mismatched designs and unbounded options", async () => {
@@ -172,39 +215,34 @@ describe("trim", () => {
     }
   });
 
-  it("writes independent reports and a readable preview from a local mc-tick run", { skip: !existsSync(defaultBinary()) }, async t => {
+  it("uses a portable production fixture supported by both backends", async () => {
+    const s = (await loadScenarios(demo)).production!();
+    for (const backend of [new McTickBackend(), new FabricCarpetBackend({ password: "" })]) {
+      assert.deepEqual([...missingCapabilities(backend, s), ...backend.unsupported(s)], []);
+    }
+  });
+
+  it("runs trim-demo through the CLI and reads back the reports and preview", { skip: !existsSync(defaultBinary()) }, async t => {
     const dir = mkdtempSync(join(tmpdir(), "redstack-trim-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const path = join(dir, "suite.mjs");
     const out = join(dir, "out");
-    writeFileSync(path, `
-      import { assembly, B, M } from "${import.meta.resolve("@redstack/core")}";
-      import { scenario } from "${import.meta.resolve("@redstack/testing")}";
-      const a = assembly("trim-example", c => {
-        c.block(B.chest()).at([0,0,0]);
-        c.block(B.chest()).at([0,1,1]);
-        c.block(B.hopper().outputTo("east")).at([0,0,1]);
-        c.block(B.hopper().outputTo("north")).at([1,0,1]);
-        c.block(B.hopper().outputTo("west")).at([1,0,0]);
-        c.block(M.wall).at([2,0,0]);
-      }).resolve();
-      export const scenarios = { delivery: () => scenario(a, {
-        durationTicks: 200, repeats: 2,
-        actions: [{type:"insert",at:[0,1,1],item:"${item}",count:16}],
-        measure: {containers:[[0,0,0]],items:["${item}"]},
-        expectations: [{type:"stock-range",item:"${item}",min:16,max:16,at:"end"}]
-      }) };
-    `);
-    assert.equal(await trimCommand(path, ["delivery"], { out, backend: "mc-tick" }), true);
+    const cli = fileURLToPath(new URL("./main.js", import.meta.url));
+    const result = execFileSync(process.execPath, [
+      cli, "trim", "trim-demo", "production", "--backend", "mc-tick", "--limit", "2", "-o", out, "--json",
+    ], { encoding: "utf8", timeout: 30_000, stdio: "pipe" });
+    const manifest = JSON.parse(result) as Awaited<ReturnType<typeof trimBuild>>["report"];
+    assert.deepEqual(manifest.attempts.map(t => [t.change.kind, t.status]), [["shortcut", "accepted"], ["remove", "accepted"]]);
+    assert.deepEqual([manifest.before.blocks, manifest.after.blocks, manifest.before.hoppers, manifest.after.hoppers], [6, 3, 3, 1]);
     for (const phase of ["baseline", "1-trial", "1-confirmation", "2-trial", "2-confirmation"]) {
       const report = readReport(join(out, `${phase}-1.report.json`));
       assert.equal(report.passed, true);
       assert.equal(report.runs.length, 2);
+      for (const run of report.runs) assert.equal(run.samples.at(-1)?.stored[item], 16);
     }
     const bytes = readFileSync(join(out, "trimmed.litematic"));
     const read = toAssembly(schematicComponent({ name: "trimmed", bytes, format: "litematic" }), "read").resolve();
     assert.equal(read.blocks.size, 3);
     assert.equal([...read.blocks.values()].find(b => b.block.id === "minecraft:hopper")?.block.props.facing, "north");
-    await assert.rejects(trimCommand(path, ["delivery"], { out, static: true }), /empty directory/);
+    await assert.rejects(trimCommand(demo, ["production"], { out, static: true }), /empty directory/);
   });
 });
