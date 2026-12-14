@@ -7,9 +7,9 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-5b8731)
 
 <p align="center">
-  <img src="docs/images/pumpkin-carving-hub-v2.png" width="520" alt="The carving hub: a water ring feeds the barrels above the player. Two loaders pack shulker boxes below.">
+  <img src="docs/images/pumpkin-carving-hub-v2.png" width="520" alt="The carving hub: a water ring feeds the chests and barrels above the player. Two loaders pack shulker boxes below.">
   <br><b>One player holding right-click. 4,500 carved pumpkins and 18,000 seeds per hour.</b>
-  <br><a href="examples/src/pumpkin-carving-station.ts">Compact station</a> · <a href="examples/src/pumpkin-carving-hub-v2.ts">Stocked hub</a> · <a href="docs/designs/pumpkin-carving-hub-v2.md#operate">How to run the hub</a> · <a href="docs/experiments/carving-hub-v2.md">Fabric results</a>
+  <br><a href="examples/src/pumpkin-carving-station.ts">Compact station</a> · <a href="examples/src/pumpkin-carving-hub-v2.ts">Stocked hub</a> · <a href="docs/designs/pumpkin-carving-hub-v2.md#operate">How to run the hub</a> · <a href="docs/experiments/carving-hub-v2.md#four-shifts">14-hour Fabric test</a>
 </p>
 
 ## Try a farm

@@ -203,3 +203,86 @@ They retain the design's player actions, flow model and measurement groups.
 
 The hub accounted for all 110 boxes. The 44 in the output chest held 62,208 seeds and 13,824 carved pumpkins.
 The hourly rates count production, including the items still in the filters and loaders.
+
+## Lower ring and starter chest
+
+**Can the hub fill both filters from one chest?** Two hoppers feed the collection line from the south.
+One bench used a third hopper to feed the west filter directly.
+Both benches retained 319 seeds per filter from 640 seeds. Both rejected 30 carved pumpkins.
+The simpler bench needs two hoppers. Glass above the chest leaves the lid free.
+The player opened all three chests from the copper tile in three runs.
+
+**Can the intake move one block east?** The first trough left 320 pumpkins at (−4,−1,0) in one player test.
+The new trough has three glass sides under the opening. Its source sits directly below the opening.
+Three player tests each stored all 768 pumpkins and 12 boxes.
+
+**Can the lift end at the water surface?** An open lift collected all 22,528 pumpkins in the first round.
+The lower ring crosses two sensor wires. Double chests bridge the wires without moving the dust.
+The first layout lost items under sustained load. At five minutes between rounds it stored only 56,224 of 61,440 pumpkins.
+The second round alone left only 41,200 of 45,056 in containers at the next drop.
+At eight minutes the final count rose to 60,720. The south and west barrels were full.
+
+Two more taps share a double chest on the south side. At five minutes this trial stored 59,611 pumpkins.
+More double chests on the west and south sides gave the same result.
+The final layout uses the two extra taps and keeps the five double chests in the north.
+Four dry ice joints need no outside wall. One shorter drain saves the fifth block.
+At seven minutes between rounds the hub stored all 61,440 pumpkins. A bench with three equal rounds also passed at 6½ minutes.
+
+| `redstack compare` | Blocks | Box | Cells | Build cost | Profit/h |
+|---|---:|---|---:|---:|---:|
+| Previous ring | 520 | 12 × 17 × 11 | 2,244 | 379,879 | 644,143 |
+| Lower ring before the refill tests | 520 | 11 × 14 × 11 | 1,694 | 379,996 | 644,143 |
+| Lower ring with both detours | 520 | 11 × 14 × 11 | 1,694 | 380,678 | 644,143 |
+
+Costs and profit use the price sheet. The lower ring saves 24.5% of the space.
+The final stock circuit uses 14 barrels and eleven double chests. Its 61 hoppers include the taps.
+
+## Two blocked routes
+
+**Why did carving stop in the last shift?** The first three shifts each delivered 15,750 carved pumpkins.
+The fourth delivered only 3,011. Seed production continued. The carved loader had no box and its dispenser was empty.
+The hopper at (3,−2,−3) held five empty boxes. Fabric showed `enabled=false`.
+The product filter powers the block beside that hopper.
+
+The first bench inserted 319 carved pumpkins directly into the filter. Both dispensers filled to nine.
+The command did not update the comparator. The second bench inserted 318 and dropped the last one above the filter.
+The seed dispenser received nine boxes. The product dispenser received none.
+Moving the line one level down failed. A chest bridge also failed.
+The detour through z = −4 filled both dispensers. `hub2-boxes` tests the real arrival.
+A single chest in the seed line and one less pane beside the lever pay for the two extra hoppers.
+
+**Why did a smaller fill run dry?** After the box fix the full store passed four shifts.
+With only 256 stacks the player stopped at 15,213 carvings. A separate 10,000-tick test counted all the stock.
+After 1,001 ticks the containers held 16,322 pumpkins and the machine had carved 62.
+The input had lost nothing. Fabric showed two locked drains at (4,2,−3) and (5,2,−3).
+The tuning wire powers the blocks next to them. A stacked chest trial passed the intake count but lacked a transfer hopper.
+The final layout drains both lanes one block farther north. `hub2-drain` put four pumpkins in each of 26 taps.
+All 104 reached the feeder within 1,500 ticks.
+
+## Four shifts
+
+`hub2-day` starts with 640 seeds in the starter chest and 61,440 pumpkins in the store.
+The player keeps the same inventory throughout the run. Each break stops held use and pauses the tool supply.
+The test empties the output chest and returns one empty box per full box.
+It fills only vacant tool slots and adds 32 stacks of pumpkins.
+Commands transfer the items. `hub2-operator` checks chest access and player throws separately.
+
+| Shift | Carved | New seeds | Full carved boxes | Full seed boxes | Pumpkin stock left |
+|---|---:|---:|---:|---:|---:|
+| 1 | 15,750 | 63,000 | 8 | 36 | 45,691 |
+| 2 | 15,750 | 63,000 | 10 | 36 | 31,989 |
+| 3 | 15,750 | 63,000 | 9 | 37 | 18,287 |
+| 4 | 15,750 | 63,000 | 9 | 36 | 4,585 |
+
+Each boundary accounted for all 110 boxes. No sample showed either product in the other lane or the reject chest.
+The output chest received 62,208 carved pumpkins and 250,560 seeds in 181 full boxes.
+The machine retained 792 carved pumpkins and 2,080 seeds including the 640 starter seeds.
+Only the spare tool lay on the plate at the end.
+
+The original build and the settled file gave the same counts. Each ran for 1,008,001 production ticks.
+The three breaks took 1,307 ticks each. The 14 production hours exclude these 196 seconds and the initial fill.
+Fabric measured 0.297 ms/tick on the build and 0.293 ms/tick in `hub-export-day`.
+`hub-export` tested 256 stacks separately. It delivered 15,750 carvings in 252,001 ticks at 0.292 ms/tick.
+
+All 15 release scenarios passed. The settled file kept all five frames and all 520 blocks.
+Flowing water filled 27 more cells. The [replay commands](../CLI.md#publish-the-carving-builds) use data version 4790.

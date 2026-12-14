@@ -52,7 +52,8 @@ export const SettleChute = component(
     const plate = c.block(B.of("minecraft:oak_pressure_plate", { powered: false })).at([0, 0, 0]);
     // S0: carries the plate and stops the player's body before the plate's detection box
     const support = c.block(M.wall).below(plate);
-    const walls = [c.block(M.wall).nextTo(plate, "west"), c.block(M.wall).nextTo(plate, "east")];
+    // At the hub the east wall sits above the starter chest. Glass leaves its lid free.
+    const walls = [c.block(M.wall).nextTo(plate, "west"), c.block(westLever ? M.window : M.wall).nextTo(plate, "east")];
     // The south wall is the torch's output block: the torch powers the block above it
     const south = c.block(M.wall).nextTo(plate, "south");
     const torch = c.block(B.of("minecraft:redstone_wall_torch", { facing: "south", lit: true })).nextTo(support, "south");

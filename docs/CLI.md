@@ -29,6 +29,7 @@ Follow the [Fabric setup](../packages/backend-fabric/README.md) first. Use `node
 
 ```sh
 pnpm test:game water-composter
+pnpm test:game hub2-day
 pnpm redstack compare examples/dist/pumpkin-carving-station.js examples/dist/pumpkin-carving-hub-v2.js
 node --env-file=.env apps/cli/dist/main.js release examples/dist/pumpkin-carving-hub-v2.js hub2-hour hub2-operator -o out/release
 ```
@@ -36,6 +37,10 @@ node --env-file=.env apps/cli/dist/main.js release examples/dist/pumpkin-carving
 `release` checks palettes, runs the scenarios, reads back the exported schematic and writes a viewer and `release.json`.
 Exit codes: `0` passed, `1` failed, `3` skipped a test. Use `--backend mc-tick` for supported redstone tests.
 Use Fabric for tests with a player.
+
+`hub2-day` tests 14 hours of production in four [shifts](../packages/backend-fabric/README.md#shifts-on-one-build).
+The player stops three times to empty the chest and restock the hub.
+See `out/reports/hub2-day.report.json` for the samples and service times.
 
 | Command | Purpose |
 |---|---|
@@ -50,12 +55,12 @@ Use Fabric for tests with a player.
 ## Publish the carving builds
 
 Run these commands in order on one Fabric server. The last command places the files without neighbour updates.
-It tests the [hub](designs/pumpkin-carving-hub-v2.md#operate) for 3½ game hours and the station for one hour.
+It tests the [hub](designs/pumpkin-carving-hub-v2.md#operate) with two stock levels. The station test takes one game hour.
 
 ```sh
 node --env-file=.env apps/cli/dist/main.js all examples/dist/pumpkin-carving-hub-v2.js -o out/pumpkin-carving-hub-v2.litematic --data-version 4790 --settle
 node --env-file=.env apps/cli/dist/main.js all examples/dist/pumpkin-carving-station.js -o out/pumpkin-carving-station-filtered.litematic --data-version 4790 --settle
-node --env-file=.env apps/cli/dist/main.js test examples/dist/carving-exports.js hub-export station-export
+node --env-file=.env apps/cli/dist/main.js test examples/dist/carving-exports.js hub-export hub-export-day station-export
 ```
 
 Share each `.litematic` with its matching `.html`. In **Operate**, select a numbered button to see the block and its instructions.

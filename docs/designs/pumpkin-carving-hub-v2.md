@@ -7,12 +7,12 @@ for the built version. The original targets and alternatives follow the review.
 
 | Requirement | Result |
 |---|---|
-| R1 | Three Fabric runs from (−2,0,0). Both chests opened. Throws and the pause lever worked. One lamp shows the output limit. |
-| R2 | No calibration inventory to fill inside the build. Prime both seed filters from the player spot. The first pumpkin shields the product hopper. |
-| R3 | Four frames. Three steps link to ten block notes in the viewer. Aim beside the frame to open the output chest. |
-| R4 | **Partial.** 520 blocks, 12 × 17 × 11. The level ring saves 564 cells over the spiral. The width and height exceed the targets by one and three blocks. |
+| R1 | Three Fabric runs from (−2,0,0). All three chests opened. Throws and the pause lever worked. One lamp shows the output limit. |
+| R2 | The starter chest feeds both seed filters. No internal container needs calibration. |
+| R3 | Five frames. Three steps link to ten block notes in the viewer. Aim beside the frame to open the output chest. |
+| R4 | 520 blocks in 11 × 14 × 11 cells. The new ring saves 550 cells over the previous ring. |
 | R5 | The feeder stops at box 51. The lift retained a box behind a full chest. The idle and pause tests detected no delivery. |
-| R6 | In 3½ hours the player carved 15,750 pumpkins. The chest received 36 full seed boxes and eight full carved pumpkin boxes. |
+| R6 | In four shifts the player carved 63,000 pumpkins. The chest received 145 full seed boxes and 36 full carved pumpkin boxes. |
 | R7 | Both stations and both hubs use `CarvingCore`. |
 
 ### Operate
@@ -20,28 +20,30 @@ for the built version. The original targets and alternatives follow the review.
 The numbers match the buttons in the HTML viewer. Keep all six cakes whole and all five gates open.
 Build the water column with source blocks. Leave the lever on until you are ready.
 
-1. **Stock (1–4).** Enter between the lanterns. Stand on copper. Throw 256 stacks of pumpkins west for one shift.
-   For a full store, use 352, 352 and 256 stacks instead. Allow five minutes between rounds.
+1. **Stock (1–5).** Enter between the lanterns. Stand on copper. On first start, put ten stacks of seeds in the chest beside the white carpet.
+   Allow 2½ minutes for the filters to fill while you load the hub.
+   Throw 256 stacks of pumpkins west for one shift.
+   For a full store, throw 352 stacks twice. Finish with 256 stacks. Allow seven minutes between rounds.
    Throw 110 empty shulker boxes down the north slot. Put 54 new shears in the upper chest.
    Wait ten seconds and add 14 more.
-2. **Carve (5–8).** On the first start only, stand on the glass two blocks east of the copper tile.
-   Place one pumpkin against the back wall. Leave it whole.
-   Throw 12 stacks of seeds at the top of the piston face. Wait three minutes.
+2. **Carve (6–8).** Stay on copper for inventory setup.
    Select shears. Hold 32 pumpkins in the offhand. Keep a partial stack of each product and fill all other slots.
-   Switch the lever off. Stand on the glass, aim east below the piston and hold use without sneaking.
+   Switch the lever off. Walk two blocks east to the glass. Aim east below the piston and hold use without sneaking.
 3. **Collect (9–10).** After 3½ hours, release use and switch the lever on to pause spare shears.
-   Empty the upper north chest. Return the empty boxes through the slot below. Refill the shears.
+   Empty the upper north chest. Return the empty boxes through the slot below.
+   Fill the shears chest twice at an interval of ten seconds.
+   For four shifts from a full store, add 32 stacks of pumpkins at each of the three breaks.
    If the lamp came on, put 32 pumpkins back in the offhand before restarting.
 
-The 960 stacks supply 13.65 hours of carving. The 3½-hour shift leaves a margin for shears and output space.
+The 960 stacks supply 13.65 hours of carving. The [14-hour test](../experiments/carving-hub-v2.md#four-shifts) includes three refills.
+The 3½-hour shift leaves a margin for shears and output space.
 Keep unrelated items out of the carving gap. The product hopper learns its item from the first pumpkins.
 
 ### Space trade-off
 
-The bottom of the box clock sits at y = −8. The water lift cap sits at y = 8.
-Lowering the ring one more block puts two drain hoppers in the tuning line.
-The west intake and the eastern box feed set the width. The current build meets the block budget.
-The 11 × 14 × 11 envelope remains a design target, not a proven lower bound.
+The bottom of the box clock sits at y = −8. The open water lift ends at y = 5.
+Double chests carry stock across the sensor wiring. The mirrored box lift leaves space for the west intake.
+The previous ring needed only five minutes between rounds. The lower ring needs seven minutes for the same stock.
 
 ## Original design survey
 

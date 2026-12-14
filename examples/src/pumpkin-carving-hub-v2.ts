@@ -1,4 +1,4 @@
-import { B, M, type Vec3, assembly, component, hopperItemsPerHour } from "@redstack/core";
+import { B, M, type Vec3, assembly, component, hopperItemsPerHour, mirrored } from "@redstack/core";
 import { scenario } from "@redstack/testing";
 import { CarvingCore, Chest, DropperElevator, PUMPKINS_PER_HOUR, filledShulker } from "@redstack/stdlib";
 import { DropSpot } from "./pumpkin-carving-hub.js";
@@ -11,6 +11,8 @@ const carved = "minecraft:carved_pumpkin";
 const shears = "minecraft:shears";
 const capacity = 27 * 64;
 const control: Vec3 = [-2, 0, 0];
+const intake: Vec3 = [-3, 0, 0];
+const starter: Vec3 = [2, 0, 1];
 
 export function elevatorBench() {
   const item = "minecraft:shulker_box";
@@ -58,22 +60,35 @@ export const Helix = component(
       c.block(B.water()).at(reserve(pos(0)));
       wall(pos(-1));
       for (let i = 0; i < side; i++) {
-        wall(pos(i, 0, -1));
+        // The dry gate has no sideways current. Only the next water source needs an end wall.
+        if (!stock || i !== side - 1) wall(pos(i, 0, -1));
         if (i || (!stock && !turn)) wall(pos(i, 0, 1));
         if (stock && i === side - 1) {
           c.block(B.of("oak_fence_gate", { facing: directions[turn]!, open: true, powered: false, in_wall: false })).at(reserve(pos(i)));
           c.block(B.of("packed_ice")).at(reserve(pos(i, -1)));
-          if (turn < 3) c.block(B.hopper().outputTo(directions[turn]!)).at(pos(i, -3));
           continue;
         }
         if (i) c.keepClear(reserve(pos(i)));
         if (!stock) c.block(M.floor).at(pos(i, -1));
         else if (turn || i) {
-          // Each tap drains into its own barrel. The line under the barrels also holds five stacks per hopper.
-          c.block(B.hopper().outputTo("down")).at(reserve(pos(i, -1)));
-          c.block(B.of("barrel", { facing: "up", open: false })).at(reserve(pos(i, -2)));
-          const outlet = turn === 3 && i === side - 2;
-          c.block(B.hopper().outputTo(outlet ? "east" : directions[turn]!)).at(reserve(pos(i, -3)));
+          // On the east side the sensor wiring occupies the barrel layer. Bridge it with chests.
+          const tap = reserve(pos(i, -1));
+          if (turn === 1 && i >= 3) {
+            if (i === 6) c.block(B.of("packed_ice")).at(tap);
+            else c.block(B.hopper().outputTo("west")).at(tap);
+          } else if (turn === 2 && i <= 1) {
+            c.block(B.hopper().outputTo("south")).at(tap);
+          } else {
+            c.block(B.hopper().outputTo("down")).at(tap);
+            const bin = reserve(pos(i, -2));
+            if (turn === 1 && (i === 1 || i === 2)) {
+              c.block(B.chest().with({ facing: "east", type: i === 1 ? "left" : "right" })).at(bin);
+            } else if ((turn === 0 && i > 1) || (turn === 2 && i === 3)) {
+              const facing = turn === 0 ? "east" : "west";
+              c.block(B.chest().with({ facing, type: "right" })).at(bin);
+              c.block(B.chest().with({ facing, type: "left" })).at(pos(i, -2, -1));
+            } else c.block(B.of("barrel", { facing: "up", open: false })).at(bin);
+          }
         }
       }
       if (stock) continue;
@@ -82,7 +97,30 @@ export const Helix = component(
       for (const dir of [-1, 1]) wall(pos(side, 0, dir));
     }
     if (stock) {
-      const base = -8;
+      const base = -7;
+      const drain = (x: number, z: number, dir: "east" | "west" | "north" | "south" | "down", y = -3) =>
+        c.block(B.hopper().outputTo(dir)).at(reserve([x, y, z]));
+      // North and south meet under the west edge, two blocks from the feeder.
+      for (let x = 1; x <= side; x++) drain(x, 0, x === 1 ? "south" : "west");
+      // The tuning line powers the two cells at z = 2. Drain both lanes from z = 1.
+      for (const x of [7, 8]) drain(x, 1, "north");
+      // Two south taps share a chest beyond the tuning line.
+      for (const x of [7, 8]) c.block(B.chest().with({ facing: "north", type: x === 7 ? "left" : "right" })).at([x, -1, 9]);
+      for (const x of [6, 7]) drain(x, 9, "west", -2);
+      drain(1, 1, "south");
+      drain(1, 2, "west");
+      for (let x = 1; x <= 6; x++) drain(x, side, "west");
+      for (let z = 2; z <= side; z++) drain(0, z, z < 5 ? "south" : z === 5 ? "east" : "north");
+      // The first bridge drains north. The next two join the feeder from above.
+      for (const z of [2, 3]) c.block(B.chest().with({ facing: "east", type: z === 2 ? "left" : "right" })).at([7, -1, z]);
+      drain(7, 2, "north", -2);
+      c.block(B.of("barrel", { facing: "up", open: false })).at([7, -2, 1]);
+      for (const z of [4, 5]) {
+        for (const x of [6, 7]) c.block(B.chest().with({ facing: "north", type: x === 6 ? "left" : "right" })).at([x, -1, z]);
+        drain(6, z, "west", -2);
+      }
+      drain(5, 4, "south", -2);
+      for (let x = 5; x >= 2; x--) drain(x, 5, x === 2 ? "down" : "west", -2);
       c.block(B.of("soul_sand")).at([0, base - 1, 0]);
       for (let y = base; y < 0; y++) {
         c.block(B.water()).at(reserve([0, y, 0]));
@@ -90,18 +128,21 @@ export const Helix = component(
       }
       c.block(B.of("oak_fence_gate", { facing: "north", open: true, powered: false, in_wall: false })).at(reserve([0, base, 1]));
       c.block(B.of("packed_ice")).at(reserve([0, base - 1, 1]));
-      wall([-1, base, 1]); // The lift's observer closes the other side.
-      c.block(M.accent).at([0, 1, 0]);
+      wall([-1, base, 1]);
+      wall([1, base, 1]);
       // A trough below the west slot keeps the loose stacks out of pickup range.
-      for (let z = 2; z <= 6; z++) {
-        if (z === 6) c.block(B.water()).at([0, base, z]);
+      for (let z = 2; z <= 5; z++) {
+        if (z === 5) c.block(B.water()).at([0, base, z]);
         else c.keepClear([0, base, z]);
         wall([0, base - 1, z]);
-        for (const x of [-1, 1]) wall([x, base, z]);
+        wall([-1, base, z]);
+        // The box intake forms the east wall for the first three cells.
+        if (z >= 5) wall([1, base, z]);
       }
-      wall([0, base, 7]);
-      c.input("in", [0, base + 1, 5], { item: pumpkin });
-      c.output("out", [1, -3, 2], { item: pumpkin });
+      wall([0, base, 6]);
+      for (const [x, z] of [[-1, 5], [0, 4], [0, 6]] as const) wall([x, base + 1, z]);
+      c.input("in", [0, base + 2, 5], { item: pumpkin });
+      c.output("out", [1, -3, 5], { item: pumpkin });
       c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "one common hopper line");
     } else {
       c.input("in", [0, 0, 0], { item: pumpkin });
@@ -112,24 +153,29 @@ export const Helix = component(
       const [x, y, z] = p;
       const post = stock && !y && ((x === -1 || x === side + 1) && (z === 0 || z === side)
         || (z === -1 || z === side + 1) && (x === 0 || x === side));
-      c.block(post ? M.accent : M.window).at(p);
+      // Glass leaves the south double chest free to open.
+      c.block(post && z !== side + 1 ? M.accent : M.window).at(p);
     }
   },
 );
 
+const fullStock = [352, 352, 256];
+const stockActions = (loads: readonly number[]) => loads.flatMap((stacks, i) => [
+  { type: "wait" as const, ticks: i ? 8400 : 100 },
+  { type: "drop" as const, at: intake, item: pumpkin, count: stacks * 64 },
+]);
+
 export function helixIntake(rounds: 1 | 2 | 3) {
   const r = hubV2.resolve();
-  const loads = [352, 352, 256].slice(0, rounds);
+  const loads = fullStock.slice(0, rounds);
   const total = loads.reduce((sum, n) => sum + n, 0);
   return scenario(r, {
     requires: ["items", "block-updates"],
     durationTicks: 6100, warmupTicks: 0, sampleEveryTicks: 500,
-    actions: loads.flatMap((stacks, i) => [
-      { type: "wait" as const, ticks: i ? 6000 : 100 },
-      { type: "drop" as const, at: [-4, 0, 0] as Vec3, item: pumpkin, count: stacks * 64 },
-    ]),
+    actions: stockActions(loads),
     name: `hub2-intake-${total}`,
-    measure: { containers: [...r.blocks.values()].filter((b) => /hopper|barrel|dropper/.test(b.block.id)).map((b) => b.pos), items: [pumpkin] },
+    measure: { containers: [...r.blocks.values()].filter((b) => /Helix|HopperRoute|PulseFeeder/.test(b.instanceId)
+      && /hopper|barrel|dropper|chest/.test(b.block.id)).map((b) => b.pos), items: [pumpkin] },
     expectations: [
       { type: "stock-range", item: pumpkin, min: total * 64, max: total * 64, at: "end" },
       { type: "no-ground-items" },
@@ -159,13 +205,16 @@ const BoxIntake = component({ name: "BoxIntake", status: "game-tested", params: 
   // The hopper below the inlet pulls first. Overflow travels north around the filters.
   c.block(B.hopper().outputTo("north")).at([-2, -2, -1]);
   c.block(B.hopper().outputTo("north")).at([-2, -2, -2]);
-  for (let x = -2; x <= 5; x++) c.block(B.hopper().outputTo("east")).at([x, -2, -3]);
+  // The product filter powers its dust support and locks the hopper at (3,-2,-3).
+  for (let x = -2; x <= 2; x++) c.block(B.hopper().outputTo(x === 2 ? "north" : "east")).at([x, -2, -3]);
+  for (let x = 2; x <= 4; x++) c.block(B.hopper().outputTo(x === 4 ? "south" : "east")).at([x, -2, -4]);
+  for (const x of [4, 5]) c.block(B.hopper().outputTo("east")).at([x, -2, -3]);
   for (let z = -3; z < 0; z++) c.block(B.hopper().outputTo("south")).at([6, -2, z]);
   for (const x of [6, 5]) c.block(B.hopper().outputTo("west")).at([x, -2, 0]);
   c.block(B.hopper().outputTo("down")).at([4, -2, 0]);
   c.block(B.hopper().outputTo("south")).at([-2, -3, -1]);
   for (const x of [-2, -1]) c.block(B.hopper().outputTo("east")).at([x, -3, 0]);
-  for (const z of [0, 1]) c.block(B.chest().with({ facing: "west", type: z ? "left" : "right" })).at([0, -3, z]);
+  c.block(B.chest().with({ facing: "west" })).at([0, -3, 0]);
   c.input("in", [-2, -1, -1], { item: box });
   c.output("seeds", [0, -4, 0], { item: box });
   c.output("carved", [4, -3, 0], { item: box });
@@ -198,7 +247,7 @@ const FullBoxes = component({ name: "FullBoxes", status: "game-tested", params: 
 
 export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
   const core = f.add(CarvingCore, { storage: "filtered", stockChest: false, tuning: "dust", selfFill: true, console: true }).at([0, 0, 0]).internal();
-  const stock = f.add(Helix, { stock: true }).at([-4, 7, -5]);
+  const stock = f.add(Helix, { stock: true }).at([-3, 5, -5]);
   f.route(stock.port("out"), core.port("pumpkins"), { internal: true });
   f.add(Chest).attach("in", core.port("rest")).internal();
   const supply = f.add(BoxIntake).at([0, 0, 0]);
@@ -207,7 +256,7 @@ export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
     f.connect(supply.port(path), core.port(`${path}Supply`));
     f.connect(core.port(path), hopper.port(path));
   }
-  const lift = f.add(DropperElevator, { contents: capacity }).attach("in", hopper.port("out"));
+  const lift = f.add(mirrored(DropperElevator), { contents: capacity }).attach("in", hopper.port("out"));
   f.connect(lift.port("out"), f.add(FullBoxes).at([0, 0, 0]).port("in"));
   f.add(DropSpot).attach("out", stock.port("in"));
   f.add(DropSpot, { item: box, perHour: 0 }).attach("out", supply.port("in"));
@@ -222,32 +271,39 @@ export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
   }
   f.viewpoint(control, "operator");
   for (const y of [0, 1]) {
-    f.block(M.window).at([-5, y, 0]);
-    if (y) f.block(M.window).at([-4, y, 1]);
-    f.block(M.window).at([-4, y, -1]);
+    f.block(M.window).at([-4, y, 0]);
+    f.block(M.window).at([-3, y, -1]);
   }
-  f.label([-5, 1, 0], pumpkin);
+  for (const x of [1, 2]) {
+    f.block(B.chest().with({ facing: "north", type: x === 1 ? "left" : "right" })).at([x, 0, 1]);
+    f.block(B.hopper().outputTo("north")).at([x, -1, 1]);
+  }
+  f.label([[1, 0, 1], starter], seeds, { frame: { at: [1, 0, 2], facing: "south" } });
+  f.label([-4, 1, 0], pumpkin);
   f.label([-2, 0, -2], box);
   f.label([[-1, 3, 1], [-1, 3, 2]], shears);
-  f.operate("Stock from the copper tile", "Throw pumpkins west. Drop 110 empty boxes into the north slot. Put 54 shears overhead. Add 14 more after 10 seconds.", [
+  f.operate("Stock from the copper tile", "First start: put 10 stacks of seeds in the starter chest. Throw pumpkins west and 110 empty boxes north. Fill the shears chest.", [
+    { at: starter, label: "First start", note: "Open the chest beside the white carpet. Add 10 stacks of seeds once. Allow 2½ minutes while you stock the hub." },
     { at: [-2, -1, 0], label: "Stand here", note: "Enter between the lanterns. Keep all six cakes whole and all five gates open. Leave the lever on while stocking." },
-    { at: [-5, 1, 0], label: "Pumpkins", note: "Aim below the pumpkin frame. Throw 256 stacks for one shift. For 13.6 hours of stock, throw 352, 352 and 256 stacks, five minutes apart." },
+    { at: [-4, 1, 0], label: "Pumpkins", note: "Aim below the pumpkin frame. Throw 256 stacks for one shift. For 14 hours, load 352 + 352 + 256 stacks seven minutes apart. Add 32 stacks at each break." },
     { at: [-2, 0, -2], label: "Empty boxes", note: "Look down at the foot of the frame. Throw 110 empty shulker boxes on first fill. Return each batch after emptying it." },
     { at: [-1, 3, 2], label: "Shears", note: "Add 54 fresh shears. After 10 seconds, top up with 14 more. Keep another pair in your hand." },
   ]);
-  f.operate("Start on the glass", "Prime the filters once. Set up your inventory. Switch the lever off. Face east and hold use without sneaking.", [
-    { at: [3, 1, 0], label: "First start", note: "Place one pumpkin under the piston. Leave it whole. From the glass, throw 12 stacks of seeds at the top of the piston face. Wait 3 minutes." },
+  f.operate("Start on the glass", "Set up your inventory. Switch the lever off. Face east and hold use without sneaking.", [
     { at: [-3, 0, 1], label: "Pause lever", note: "Off supplies spare shears. Switch on before leaving." },
     { at: [0, -1, 0], label: "Inventory", note: "Stand two blocks east of the copper tile. Select shears. Hold 32 pumpkins offhand. Keep partial stacks of seeds and carved pumpkins. Fill all other slots." },
     { at: [4, 0, 0], label: "Aim", note: "Aim at the centre of this block through the gap below the piston." },
   ]);
-  f.operate("Collect every 3½ hours", "Stop holding use. Pause the spares. Empty the north chest, return the empty boxes and refill shears.", [
-    { at: [-2, 1, -4], label: "Full boxes", note: "Open the chest beside the upper box frame. Take both products here." },
+  f.operate("Collect every 3½ hours", "Release use. Switch the lever on. Empty the north chest. Return the boxes and refill the shears and pumpkins.", [
+    { at: [-2, 1, -4], label: "Full boxes", note: "Open the chest beside the upper box frame. Take both products. Return only empty boxes. Fill the shears chest twice, 10 seconds apart." },
     { at: [-1, 1, -1], label: "Stop lamp", note: "At 51 boxes the lamp stops pumpkin delivery. Empty the chest and put 32 pumpkins back in your offhand." },
   ]);
   f.accept("possible-crosstalk", [-1, 2, 0], "The output interlock stops the feeder at 51 boxes (hub2-stop).");
-  f.accept("hopper-wall", [[-3, 4, -5], [-3, 6, -5]],
-    "The taps border the next source or the bubble column. Fabric collected 61,440 of 61,440 pumpkins (hub2-intake-960).");
+  f.accept("possible-crosstalk", [1, -7, -3], "A lift pulse briefly locks the line. Full boxes stay in the hopper until it unlocks (hub2-shift).");
+  f.accept("hopper-wall", [[-2, 2, -5], [-2, 4, -5], [-2, -2, -1], [-2, -2, -2], [-2, -2, -3]],
+    "The trough and bubble column keep the stacks on course. Count every pumpkin in hub2-intake-960.");
+  f.accept("leaky-water", [[4, 5, -6], [6, 5, 2], [-2, 5, 4], [-4, 5, -4]],
+    "Each open gate stays dry. The items slide straight across ice to the next source (hub2-intake-960).");
   f.delivers(carved, PUMPKINS_PER_HOUR, "measured", "hub2-hour on Fabric (docs/experiments/carving-hub-v2.md)");
   f.delivers(seeds, 4 * PUMPKINS_PER_HOUR, "game-mechanic", "four per carving");
   f.needs(pumpkin, PUMPKINS_PER_HOUR, "game-mechanic", "one per carving");
@@ -256,21 +312,30 @@ export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
 
 const boxes = () => Array.from({ length: 110 }, () => ({ type: "drop" as const, at: [-2, -1, -1] as Vec3, item: box, count: 1 }));
 const start = { type: "use" as const, at: [-3, 0, 1] as Vec3, from: control };
-// The first pumpkin shields the product hopper while both seed filters fill from the guard.
+// Each half of the starter chest feeds one collection hopper, ahead of the filters.
 const firstStart = () => [
-  { type: "hold-use", lookAt: [4, 0.5, 0.5], mainHand: pumpkin, intervalTicks: 20 },
-  { type: "wait", ticks: 22 }, { type: "stop-use" },
-  ...Array.from({ length: 12 }, () => ({ type: "throw" as const, item: seeds, count: 64, lookAt: [3, 1.85, 0.5] as Vec3 })),
-  { type: "wait", ticks: 3600 },
+  { type: "open-chest", lookAt: [2.5, 0.7, 1.1] },
+  { type: "insert", at: starter, item: seeds, count: 640 },
 ] as const;
 
-export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "idle" | "storm" | "stuck" | "operator" | "stop" | "strays" | "first" | "shift") {
+export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "idle" | "storm" | "stuck" | "operator" | "stop" | "strays" | "first" | "shift" | "day" | "drain") {
   const r = hubV2.resolve();
   const containers = [...r.blocks.values()].filter((b) => /hopper|barrel|chest|dispenser|dropper|shulker_box/.test(b.block.id));
   const cells = (part: RegExp) => containers.filter((b) => part.test(b.instanceId)).map((b) => b.pos);
   const output = cells(/^FullBoxes/);
   const stock = cells(/SettleChute/);
   const packed = filledShulker(seeds);
+  if (mode === "drain") {
+    // Counting the full store does not show whether all the taps can drain.
+    const taps = containers.filter((b) => b.instanceId.startsWith("Helix") && b.pos[1] === 4 && b.block.id === "minecraft:hopper");
+    const count = taps.length * 4;
+    return scenario(r, {
+      name: "hub2-drain", durationTicks: 1500, warmupTicks: 0, sampleEveryTicks: 500,
+      actions: [{ type: "wait", ticks: 200 }, ...taps.map(({ pos: at }) => ({ type: "insert" as const, at, item: pumpkin, count: 4 }))],
+      measure: { containers: cells(/PulseFeeder/), items: [pumpkin] },
+      expectations: [{ type: "stock-range", item: pumpkin, min: count, max: count, at: "end" }, { type: "no-ground-items" }],
+    });
+  }
   if (mode === "first") {
     return scenario(r, {
       name: "hub2-first", requires: ["fake-player", "items", "redstone"], world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
@@ -278,12 +343,13 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
       actions: [
         { type: "wait", ticks: 200 },
         ...firstStart(),
+        { type: "wait", ticks: 2700 },
         { type: "drop", at: [2, 0, 0], item: carved, count: 30 },
       ],
       measure: { containers: containers.map((b) => b.pos), items: [seeds, carved], groups: { west: [[1, -2, 0]], down: [[2, -2, 0]], rejects: [[1, -1, -1]] } },
       expectations: [
         ...["west", "down"].map((id) => ({ type: "stock-range" as const, item: `${seeds}@${id}`, min: 319, max: 319 })),
-        { type: "stock-range", item: seeds, min: 768, max: 768 },
+        { type: "stock-range", item: seeds, min: 640, max: 640 },
         { type: "stock-range", item: `${carved}@rejects`, min: 30, max: 30, at: "end" },
         { type: "no-ground-items" },
       ],
@@ -304,11 +370,12 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
     durationTicks: 1500, warmupTicks: 0, sampleEveryTicks: 500, repeats: 3,
     actions: [
       { type: "wait", ticks: 200 },
+      { type: "open-chest", lookAt: [2.5, 0.7, 1.1] },
       { type: "open-chest", lookAt: [-1.09, 1.65, -3.1] },
       { type: "open-chest", lookAt: [-0.95, 3.45, 2.3] },
       { type: "insert", at: [-1, 3, 1], item: shears, count: 5, stack: 1 },
       ...Array.from({ length: 12 }, () => [
-        { type: "throw" as const, lookAt: [-4, 0.6, 0.5] as Vec3, item: pumpkin, count: 64 },
+        { type: "throw" as const, lookAt: [-3, 0.4, 0.5] as Vec3, item: pumpkin, count: 64 },
         { type: "throw" as const, lookAt: [-1.5, 0, -0.5] as Vec3, item: box, count: 1 },
       ]).flat(), start,
     ],
@@ -345,9 +412,15 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
   });
   if (mode === "boxes") return scenario(r, {
     name: "hub2-boxes", durationTicks: 3000, warmupTicks: 0, sampleEveryTicks: 500,
-    actions: boxes(),
-    measure: { containers: containers.map((b) => b.pos), items: [box], groups: { seed: [[0, -5, 0]], product: [[4, -4, 0]] } },
+    // A real last arrival updates the comparator. A command insert alone left the line unlocked.
+    actions: [
+      { type: "insert", at: [3, -1, 0], item: carved, count: 318 },
+      { type: "drop", at: [3, 0, 0], item: carved, count: 1 },
+      { type: "wait", ticks: 100 }, ...boxes(),
+    ],
+    measure: { containers: containers.map((b) => b.pos), items: [box, carved], groups: { seed: [[0, -5, 0]], product: [[4, -4, 0]], filter: [[3, -1, 0]] } },
     expectations: [{ type: "stock-range", item: box, min: 110, max: 110, at: "end" },
+      { type: "stock-range", item: `${carved}@filter`, min: 319, max: 319 },
       ...["seed", "product"].map((id) => ({ type: "stock-range" as const, item: `${box}@${id}`, min: 9, max: 9, at: "end" as const })),
       { type: "no-ground-items" }],
   });
@@ -358,36 +431,62 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
     actions: load, measure: { containers: stock, items: [shears] },
     expectations: [{ type: "stock-range", item: shears, min: 54, max: 54 }, { type: "no-ground-items" }],
   });
+  const shift = mode === "shift" || mode === "day";
+  const carve = { type: "hold-use", lookAt: [3, 0.5, 0.5], mainHand: mode === "stuck" ? `${shears}[damage=230]` : tool,
+    offHand: { item: pumpkin, count: 32 }, partial: [{ item: seeds, count: 1 }, { item: carved, count: 1 }] } as const;
+  const topUp = { type: "insert", at: [-1, 3, 2], item: shears, count: 14, stack: 1 } as const;
+  const refill = load.map(({ at }) => ({ type: "refill" as const, at, item: shears, slots: 27 }));
+  const shiftTicks = 252_000;
+  const replenish = { type: "drop", at: intake, item: pumpkin, count: 256 * 64 } as const;
   return scenario(r, {
     name: `hub2-${mode}`, requires: ["items", "block-updates", "redstone", "fake-player"],
     world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
-    durationTicks: mode === "shift" ? 252000 : mode === "hour" ? 72000 : mode === "storm" ? 2000 : 6000,
-    warmupTicks: mode === "hour" ? 0 : 400, sampleEveryTicks: mode === "shift" ? 6000 : mode === "hour" ? 2400 : 1000,
+    durationTicks: mode === "day" ? shiftTicks * 4 : shift ? shiftTicks : mode === "hour" ? 72000 : mode === "storm" ? 2000 : 6000,
+    warmupTicks: mode === "hour" || shift ? 0 : 400, sampleEveryTicks: shift ? 6000 : mode === "hour" ? 2400 : 1000,
     placement: "with-updates",
+    ...(mode === "day" ? { service: {
+      everyTicks: shiftTicks,
+      pause: [{ type: "stop-use" }, start, { type: "wait", ticks: 100 }],
+      collect: output, returnBoxesAt: [-2, -1, -1],
+      resume: [...refill, { ...replenish, count: 32 * 64 }, { type: "wait", ticks: 200 }, ...refill, { type: "wait", ticks: 1000 }, start,
+        { type: "resume-use", lookAt: carve.lookAt }],
+    } as const } : {}),
     actions: [
+      ...(shift ? firstStart() : []),
       ...load, ...boxes(), { type: "wait", ticks: 100 },
-      { type: "drop", at: [-4, 0, 0], item: pumpkin, count: (mode === "shift" ? 256 : 90) * 64 },
-      { type: "wait", ticks: mode === "shift" ? 6000 : 1600 },
-      ...(mode === "shift" ? [{ type: "insert" as const, at: [-1, 3, 2] as Vec3, item: shears, count: 14, stack: 1 }, ...firstStart()] : []),
-      start,
-      { type: "hold-use", lookAt: [3, 0.5, 0.5], mainHand: mode === "stuck" ? `${shears}[damage=230]` : tool,
-        offHand: { item: pumpkin, count: 32 }, partial: [{ item: seeds, count: 1 }, { item: carved, count: 1 }] },
+      ...(mode === "day" ? stockActions(fullStock) : [shift ? replenish : { ...replenish, count: 90 * 64 }]),
+      ...(shift ? [{ type: "wait" as const, ticks: 100 }, topUp] : []),
+      { type: "wait", ticks: mode === "day" ? 6100 : shift ? 2800 : 1600 },
+      start, carve,
       // Fill the filter reserves before testing rejects or starting a full 72,000-tick measurement.
       ...(mode === "strays" || mode === "hour" ? [{ type: "wait" as const, ticks: 5600 }] : []),
       ...(mode === "strays" ? [{ type: "drop" as const, at: [2, 0, 0] as Vec3, item: carved, count: 30 }] : []),
     ],
-    measure: { containers: containers.filter((b) => !b.instanceId.startsWith("Helix")).map((b) => b.pos), items: [carved, seeds, box, shears],
+    measure: { containers: containers.filter((b) => shift || !b.instanceId.startsWith("Helix")).map((b) => b.pos), items: [carved, seeds, box, shears, ...(shift ? [pumpkin] : [])],
       groups: { output, rejects: [[1, -1, -1]], seed: [[0, -5, -1], [1, -2, 0], [2, -2, 0]], product: [[4, -5, 0], [3, -1, 0]] } },
     expectations: [
       { type: "rate-at-least", item: carved, perHour: mode === "storm" ? 1200 : PUMPKINS_PER_HOUR * 0.95 },
-      ...(mode === "storm" ? [] : [{ type: "matches-flow-model" as const, tolerance: mode === "hour" || mode === "shift" ? 0.001 : 0.05 }]),
+      ...(mode === "storm" ? [] : [{ type: "matches-flow-model" as const, tolerance: mode === "hour" || shift ? 0.001 : 0.05 }]),
       { type: "stock-range", item: `${seeds}@product`, min: 0, max: 0 },
       { type: "stock-range", item: `${carved}@seed`, min: 0, max: 0 },
       { type: "stock-range", item: `${seeds}@rejects`, min: 0, max: 0 },
       ...(mode === "strays" ? [{ type: "stock-range" as const, item: `${carved}@rejects`, min: 30, max: 30, at: "end" as const }] : []),
       ...(mode === "hour" ? [{ type: "stock-range" as const, item: `${box}@output`, min: 12, max: 12, at: "end" as const }] : []),
+      ...(shift ? [{ type: "stock-range" as const, item: box, min: 110, max: 110, at: "end" as const }] : []),
+      ...(mode === "day" ? [
+        { type: "shift-range" as const, item: carved, min: 15749, max: 15751 },
+        { type: "shift-range" as const, item: seeds, min: 62996, max: 63004 },
+        // The feeder is one refill behind the player at each boundary. Each break adds 32 stacks.
+        { type: "shift-stock" as const, item: pumpkin, counts: [45691, 31989, 18287, 4585] },
+        { type: "shift-stock" as const, item: box, counts: [110, 110, 110, 110] },
+        // Partial boxes carry over. The filters hold 319 items each.
+        { type: "shift-stock" as const, item: `${box}@output`, counts: [44, 46, 46, 45] },
+        { type: "shift-stock" as const, item: `${seeds}@output`, counts: [36, 36, 37, 36].map((n) => n * capacity) },
+        { type: "shift-stock" as const, item: `${carved}@output`, counts: [8, 10, 9, 9].map((n) => n * capacity) },
+        { type: "stock-range" as const, item: `${carved}@rejects`, min: 0, max: 0 },
+      ] : []),
       ...(mode === "shift" ? [
-        { type: "stock-range" as const, item: box, min: 110, max: 110, at: "end" as const },
+        { type: "stock-range" as const, item: pumpkin, min: 635, max: 635, at: "end" as const },
         { type: "stock-range" as const, item: `${box}@output`, min: 44, max: 44, at: "end" as const },
         { type: "stock-range" as const, item: `${seeds}@output`, min: 36 * capacity, max: 36 * capacity, at: "end" as const },
         { type: "stock-range" as const, item: `${carved}@output`, min: 8 * capacity, max: 8 * capacity, at: "end" as const },

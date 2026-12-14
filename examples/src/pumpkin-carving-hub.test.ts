@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { runChecks } from "@redstack/core";
+import { bounds, runChecks } from "@redstack/core";
 import { registry } from "@redstack/nucleation";
 import { mechanicsFor } from "@redstack/mechanics";
 import { analyzeFlow, requiredInputs } from "@redstack/flow";
@@ -44,9 +44,10 @@ describe("carving hub v2", () => {
 
   it("keeps all labels within reach of the control spot and both player cells open", () => {
     const labels = hub.frames ?? [];
-    assert.deepEqual(labels.map((f) => f.item.split(":")[1]).sort(), ["pumpkin", "shears", "shulker_box", "shulker_box"]);
+    assert.deepEqual(labels.map((f) => f.item.split(":")[1]).sort(), ["pumpkin", "pumpkin_seeds", "shears", "shulker_box", "shulker_box"]);
     for (const { at: [x, y, z] } of labels) assert.ok(Math.hypot(x + 2, y - 1.12, z) <= 4.5);
-    const notes = [...hub.instances.values()].flatMap((i) => i.template.notes);
+    // The mirrored lift also has a construction note. Only root notes appear under Operate.
+    const notes = [...hub.instances.values()].filter((i) => !i.parent).flatMap((i) => i.template.notes);
     assert.equal(notes.length, 3);
     for (const x of [-2, -1, 0]) {
       assert.ok(hub.blocks.has(`${x},-1,0`));
@@ -58,11 +59,17 @@ describe("carving hub v2", () => {
     const barrels = [...hub.blocks.values()].filter((b) => b.block.id === "minecraft:barrel");
     const stock = [...hub.blocks.values()].filter((b) => b.instanceId === "Helix#1");
     const hoppers = stock.filter((b) => b.block.id === "minecraft:hopper");
-    assert.ok(barrels.length * 27 + hoppers.length * 5 >= 960);
+    const chests = stock.filter((b) => b.block.id === "minecraft:chest");
+    assert.ok((barrels.length + chests.length) * 27 + hoppers.length * 5 >= 960);
     assert.ok(stock.filter((b) => b.block.id.endsWith("_fence_gate")).every((b) => b.block.props.open));
     assert.ok(hub.blocks.size <= 520);
+    const { min, max } = bounds(hub);
+    assert.ok([11, 14, 11].every((limit, axis) => max[axis]! - min[axis]! + 1 <= limit));
     for (const { pos: [x, y, z] } of barrels) {
-      for (const dy of [-1, 1]) assert.equal(hub.blocks.get(`${x},${y + dy},${z}`)?.block.id, "minecraft:hopper");
+      assert.equal(hub.blocks.get(`${x},${y - 1},${z}`)?.block.id, "minecraft:hopper");
+      const feed = hub.blocks.get(`${x},${y + 1},${z}`)?.block.id === "minecraft:hopper"
+        || hub.blocks.get(`${x},${y},${z + 1}`)?.block.props.facing === "north";
+      assert.ok(feed, `No input at ${x},${y},${z}`);
     }
     const flow = analyzeFlow(hub);
     assert.equal(flow.storedPerHour["minecraft:carved_pumpkin"], PUMPKINS_PER_HOUR);

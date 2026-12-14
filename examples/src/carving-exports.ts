@@ -36,5 +36,6 @@ function replay(name: string, file: string, test: Scenario): Scenario {
 
 export const scenarios = {
   "hub-export": () => replay("hub-export", "pumpkin-carving-hub-v2", hubTest("shift")),
+  "hub-export-day": () => replay("hub-export-day", "pumpkin-carving-hub-v2", hubTest("day")),
   "station-export": () => replay("station-export", "pumpkin-carving-station-filtered", carvingStationScenario(undefined, 72_000, {}, 20)),
 };

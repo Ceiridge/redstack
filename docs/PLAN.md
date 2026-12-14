@@ -52,7 +52,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Exact branch and bound (router in the loop) with improvement moves when the budget runs out; reports proven-optimal vs best-found
 - [x] Rigid groups: components docked onto a free one (`to`, `attach`, `offsetFrom`) move and turn with it, and the search sees their blocks
 - [ ] SAT/CP-SAT backend behind the same model for larger instances (dependency policy applies), and a proof of optimality for more than toy sizes
-- [ ] Water streams and dropper elevators as further transport types for the router
+- [ ] Extend the level water router to slopes and multiple taps. Add routes that use `DropperElevator`.
 - [ ] Optimal Steiner trees for small collectors (exact search) instead of the greedy heuristic
 
 ### Phase 2 – Flow model ✅
@@ -85,9 +85,11 @@ The router places transport between fixed components. Choosing the positions and
 - [x] mc-tick (Nucleation) as a fast backend for redstone and item logistics: native tool in `packages/backend-mctick` (engine from the submodule), `redstack test --backend mc-tick`; refuses unmodelled blocks (cactus), cannot do players, crafting or smelting; shulker boxes stack wrongly there, so loaders are verified on Fabric
 - [ ] Use the vanilla GameTest framework for component tests
 - [x] Build mc-tick in CI and require the hopper and redstone scenarios to pass.
-- [ ] Several server processes in parallel; container without network for the server
-- [ ] Chunk reload and server restart as test actions
-- [ ] Backend for pure redstone logic (Nucleation simulation built from the submodule)
+- [ ] Run the test server in a container without network access. The Horizon pool already runs scenarios in parallel.
+- [x] Run multiple shifts on one Fabric build. Keep the player inventory and return empty boxes. Check the stock and production per shift.
+- [ ] Chunk reload and server restart as test actions. Check that the machine resumes with the same stock and filter settings.
+- [ ] Let `release` settle a build and run the scenarios against that exact file. The carving examples do this in [separate steps](CLI.md#publish-the-carving-builds).
+- [x] Run redstone testbenches on mc-tick with `traceSignals`. See the separate redpiler goal below.
 - [ ] Paper backend with server profiles
 
 **Exit reached:** a component test runs with one command, produces JSON and fails when the measurement deviates from the flow model.
@@ -100,7 +102,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Choose a 3D camera angle for repeatable screenshots. The README figure shows single- and multi-ingredient crafting rows.
 - [x] Colours and shapes from block facts instead of a hard-coded table
 - [x] Events from in-game tests in the viewer (`--report`: backed-up hoppers, lost items, failed expectations in place)
-- [ ] Comparison of two runs
+- [ ] Compare two saved test reports in the viewer. Show changes in output, server time per tick and lost items. `compare` compares designs. `squeeze` checks rates against a baseline.
 
 **Exit reached:** on a deliberately broken farm (`examples/src/debugger-demo.ts`) every fault is visible immediately.
 
@@ -211,7 +213,8 @@ Work, in this order:
 - [x] Carving hub v2: one control spot, 960 stacks in three rounds, automatic filtering and an output interlock. [Review](designs/pumpkin-carving-hub-v2.md#review-of-the-built-hub)
 - [x] Fit the carving hub into 520 blocks. Prime both seed filters from the glass before the first cut. [3½-hour test](experiments/carving-hub-v2.md#level-ring-and-first-start)
 - [x] Link the Operate steps to block notes in both carving designs. Show the settled blocks and count only construction materials.
-- [ ] Fit the 12 × 17 × 11 ring build into 11 × 14 × 11 without reducing intake or output.
+- [x] Fit the ring into 11 × 14 × 11 at 520 blocks. Fill both seed filters from a starter chest. The 960 stacks now need seven minutes between rounds.
+- [x] Run [four shifts](experiments/carving-hub-v2.md#four-shifts) on one build and repeat on the settled file. Test every drain and return boxes with the filter active.
 
 The aim: farm schematics so good that they can be published to acclaim. Two qualities count besides profit:
 
@@ -240,7 +243,6 @@ Work:
 
 ## Open decisions
 - Which version does the target server run? Mechanics can differ between versions.
-- Viewer technology (phase 4)
 - LP solver (phase 2b)
 
 ## Next steps
