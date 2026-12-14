@@ -720,6 +720,8 @@ export const scenarios: Record<string, () => Scenario> = {
   "hub2-hour": () => hubTest("hour"),
   "hub2-shift": () => hubTest("shift"),
   "hub2-day": () => hubTest("day"),
+  "hub2-chunk-reload": () => hubTest("chunk-reload"),
+  "hub2-server-restart": () => hubTest("server-restart"),
   "hub2-drain": () => hubTest("drain"),
   "hub2-first": () => hubTest("first"),
   "hub2-stuck": () => hubTest("stuck"),

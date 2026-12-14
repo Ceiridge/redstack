@@ -12,6 +12,7 @@ import { dustConnections, isContainer } from "./routing.js";
 import { checkExtent } from "./extent.js";
 import { checkLabels } from "./labels.js";
 import { checkInventories, chestJoin } from "./inventory-checks.js";
+import { checkFilterPistons } from "./hopper-locks.js";
 import { checkStyle } from "./style-checks.js";
 import { checkTiming } from "./timing.js";
 import { type CheckMechanics, checkDustStairs, checkLids, checkPistons, checkPulses } from "./mechanics-checks.js";
@@ -44,6 +45,7 @@ export function runChecks(a: ResolvedAssembly, options: CheckOptions = {}): Diag
     ...checkSupport(a),
     ...checkChestPairs(a),
     ...checkInventories(a, options),
+    ...checkFilterPistons(a),
     ...checkVibrations(a, options.registry),
     ...checkExtent(a),
     ...checkLoneDust(a),

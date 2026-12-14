@@ -318,7 +318,7 @@ const firstStart = () => [
   { type: "insert", at: starter, item: seeds, count: 640 },
 ] as const;
 
-export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "idle" | "storm" | "stuck" | "operator" | "stop" | "strays" | "first" | "shift" | "day" | "drain") {
+export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "idle" | "storm" | "stuck" | "operator" | "stop" | "strays" | "first" | "shift" | "day" | "drain" | "chunk-reload" | "server-restart") {
   const r = hubV2.resolve();
   const containers = [...r.blocks.values()].filter((b) => /hopper|barrel|chest|dispenser|dropper|shulker_box/.test(b.block.id));
   const cells = (part: RegExp) => containers.filter((b) => part.test(b.instanceId)).map((b) => b.pos);
@@ -431,7 +431,8 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
     actions: load, measure: { containers: stock, items: [shears] },
     expectations: [{ type: "stock-range", item: shears, min: 54, max: 54 }, { type: "no-ground-items" }],
   });
-  const shift = mode === "shift" || mode === "day";
+  const recovery = mode === "chunk-reload" || mode === "server-restart";
+  const shift = mode === "shift" || mode === "day" || recovery;
   const carve = { type: "hold-use", lookAt: [3, 0.5, 0.5], mainHand: mode === "stuck" ? `${shears}[damage=230]` : tool,
     offHand: { item: pumpkin, count: 32 }, partial: [{ item: seeds, count: 1 }, { item: carved, count: 1 }] } as const;
   const topUp = { type: "insert", at: [-1, 3, 2], item: shears, count: 14, stack: 1 } as const;
@@ -441,14 +442,15 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
   return scenario(r, {
     name: `hub2-${mode}`, requires: ["items", "block-updates", "redstone", "fake-player"],
     world: { terrain: "flat", groundY: -20, afkSpot: [0, 0, 0] },
-    durationTicks: mode === "day" ? shiftTicks * 4 : shift ? shiftTicks : mode === "hour" ? 72000 : mode === "storm" ? 2000 : 6000,
+    durationTicks: recovery ? 24000 : mode === "day" ? shiftTicks * 4 : shift ? shiftTicks : mode === "hour" ? 72000 : mode === "storm" ? 2000 : 6000,
     warmupTicks: mode === "hour" || shift ? 0 : 400, sampleEveryTicks: shift ? 6000 : mode === "hour" ? 2400 : 1000,
     placement: "with-updates",
-    ...(mode === "day" ? { service: {
-      everyTicks: shiftTicks,
-      pause: [{ type: "stop-use" }, start, { type: "wait", ticks: 100 }],
+    ...(mode === "day" || recovery ? { service: {
+      everyTicks: recovery ? 12000 : shiftTicks,
+      pause: [{ type: "stop-use" }, start, { type: "wait", ticks: 100 }, ...(recovery ? [{ type: mode }] : [])],
       collect: output, returnBoxesAt: [-2, -1, -1],
-      resume: [...refill, { ...replenish, count: 32 * 64 }, { type: "wait", ticks: 200 }, ...refill, { type: "wait", ticks: 1000 }, start,
+      resume: [...(recovery ? [] : [...refill, { ...replenish, count: 32 * 64 }, { type: "wait" as const, ticks: 200 }, ...refill]),
+        { type: "wait", ticks: 1000 }, start,
         { type: "resume-use", lookAt: carve.lookAt }],
     } as const } : {}),
     actions: [
@@ -473,6 +475,13 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
       ...(mode === "strays" ? [{ type: "stock-range" as const, item: `${carved}@rejects`, min: 30, max: 30, at: "end" as const }] : []),
       ...(mode === "hour" ? [{ type: "stock-range" as const, item: `${box}@output`, min: 12, max: 12, at: "end" as const }] : []),
       ...(shift ? [{ type: "stock-range" as const, item: box, min: 110, max: 110, at: "end" as const }] : []),
+      ...(recovery ? [
+        { type: "shift-range" as const, item: carved, min: 750, max: 750 },
+        { type: "shift-range" as const, item: seeds, min: 3000, max: 3000 },
+        { type: "shift-stock" as const, item: box, counts: [110, 110] },
+        { type: "shift-stock" as const, item: `${seeds}@output`, counts: [capacity, 2 * capacity] },
+        { type: "stock-range" as const, item: `${carved}@rejects`, min: 0, max: 0 },
+      ] : []),
       ...(mode === "day" ? [
         { type: "shift-range" as const, item: carved, min: 15749, max: 15751 },
         { type: "shift-range" as const, item: seeds, min: 62996, max: 63004 },
@@ -495,5 +504,12 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
     ],
   });
 }
+
+/** Release runs the production test first so its result appears in the viewer. */
+export const releaseScenarios = [
+  "hub2-day", "hub2-shift", "hub2-first", "hub2-intake-960", "hub2-drain", "hub2-operator",
+  "hub2-hour", "hub2-stop", "hub2-output-full", "hub2-idle", "hub2-stuck", "hub2-storm",
+  "hub2-paused", "hub2-strays", "hub2-boxes", "hub2-chunk-reload", "hub2-server-restart",
+] as const;
 
 export default hubV2;

@@ -1,4 +1,4 @@
-import { component, mirrored } from "@redstack/core";
+import { M, component, mirrored } from "@redstack/core";
 import { itemFacts, timing } from "@redstack/mechanics";
 import { PulseFeeder, SettleChute } from "./chute.js";
 import { StrayCatcher, WhitelistFilter } from "./item-transport.js";
@@ -40,9 +40,14 @@ export const CarvingCore = component(
     if (filtered) {
       const filter = { path: false, reference: "minecraft:cake", selfFill };
       const north = mirrored(WhitelistFilter);
-      const west = c.add(north, filter).rotated(2).attach("in", player.port("dropsWest"));
-      const down = c.add(WhitelistFilter, filter).attach("in", player.port("dropsDown"));
+      // Keep the filter lock out of quasi-connectivity range of the loader piston.
+      // Its upper face supports the unpowered cake instead (hub2-chunk-reload).
+      const west = c.add(WhitelistFilter, filter).attach("in", player.port("dropsWest"));
+      const down = c.add(WhitelistFilter, { ...filter, sharedCakeFloor: true }).rotated(2).attach("in", player.port("dropsDown"));
       const product = c.add(north, { ...filter, item: "minecraft:carved_pumpkin" }).rotated(2).attach("in", player.port("product"));
+      // Stop the lower wire from climbing onto the product filter.
+      c.block(M.support).at([2, -1, -2]);
+      c.accept("dust-cut", [2, -2, -2], "Keep the seed and product filters electrically separate (hub2-first and hub2-strays).");
       const loader = { boxesReused: true, reference: "minecraft:cake" };
       const seeds = c.add(FastShulkerLoader, { ...loader, sealed: true }).rotated(2).at([0, -5, -1]);
       const carved = c.add(mirrored(ShulkerLoader), { ...loader, compact: true }).rotated(2).at([4, -5, 0]);

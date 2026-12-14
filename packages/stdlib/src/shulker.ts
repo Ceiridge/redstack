@@ -5,9 +5,10 @@ import { referenceSetup } from "./hand-setup.js";
 const SHULKER_SLOTS = 27;
 
 /** A whole cake gives 14 (CakeBlock.getOutputSignal). Unlike a dropper it needs a floor. */
-export function reference14(c: ComponentBuilder, at: Vec3, reference: string, why: string) {
+export function reference14(c: ComponentBuilder, at: Vec3, reference: string, why: string, sharedFloor = false) {
   if (reference === "minecraft:cake") {
-    c.block(M.support).below(c.block(B.of("minecraft:cake", { bites: 0 })).at(at));
+    const cake = c.block(B.of("minecraft:cake", { bites: 0 })).at(at);
+    if (!sharedFloor) c.block(M.support).below(cake);
     return;
   }
   const count = itemsForSignal(14, 9);

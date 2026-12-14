@@ -40,6 +40,33 @@ function filterReserve(reader: ResolvedBlock, filter: ResolvedBlock, input: Dir,
   return 0;
 }
 
+/** A drain lock pulses during transfer. Power beside the cell above a piston can hold it
+ * extended without a neighbor update when the lock releases (Java quasi-connectivity). */
+export function checkFilterPistons(a: ResolvedAssembly): Diagnostic[] {
+  const at: Lookup = (p) => a.blocks.get(key(p));
+  const findings: Diagnostic[] = [];
+  for (const reader of a.blocks.values()) {
+    if (reader.block.id !== "minecraft:comparator" || reader.block.props.mode === "subtract") continue;
+    const d = facing(reader);
+    if (!d) continue;
+    const filter = at(add(reader.pos, DIR_VECTORS[d]));
+    if (filter?.block.id !== HOPPER || !filterReserve(reader, filter, d, at)) continue;
+    const lock = at(add(reader.pos, DIR_VECTORS.down));
+    if (!lock || behaviourOf(lock.block.id)?.class !== "opaque") continue;
+    for (const step of STEPS) {
+      if (step[1] > 0) continue;
+      const piston = at(add(add(lock.pos, step), DIR_VECTORS.down));
+      if (!piston || !/^minecraft:(sticky_)?piston$/.test(piston.block.id)) continue;
+      findings.push({
+        severity: "warning", code: "filter-piston-power", at: piston.pos,
+        instances: [...new Set([piston.instanceId, lock.instanceId, filter.instanceId])],
+        message: `${piston.instanceId}: the filter lock at (${key(lock.pos)}) can keep the piston at (${key(piston.pos)}) extended through quasi-connectivity. Move the lock or piston and test a reload during use.`,
+      });
+    }
+  }
+  return findings;
+}
+
 /** Don't treat a piston clock's moving redstone block as a steady source. */
 function movingBlocks(a: ResolvedAssembly, m?: CheckMechanics): Set<string> {
   const moving = new Set<string>();

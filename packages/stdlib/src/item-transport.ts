@@ -354,9 +354,9 @@ export const WhitelistFilter = component(
     name: "WhitelistFilter",
     description: "Lets only one item kind through at full hopper speed; everything else goes on to junk. Input: in. Outputs: out (the item), junk (the rest).",
     status: "game-tested",
-    params: { item: "minecraft:pumpkin_seeds", filler: "minecraft:cobblestone", reference: "minecraft:cobblestone", out: "down" as Exclude<HopperOut, "south">, junk: "north" as Exclude<HopperOut, "down">, path: true, selfFill: false },
+    params: { item: "minecraft:pumpkin_seeds", filler: "minecraft:cobblestone", reference: "minecraft:cobblestone", out: "down" as Exclude<HopperOut, "south">, junk: "north" as Exclude<HopperOut, "down">, path: true, selfFill: false, sharedCakeFloor: false },
   },
-  (c, { item, filler, reference, out, junk, path: withPath, selfFill }) => {
+  (c, { item, filler, reference, out, junk, path: withPath, selfFill, sharedCakeFloor }) => {
     const name = (id: string) => id.replace(/^minecraft:/, "").replace(/_/g, " ");
     const solid = () => c.materialBlock(M.support);
     const path = withPath ? c.block(B.hopper().outputTo(junk)).at([0, 2, 0]) : undefined;
@@ -372,7 +372,7 @@ export const WhitelistFilter = component(
     c.block(solid()).at([1, -1, 2]);
     c.block(B.comparator("subtract").signalTowards("west")).at([1, 0, 1]);
     c.block(solid()).at([1, -1, 1]);
-    reference14(c, [2, 0, 1], reference, "The comparator unlocks the hopper under the filter only while the filter holds 64.");
+    reference14(c, [2, 0, 1], reference, "The comparator unlocks the hopper under the filter only while the filter holds 64.", sharedCakeFloor);
     if (selfFill) c.note(`Keep the first 320 items pure. The filter fills all five slots with ${name(item)}.`);
     else {
       c.note(`By hand: 63 ${name(item)} in the first slot of this hopper and a full stack of ${name(filler)} in each other slot. It then fits only ${name(item)}: it takes them out of the hopper above and lets everything else go on.`, filter);

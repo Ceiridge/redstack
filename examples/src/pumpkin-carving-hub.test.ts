@@ -13,6 +13,9 @@ describe("carving guides", () => {
   for (const design of [hubV2, carvingStation]) {
     it(`${design.name}: every link reaches a marked block and every setup container has instructions`, () => {
       const a = design.resolve();
+      // The former filter lock powered the space above the seed piston after a reload.
+      assert.equal(a.blocks.get("0,-3,-1")?.block.id, "minecraft:cake");
+      assert.equal(a.blocks.get("1,-3,-1")?.block.props.facing, "west");
       const model = toVizModel(a);
       assert.equal(model.guide?.length, 3);
       const links = model.guide!.flatMap((step) => step.links);

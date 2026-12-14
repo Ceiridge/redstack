@@ -284,5 +284,29 @@ The three breaks took 1,307 ticks each. The 14 production hours exclude these 19
 Fabric measured 0.297 ms/tick on the build and 0.293 ms/tick in `hub-export-day`.
 `hub-export` tested 256 stacks separately. It delivered 15,750 carvings in 252,001 ticks at 0.292 ms/tick.
 
-All 15 release scenarios passed. The settled file kept all five frames and all 520 blocks.
+All 15 release scenarios passed on that revision. The settled file kept all five frames and all 520 blocks.
 Flowing water filled 27 more cells. The [replay commands](../CLI.md#publish-the-carving-builds) use data version 4790.
+
+## Recovery after a reload
+
+**Can the hub still pack seeds after a break?** The four-shift test kept all chunks loaded.
+The recovery tests run two shifts of 12,000 ticks each. The player pauses the hub between shifts.
+One test unloads and reloads all 25 test chunks. The other starts a new Fabric process on the saved world.
+The control keeps the world loaded.
+
+All three tests produced 750 carvings and 3,000 seeds per shift.
+The control delivered two full seed boxes in shift two. Both recovery tests delivered only one.
+The inventory count rose from 110 boxes to 111. Counting production alone missed the fault.
+
+The dispenser held nine boxes. A piston head occupied the cell for the next box.
+The seed filter lock at `(1,-3,-1)` sent power level 1 to the cell above the piston at `(0,-4,-1)`.
+In Java Edition this signal can keep the piston extended until the next block update.
+The `filter-piston-power` check now warns about this layout.
+
+Swapping and mirroring the filters moved the lock away from the piston.
+The piston now supports a whole cake at `(0,-3,-1)`. A solid block at `(2,-1,-2)` keeps the dust lines separate.
+The `dust-cut` here is intentional. The hub now needs 518 blocks. The compact station needs 210.
+
+Both `hub2-chunk-reload` and `hub2-server-restart` delivered 1,728 packed seeds before the break and 3,456 after it.
+The tests accounted for 110 boxes at both boundaries. The 14-hour test repeated the four counts in each column above.
+Fabric measured 0.339 ms/tick on the source build and 0.305 ms/tick on the settled file.

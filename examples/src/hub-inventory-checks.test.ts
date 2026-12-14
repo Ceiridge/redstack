@@ -1,12 +1,27 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { B, type Vec3, checkInventories, key, runChecks } from "@redstack/core";
+import { B, type Vec3, assembly, checkInventories, key, runChecks } from "@redstack/core";
+import { WhitelistFilter } from "@redstack/stdlib";
 import { mechanicsFor } from "@redstack/mechanics";
 import { hubV2 } from "./pumpkin-carving-hub-v2.js";
 
 describe("carving hub: two blocked routes (docs/experiments/carving-hub-v2.md)", () => {
   const hub = hubV2.resolve();
   const mechanics = mechanicsFor(hub.env.minecraft);
+
+  it("finds the old filter lock beside the air above the loader piston in every orientation", () => {
+    for (const rotation of [0, 1, 2, 3]) {
+      const offsets = [[-1, 1], [-1, -1], [1, -1], [1, 1]] as const;
+      const [x, z] = offsets[rotation]!;
+      const a = assembly("filter", (f) => {
+        f.add(WhitelistFilter, { reference: "minecraft:cake", selfFill: true }).at([0, 0, 0]).rotated(rotation);
+        f.block(B.piston().pushing("down")).at([x, -1, z]);
+      }).resolve();
+      const risks = runChecks(a).filter((d) => d.code === "filter-piston-power");
+      assert.deepEqual(risks.map((r) => r.at), [[x, -1, z]]);
+    }
+    assert.ok(!runChecks(hub).some((d) => d.code === "filter-piston-power"));
+  });
 
   it("finds the old box shortcut and both old drains before the first item arrives", () => {
     const blocks = new Map(hub.blocks);

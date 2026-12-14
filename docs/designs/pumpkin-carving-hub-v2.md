@@ -10,10 +10,10 @@ for the built version. The original targets and alternatives follow the review.
 | R1 | Three Fabric runs from (−2,0,0). All three chests opened. Throws and the pause lever worked. One lamp shows the output limit. |
 | R2 | The starter chest feeds both seed filters. No internal container needs calibration. |
 | R3 | Five frames. Three steps link to ten block notes in the viewer. Aim beside the frame to open the output chest. |
-| R4 | 520 blocks in 11 × 14 × 11 cells. The new ring saves 550 cells over the previous ring. |
+| R4 | 518 blocks in 11 × 14 × 11 cells. The new ring saves 550 cells over the previous ring. |
 | R5 | The feeder stops at box 51. The lift retained a box behind a full chest. The idle and pause tests detected no delivery. |
 | R6 | In four shifts the player carved 63,000 pumpkins. The chest received 145 full seed boxes and 36 full carved pumpkin boxes. |
-| R7 | Both stations and both hubs use `CarvingCore`. |
+| R7 | Both stations and both hubs use `CarvingCore`. The seed loader [resumes after a reload or restart](../experiments/carving-hub-v2.md#recovery-after-a-reload). |
 
 ### Operate
 
