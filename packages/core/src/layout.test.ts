@@ -22,6 +22,18 @@ const Pad = component({ name: "Pad" }, (c) => {
 });
 
 describe("solveLayout (pure)", () => {
+  it("trades height for floor space and rejects positions whose reserved headroom exceeds the cap", () => {
+    const choose = (height: number, footprint: number, maxHeight = 3) => solveLayout({
+      fixedBlocks: [[0, 0, 0]], fixedClear: [], links: [],
+      maxSize: [2, maxHeight, 1], weights: { volume: 0, height, footprint },
+      items: [{ id: "part", min: [0, 0, 0], max: [1, 1, 0],
+        options: [{ rotation: 0, shape: { blocks: [[0, 0, 0]], clear: [[0, 1, 0]], ports: new Map() } }] }],
+      evaluate: () => ({ hoppers: 0, cells: [] }),
+    }).placements?.get("part")?.origin;
+    assert.deepEqual(choose(0, 1), [0, 1, 0]);
+    assert.deepEqual(choose(1, 0), [1, 0, 0]);
+    assert.deepEqual(choose(0, 1, 2), [1, 0, 0]);
+  });
   it("places a touching item exactly where the ports meet", () => {
     const sol = solveLayout({
       fixedBlocks: [[0, 0, 0]],

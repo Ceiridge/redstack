@@ -33,7 +33,7 @@ import {
 } from "./geometry.js";
 import { type MaterialChoices, type MaterialSlot, chooseMaterial, isMaterialSlot } from "./materials.js";
 import { type CrosstalkBlock, type CrosstalkWorld, crosstalkAround } from "./crosstalk.js";
-import { type FreeItem, type LayoutEnd, type LayoutLink, type LayoutPlacement, type LayoutSolution, solveLayout } from "./layout.js";
+import { type FreeItem, type LayoutEnd, type LayoutLink, type LayoutPlacement, type LayoutSolution, type LayoutWeights, solveLayout } from "./layout.js";
 import { type HopperCell, type RouteResult, type RoutingWorld, conductsRedstone, dustPoweredCells, hopperSplit, hopperTarget, hopperTree, poweredCells, routeHoppers } from "./routing.js";
 import { M } from "./materials.js";
 import { type WireOptions, routeWire } from "./wiring.js";
@@ -775,8 +775,8 @@ export interface LayoutOptions {
   readonly maxSize?: Vec3;
   readonly maxBlocks?: number;
   readonly maxFrames?: number;
-  /** Objective weights: cost = volume × bounding-box volume + hoppers × routed hoppers (defaults 1 and 5) */
-  readonly weights?: { readonly volume?: number; readonly hoppers?: number };
+  /** Defaults: volume 1, routed hoppers 5, footprint and height 0. */
+  readonly weights?: LayoutWeights;
   /** Default box for free instances' origins */
   readonly within?: { readonly min: Vec3; readonly max: Vec3 };
   /** How far a routed free instance may be from its partner, per axis (default 4) */
@@ -1962,6 +1962,7 @@ export class ComponentBuilder {
     const { maxBlocks, maxSize } = this.#layoutOpts;
     return solveLayout({
       fixedBlocks: allFixed,
+      maxSize,
       fixedClear: [...base.clear].map((k) => k.split(",").map(Number) as unknown as Vec3),
       items,
       links,
@@ -1992,14 +1993,13 @@ export class ComponentBuilder {
         if (routed.some((r) => !r.hoppers && !r.channel)) return undefined;
         const hoppers = routed.flatMap((r) => r.hoppers ?? []);
         const cells = routed.flatMap((r) => r.channel ? [...r.channel.blocks.map((b) => b.pos), ...r.channel.clear] : []);
-        if (maxBlocks !== undefined || maxSize) {
-          const positions = [...allFixed, ...hoppers.map(h => h.pos), ...routed.flatMap(r => r.channel?.blocks.map(b => b.pos) ?? [])];
+        if (maxBlocks !== undefined) {
+          let blocks = allFixed.length + hoppers.length + routed.reduce((n, r) => n + (r.channel?.blocks.length ?? 0), 0);
           for (const [id, p] of placements) {
             const shape = items.find(i => i.id === id)!.options.find(o => o.rotation === p.rotation)!.shape;
-            for (const v of shape.blocks) positions.push(add(p.origin, v));
+            blocks += shape.blocks.length;
           }
-          if (maxBlocks !== undefined && positions.length > maxBlocks) return undefined;
-          if (maxSize?.some((n, i) => Math.max(...positions.map(p => p[i]!)) - Math.min(...positions.map(p => p[i]!)) + 1 > n)) return undefined;
+          if (blocks > maxBlocks) return undefined;
         }
         return { hoppers: hoppers.length, cells: [...hoppers.map((h) => h.pos), ...cells] };
       },

@@ -59,13 +59,21 @@ export interface LayoutPlacement {
   readonly rotation: Rotation;
 }
 
+export interface LayoutWeights {
+  readonly volume?: number;
+  readonly hoppers?: number;
+  readonly footprint?: number;
+  readonly height?: number;
+}
+
 export interface LayoutProblem {
   /** Blocks and reserved cells that are already fixed */
   readonly fixedBlocks: readonly Vec3[];
   readonly fixedClear: readonly Vec3[];
   readonly items: readonly FreeItem[];
   readonly links: readonly LayoutLink[];
-  readonly weights?: { readonly volume?: number; readonly hoppers?: number };
+  readonly weights?: LayoutWeights;
+  readonly maxSize?: Vec3;
   /** How far a routed item may be from its partner (blocks, per axis); default 4 */
   readonly routeRadius?: number;
   /** Search budget; default 5,000 nodes */
@@ -171,6 +179,19 @@ function routeBound(starts: readonly Vec3[], targets: readonly Vec3[]): number {
 export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
   const wV = p.weights?.volume ?? 1;
   const wH = p.weights?.hoppers ?? 5;
+  const wF = p.weights?.footprint ?? 0;
+  const wY = p.weights?.height ?? 0;
+  if (![wV, wH, wF, wY].every(n => Number.isFinite(n) && n >= 0)) throw new Error("Layout weights must be finite and nonnegative.");
+  const score = (b: Box | undefined, hoppers: number) => {
+    const height = b ? b.max[1] - b.min[1] + 1 : 0;
+    return wV * volume(b) + wH * hoppers + wY * height + (height ? wF * volume(b) / height : 0);
+  };
+  const fitsSize = (b?: Box) => !b || !p.maxSize?.some((n, i) => b.max[i]! - b.min[i]! + 1 > n);
+  const includeAir = !!(p.maxSize || wF || wY);
+  const extend = (b: Box | undefined, c: Candidate) => {
+    const blocks = grow(b, c.blocks);
+    return includeAir ? grow(blocks, c.clear) : blocks;
+  };
   const radius = p.routeRadius ?? 4;
   const maxNodes = p.maxNodes ?? 5_000;
 
@@ -183,7 +204,7 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
   };
   for (const b of p.fixedBlocks) inc(blocked, key(b), 1);
   for (const c of p.fixedClear) inc(reserved, key(c), 1);
-  const fixedBox = grow(undefined, p.fixedBlocks);
+  const fixedBox = grow(includeAir ? grow(undefined, p.fixedClear) : undefined, p.fixedBlocks);
 
   const placed = new Map<string, Candidate>();
   const endCells = (e: LayoutEnd): readonly Vec3[] | undefined => ("cells" in e ? e.cells : placed.get(e.item)?.ports.get(e.port));
@@ -307,11 +328,12 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
     const cands: Array<{ c: Candidate; bound: number; box: Box | undefined }> = [];
     for (const c of candidatesFor(item)) {
       if (linkCheck(c) === undefined) continue;
-      cands.push({ c, box: grow(box, c.blocks), bound: 0 });
+      const next = extend(box, c);
+      if (fitsSize(next)) cands.push({ c, box: next, bound: 0 });
     }
     for (const x of cands) {
       placed.set(item.id, x.c);
-      x.bound = wV * volume(x.box) + wH * routeBoundAll();
+      x.bound = score(x.box, routeBoundAll());
       placed.delete(item.id);
     }
     cands.sort((a, b) => a.bound - b.bound);
@@ -331,10 +353,11 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
       const routed = evaluate(placements);
       if (routed) {
         // Exact cost of the routed links so far
-        const v = volume(grow(x.box, routed.cells));
-        const cost = wV * v + wH * routed.hoppers;
+        const bounds = grow(x.box, routed.cells);
+        const v = volume(bounds);
+        const cost = fitsSize(bounds) ? score(bounds, routed.hoppers) : Infinity;
         if (placed.size === order.length) {
-          if (!best || cost < best.cost) best = { cost, volume: v, hoppers: routed.hoppers, placements };
+          if (Number.isFinite(cost) && (!best || cost < best.cost)) best = { cost, volume: v, hoppers: routed.hoppers, placements };
         } else if (!best || cost < best.cost) {
           for (const k of x.c.blockKeys) inc(blocked, k, 1);
           for (const k of x.c.clearKeys) inc(reserved, k, 1);
@@ -376,13 +399,13 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
         placed.clear();
         for (const [id, c] of current) placed.set(id, c);
         let box = fixedBox;
-        for (const c of current.values()) box = grow(box, c.blocks);
+        for (const c of current.values()) box = extend(box, c);
         const cands = candidatesFor(it)
           .filter((c) => linkCheck(c) !== undefined)
           .map((c) => {
             placed.set(it.id, c);
-            const b = grow(box, c.blocks);
-            const bound = wV * volume(b) + wH * routeBoundAll();
+            const b = extend(box, c);
+            const bound = fitsSize(b) ? score(b, routeBoundAll()) : Infinity;
             placed.delete(it.id);
             return { c, b, bound };
           })
@@ -397,8 +420,10 @@ export function solveLayout(p: LayoutProblem): LayoutSolution | LayoutFailure {
           const routed = allowed ? evaluate(placements) : undefined;
           placed.delete(it.id);
           if (!routed) continue;
-          const v = volume(grow(x.b, routed.cells));
-          const cost = wV * v + wH * routed.hoppers;
+          const bounds = grow(x.b, routed.cells);
+          if (!fitsSize(bounds)) continue;
+          const v = volume(bounds);
+          const cost = score(bounds, routed.hoppers);
           if (cost < best.cost) {
             best = { cost, volume: v, hoppers: routed.hoppers, placements };
             chosen = x.c;
