@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type Conversion, type Process, type Quote, type Workshop, evaluatePlan, farmChain, optimizePlan, processingSteps, workshopSeconds } from "./index.js";
+import { type Conversion, type Process, type Quote, type Workshop, evaluatePlan, farmChain, optimizePlan,
+  processingSteps, sizeWorkshop, stationKey, workshopSeconds } from "./index.js";
 
 const farm: Process = { id: "farm", name: "Farm", inputsPerHour: {}, outputsPerHour: { kelp: 900 }, site: { needsPlayerNearby: true } };
 const smoker: Conversion = { id: "smoke", kind: "smoking", inputs: [{ options: ["kelp"], count: 1 }],
@@ -47,12 +48,155 @@ it("limits shared hand time across competing recipes and uses both ingredient al
   }, { stations: {}, handSeconds: { stonecutting: 2 }, playerMinutes: 1 });
   const r = solve(ctx);
   near(r.evaluation.profitPerHour, 300 - 10 - 40);
+  const [labor] = sizeWorkshop([...ctx.processes.values()], r.plan);
+  assert.equal(labor!.station, "player");
+  assert.equal(labor!.jobs.length, 2);
+  assert.equal(labor!.machines, 1);
+  near(labor!.playerMinutes!, 1);
+  near(labor!.utilization, 1 / 60);
   const bad = evaluatePlan({ entries: r.plan.entries.map(e => ({ ...e, count: e.count * 2 })) }, ctx);
   assert.ok(bad.diagnostics.some(d => d.code === "processor-capacity"));
   assert.ok(bad.diagnostics.some(d => d.code === "supply-limit"));
   assert.throws(() => model([hand], {}, { stations: { stonecutting: 1 } }), /needs a player/);
   assert.throws(() => model([hand], {}, { stations: { typo: 1 } }), /Unsupported processor/);
   assert.throws(() => model([hand], {}, { stations: {}, handSeconds: { stonecutting: -1 } }), /cycle time/);
+});
+
+it("sizes each stage of a tag line even when both jobs fit one pooled crafter-hour", () => {
+  const nuggets: Conversion = { ...pack, id: "nuggets", inputs: [{ options: ["ingot"], count: 1 }], outputs: { nugget: 9 } };
+  const tags: Conversion = { ...pack, id: "tags", outputs: { tag: 1 },
+    inputs: [{ options: ["paper"], count: 1 }, { options: ["nugget"], count: 1 }] };
+  const ctx = model([nuggets, tags], {
+    ingot: { buyPrice: 1 }, paper: { buyPrice: 1, maxBuyPerHour: 2646 }, tag: { sellPrice: 2 },
+  }, { stations: { crafting: 1 } });
+  const r = solve(ctx);
+  const [size] = sizeWorkshop([...ctx.processes.values()], r.plan);
+  near(r.evaluation.netItemsPerHour.tag!, 2646);
+  assert.equal(size!.station, "crafting");
+  assert.equal(size!.machines, 2);
+  near(size!.secondsPerHour, 294 * 4 + 2646 * 0.8);
+  near(size!.utilization, size!.secondsPerHour / 7200);
+  assert.ok(size!.jobs.every(j => j.basis === "estimate" && j.machines === 1));
+});
+
+it("combines split runs by setup before rounding and keeps sites, ingredients, quantities and returns separate", () => {
+  const base: Process = { ...farm, id: "a", inputsPerHour: { plank: 3, iron: 1 }, outputsPerHour: { tool: 1 },
+    recipe: { id: "tool", station: "crafting", seconds: 1, basis: "estimate" } };
+  const same = { ...base, id: "b", inputsPerHour: { iron: 1, plank: 3 } };
+  const other = { ...base, id: "c", inputsPerHour: { iron: 1, wood: 3 } };
+  assert.equal(stationKey(base), stationKey(same));
+  assert.notEqual(stationKey(base), stationKey({ ...base, inputsPerHour: { iron: 3, plank: 1 } }));
+  assert.notEqual(stationKey(base), stationKey({ ...base, outputsPerHour: { tool: 1, bottle: 1 } }));
+  const entries = [
+    { processId: "a", siteId: "north", count: 3600.5 },
+    { processId: "b", siteId: "north", count: 3599.5 + 1e-10 },
+    { processId: "c", siteId: "north", count: 0.5 },
+    { processId: "a", siteId: "south", count: 3600.01 },
+    { processId: "c", siteId: "south", count: 0 },
+    { processId: farm.id, siteId: "east", count: 1 },
+  ];
+  const rows = sizeWorkshop([farm, base, same, other], { entries });
+  assert.deepEqual(rows.map(x => [x.siteId, x.machines]), [["north", 3], ["south", 2]]);
+  near(rows[0]!.jobs[0]!.runsPerHour, 7200);
+  near(rows[0]!.utilization, 7200.5 / 10800);
+  assert.throws(() => sizeWorkshop([farm], { entries }), /Unknown process/);
+  assert.throws(() => sizeWorkshop([base], { entries: [{ ...entries[0]!, count: -1 }] }), /run count/);
+});
+
+it("uses a measured per-recipe cycle before the kind rate and keeps yield provenance separate", () => {
+  const w: Workshop = { stations: { crafting: 1 }, seconds: { crafting: 4 },
+    recipeSeconds: { pack: { seconds: 6, ref: "test fixture: 100 runs in 600 s" } } };
+  const ctx = model([{ ...pack, basis: "game-data" }], { dried: { buyPrice: 1 }, block: prices.block }, w);
+  const r = solve(ctx);
+  near(r.evaluation.netItemsPerHour.block!, 600);
+  const job = sizeWorkshop([...ctx.processes.values()], r.plan)[0]!.jobs[0]!;
+  assert.equal(job.basis, "measured");
+  assert.equal(job.ref, "test fixture: 100 runs in 600 s");
+  assert.equal(job.yieldBasis, "game-data");
+  assert.throws(() => model([pack], {}, { ...w, recipeSeconds: { unknown: 2 } }), /Unknown recipe/);
+  assert.throws(() => model([pack], {}, { ...w, recipeSeconds: { pack: 0 } }), /cycle time/);
+  assert.throws(() => model([pack], {}, { ...w, recipeSeconds: { pack: { seconds: 1, ref: " " } } }), /measurement/);
+});
+
+it("charges player time for capped trades only, even when base trades share the same ID", () => {
+  const base: Conversion = { id: "offer", kind: "trading", automatic: false,
+    inputs: [{ options: ["kelp", "dried"], count: 1 }], outputs: { gem: 1 } };
+  const offer = { ...base, maxRunsPerHour: 7 };
+  const market = { gem: { sellPrice: 9 }, dried: { buyPrice: 1 } };
+  const w: Workshop = { stations: {}, playerMinutes: 1, handSeconds: { trading: 2 }, recipeSeconds: { offer: 5 } };
+  const ctx = model([base, offer, { ...base, maxRunsPerHour: 0 }, { ...base, maxRunsPerHour: Infinity }], market, w);
+  const jobs = [...ctx.processes.values()].filter(p => p.recipe);
+  assert.equal(jobs.length, 2);
+  assert.ok(jobs.every(p => p.recipe!.maxRunsPerHour === 7 && p.site.needsPlayerNearby && p.recipe!.basis === "estimate"));
+  const r = solve(ctx);
+  near(r.evaluation.netItemsPerHour.gem!, 7);
+  near(r.evaluation.sites[0]!.processingSeconds!.player!, 35);
+  assert.equal(model([offer], market, { ...w, playerMinutes: 0 }).processes.size, 1);
+  assert.equal(model([offer], market, { ...w, handSeconds: {} }).processes.size, 1);
+  assert.throws(() => model([offer], market, { stations: { trading: 1 } }), /needs a player/);
+});
+
+it("overlaps the last compost insertion with ripening and sizes fractional expected yields", () => {
+  const compost: Conversion = { id: "compost", kind: "composting", automatic: true, basis: "game-mechanic",
+    inputs: [{ options: ["moss"], count: 1 + 6 / 0.65 }], outputs: { meal: 1 } };
+  const market = { moss: { buyPrice: 1 }, meal: { sellPrice: 20 } };
+  const stations = { composting: 1 };
+  const r = solve(model([compost], market, { stations }));
+  near(r.evaluation.netItemsPerHour.meal!, 72000 / (6 / 0.65 * 8 + 20));
+  const slow = solve(model([compost], market, { stations, ticksPerSecond: 15, hopperTicks: 24 }));
+  near(slow.evaluation.netItemsPerHour.meal!, 54000 / (24 * (1 + 6 / 0.65)));
+  assert.throws(() => workshopSeconds({ stations, ticksPerSecond: 0 }), /ticksPerSecond/);
+  assert.throws(() => workshopSeconds({ stations, hopperTicks: NaN }), /hopperTicks/);
+});
+
+it("limits cooking by the slowest of cook, fuel feed and drain, including fuel returns", () => {
+  const quotes = model([smoker, pack], { coal: { buyPrice: 1 }, dried: { sellPrice: 1 } }).quotes;
+  const run = (smelts: number, remainder?: string) => processingSteps([farm], [smoker], [
+    { item: "coal", smelts, remainder }, { item: "coal", smelts, remainder },
+  ], quotes, { stations: { smoking: 1 }, hopperTicks: 60 })[0]!.recipe!;
+  assert.equal(run(8).basis, "game-mechanic");
+  near(run(8).seconds, 5);
+  assert.equal(run(0.5).basis, "estimate");
+  near(run(0.5).seconds, 6);
+  near(run(0.5, "container").seconds, 9);
+  const fuels = [{ item: "coal", smelts: 8 }, { item: "coal", smelts: 8.005 }];
+  assert.equal(processingSteps([farm], [smoker], fuels, quotes, { stations: { smoking: 1 } }).length, 1);
+});
+
+it("scales a continuous smoking and packing line by batch size rather than by final item count", () => {
+  const { quotes } = model([smoker, pack]);
+  const steps = processingSteps([farm], [smoker, pack], [{ item: "coal", smelts: 8 }], quotes, workshop);
+  for (const blocks of [3200, 6400]) {
+    const entries = steps.map(p => ({ processId: p.id, siteId: "factory", count: p.recipe!.id === "pack" ? blocks : 9 * blocks }));
+    const rows = sizeWorkshop(steps, { entries });
+    const line = rows.find(row => row.station === "smoking")!;
+    const presses = rows.find(row => row.station === "crafting")!;
+    assert.equal(line.machines, blocks === 3200 ? 40 : 80);
+    assert.equal(presses.machines, blocks === 3200 ? 4 : 7);
+    near(line.utilization, 1);
+    near(presses.utilization, blocks / (presses.machines * 1000));
+  }
+});
+
+it("cannot start a chain from the return of a fuel that burns for zero fast-furnace ticks", () => {
+  const { quotes } = model([smoker, pack]);
+  const fromReturn = { ...pack, inputs: [{ options: ["bucket"], count: 1 }] };
+  const fuel = { item: "coal", smelts: 0.005, remainder: "bucket" };
+  assert.deepEqual(processingSteps([farm], [smoker, fromReturn], [fuel], quotes, workshop), []);
+});
+
+it("collapses equivalent permutations before the option guard but keeps distinct mixes and their feed rates", () => {
+  const input = { options: ["a", "b", "a"], count: 1 };
+  const recipe = { ...pack, inputs: Array.from({ length: 9 }, () => input) };
+  const ctx = model([recipe], { a: { buyPrice: 1 }, b: { buyPrice: 2 }, block: prices.block }, { stations: { crafting: 1 } });
+  const variants = [...ctx.processes.values()].filter(p => p.recipe);
+  assert.equal(variants.length, 10);
+  near(variants.find(p => p.inputsPerHour.a === 9)!.recipe!.seconds, 3.6);
+  near(variants.find(p => p.inputsPerHour.a === 5)!.recipe!.seconds, 2.2);
+  const many = Array.from({ length: 301 }, (_, i) => `material${i}`);
+  const market = Object.fromEntries(many.map(i => [i, { buyPrice: 1 }]));
+  assert.throws(() => model([{ ...pack, inputs: [{ options: many, count: 1 }] }],
+    { ...market, block: prices.block }, { stations: { crafting: 1 } }), /300 processing options at pack/);
 });
 
 it("caps an installed smoker at the seconds available at its site", () => {
