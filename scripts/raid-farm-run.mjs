@@ -8,16 +8,19 @@
  *   node --env-file=.env scripts/raid-farm-run.mjs long --hours 6            # S5
  *
  * Options: --origin x,y,z (default 4000,100,4000), --amplifiers 1,0,3 (S4/S5: bottle levels in the feeder, cycled),
- * --out file.json (default out/reports/raid-farm-<mode>.json). Sets difficulty hard (the test server runs peaceful)
+ * --out file.json (default out/reports/raid-farm-<mode>.json). --delivery-only skips the per-wave probes.
+ * --replay file.litematic places a settled export strictly. --guide adds the continuous experimental walls.
+ * Sets difficulty hard (the test server runs peaceful)
  * and puts it back afterwards. Needs REDSTACK_RCON_* (and REDSTACK_WORLD_DIR is not needed).
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { FabricCarpetBackend, Rcon, countItemsInSnbt, parseNbt } from "../packages/backend-fabric/dist/index.js";
 import { scenario } from "../packages/testing/dist/index.js";
+import { readSnapshot } from "../packages/nucleation/dist/index.js";
 import * as farm from "../examples/dist/raid-farm.js";
 
 const args = process.argv.slice(2);
@@ -39,7 +42,9 @@ const watchItems = args.includes("--watch-items");
 const log = (m) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
 
 const design = farm[opt("farm", "raidFarmTwoBottles")];
-const r = design.resolve();
+const replay = opt("replay");
+const bytes = replay && readFileSync(replay);
+const r = bytes ? readSnapshot(design.resolve(), bytes) : design.resolve();
 const w = (p) => [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
 const W = (p) => w(p).join(" ");
 const levers = Object.fromEntries(
@@ -79,11 +84,13 @@ const effects = async () => {
   }
   return out;
 };
-async function totals() {
+async function totals(cells = containers) {
   const sum = {};
-  for (const p of containers) for (const [id, n] of countItemsInSnbt(await cmd(`data get block ${W(p)} Items`))) sum[id] = (sum[id] ?? 0) + n;
+  for (const p of cells) for (const [id, n] of countItemsInSnbt(await cmd(`data get block ${W(p)} Items`))) sum[id] = (sum[id] ?? 0) + n;
   return sum;
 }
+const productCells = [...r.blocks.values()].filter(b => b.block.id === "minecraft:chest" && b.instanceId.startsWith("DoubleChest")).map(b => b.pos);
+const activeBoxes = [...r.blocks.values()].filter(b => b.block.id === "minecraft:shulker_box").map(b => b.pos);
 /** The raids in raids.dat (needs REDSTACK_WORLD_DIR): status, waves spawned, omen level, centre, ticks active */
 async function raidState() {
   const dir = process.env.REDSTACK_WORLD_DIR;
@@ -130,7 +137,7 @@ await backend.run(
     warmupTicks: 0,
     sampleEveryTicks: 1,
     repeats: 1,
-    placement: "with-updates",
+    placement: bytes ? "strict" : "with-updates",
     actions: [...leverOn("SpawnDeck"), ...leverOn("DropSorter"), ...leverOn("ComparatorClock")],
     measure: { containers: [], items: [] },
     expectations: [],
@@ -138,12 +145,23 @@ await backend.run(
 );
 
 const report = { mode, origin, farm: r.name, started: new Date().toISOString(), difficulty: "hard", raids: [], notes: [] };
+if (bytes) report.replay = { placement: "strict", sha256: createHash("sha256").update(bytes).digest("hex") };
 const previousDifficulty = /difficulty is (\w+)/i.exec(await cmd("difficulty"))?.[1] ?? "peaceful";
 report.previousDifficulty = previousDifficulty;
 await cmd("difficulty hard");
 report.simulationDistance = 4; // server.properties of the test server
 await cmd("gamerule spawn_mobs false");
-await cmd(`kill @e[type=!minecraft:player]`);
+await cmd(`kill @e[type=!minecraft:player,type=!minecraft:item_frame]`);
+
+// Isolated flight experiment: prevent lateral drift below the pusher.
+if (args.includes("--guide")) {
+  report.guide = true;
+  for (const [a, b] of [[[-5, 4, -5], [-5, 93, 2]], [[-1, 4, -5], [-1, 93, 2]],
+    [[-4, 4, -5], [-2, 93, -5]], [[-4, 4, 2], [-2, 93, 2]]]) {
+    const result = await cmd(`fill ${W(a)} ${W(b)} minecraft:glass keep`);
+    log(result);
+  }
+}
 
 // ---- Empty shulker boxes in the loaders' supply chests (an operator keeps them stocked) ----------------------------
 for (const b of r.blocks.values()) {
@@ -229,8 +247,9 @@ async function watch(maxTicks, step, until) {
       cur.lastDeathAt = now;
     }
     lastAlive = alive;
-    // A raid is over 700 ticks after its last death (victory 40 + celebration 600): the next Raid Omen opens a new record
-    if (cur && !cur.closed && alive === 0 && cur.lastDeathAt !== undefined && now - cur.lastDeathAt > 700 && !eff.raid_omen) cur.closed = true;
+    // At 4,352 ticks the next omen may already be visible after the 640-tick
+    // victory interval. A shorter quiet gap can only be an inter-wave pause.
+    if (cur && !cur.closed && alive === 0 && cur.lastDeathAt !== undefined && now - cur.lastDeathAt > 500) cur.closed = true;
     if (cur) {
       cur.vexes = Math.max(cur.vexes, await count("@e[type=minecraft:vex]"));
       const low = await count(`@e[type=#minecraft:raiders,y=${origin[1] - 40},dy=40]`);
@@ -358,24 +377,36 @@ if (mode === "spawn-kill") {
   for (const p of half2) for (let slot = 0; slot < 27; slot++) await cmd(`item replace block ${W(p)} container.${slot} with minecraft:ominous_bottle[minecraft:ominous_bottle_amplifier=${amplifiers[k++ % amplifiers.length]}] ${mode === "long" ? 5 : 1}`);
   await botReady(true);
   // The omen clock's lever last: the farm starts here
-  const t0 = await gameTime();
   await backendUse(levers.OmenClock);
+  const t0 = await gameTime();
   const before = await totals();
-  const max = mode === "loop" ? periods * 4096 + 2000 : hours * 72_000;
-  const res = await watch(max, mode === "loop" ? 4 : 20, async () => false);
+  const max = mode === "loop" ? periods * farm.raidFarmModel().clock.period + 2000 : Math.round(hours * 72_000);
+  const res = args.includes("--delivery-only") ? await delivery(max) : await watch(max, mode === "loop" ? 4 : 20, async () => false);
   const after = await totals();
   report.ticks = res.ticks;
   report.msPerTick = res.msPerTick;
   report.drops = Object.fromEntries(Object.keys({ ...before, ...after }).map((k2) => [k2, (after[k2] ?? 0) - (before[k2] ?? 0)]).filter(([, v]) => v));
+  report.shipped = await totals(productCells);
+  report.openBoxes = await totals(activeBoxes);
+  log(`Shipped: ${JSON.stringify(report.shipped)}, open: ${JSON.stringify(report.openBoxes)}`);
   report.raids = res.records.map(summarize);
   report.startTick = t0;
-  report.bottlesLeft = (await Promise.all(half2.map(async (p) => countItemsInSnbt(await cmd(`data get block ${W(p)} Items`)).reduce((n, [, c]) => n + c, 0)))).reduce((a, b) => a + b, 0);
+  report.bottlesLeft = after["minecraft:ominous_bottle"] ?? 0;
   report.botInventoryBottles = (/count:\s*(\d+)/.exec(await cmd(`execute if items entity ${BOT} container.* minecraft:ominous_bottle`)) ?? [0, 0])[1];
-  log(`raids: ${report.raids.length}, drops: ${JSON.stringify(report.drops)}, ms/tick ${res.msPerTick.toFixed(3)}`);
+  log(`raids: ${report.deliveryOnly ? "not sampled" : report.raids.length}, drops: ${JSON.stringify(report.drops)}, ms/tick ${res.msPerTick.toFixed(3)}`);
 } else {
   throw new Error(`unknown mode ${mode}`);
 }
 await finish();
+
+async function delivery(max) {
+  report.deliveryOnly = true;
+  const start = await gameTime();
+  const t = Date.now();
+  const ticks = await sprint(max) - start;
+  if (Math.abs(ticks - max) > 2) throw new Error(`Requested ${max} ticks, measured ${ticks}. Check the server sprint.`);
+  return { ticks, records: [], msPerTick: (Date.now() - t) / ticks };
+}
 
 /** The bot flips a lever like a player, then returns */
 async function backendUse(at) {

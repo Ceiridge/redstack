@@ -12,7 +12,7 @@
 import { B, type ItemSlot, type Vec3, assembly } from "@redstack/core";
 import { Chest, ComparatorClock } from "@redstack/stdlib";
 import { type Action, type Scenario, scenario } from "@redstack/testing";
-import { DropSorter, raidFarmModel } from "./raid-farm.js";
+import { DropSorter, raidDelivery } from "./raid-farm.js";
 
 /** Per hour, 1.5 times what the farm delivers (model: 141 totems, 114 saddles, 791 redstone, 141 banners …) */
 const MIX: Readonly<Record<string, number>> = {
@@ -50,9 +50,9 @@ export function stockCount(item: string): number {
  * above the input hopper holds `STOCK` (for mc-tick, which cannot spawn items).
  */
 export function sorterBench(stocked = false) {
-  const model = raidFarmModel();
+  const { delivery } = raidDelivery();
   return assembly(stocked ? "raid-sorter-stocked" : "raid-sorter-bench", (f) => {
-    const s = f.add(DropSorter, { perRaid: model.perRaid, raidsPerHour: model.raidsPerHour, trash: stocked ? "chest" : "lava" }).at([0, 0, 0]);
+    const s = f.add(DropSorter, { delivery, trash: stocked ? "chest" : "lava" }).at([0, 0, 0]);
     // A single chest: the cell east of it carries the sorter's re-fire repeater
     f.add(Chest).attach("in", s.port("unstackables"));
     f.add(Chest).attach("in", s.port("redstone"));

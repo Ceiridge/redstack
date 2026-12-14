@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { runChecks } from "@redstack/core";
+import { analyzeFlow, requiredInputs } from "@redstack/flow";
+import { raidPrinciple } from "@redstack/mechanics";
 import { registry } from "@redstack/nucleation";
 import {
   DECK_Y, FALL, PLAYER, RAID_RULES, fallDamage, hardRaid, raidCycle, raidFarmModel, raidFarmOneBottle, raidFarmRedstoneChest,
-  openHoppers, raidFarmTwoBottles, raidSpawnCells, spawnSearchMiss,
+  fullGuide, openDrop, openHoppers, raidFarmTwoBottles, raidSpawnCells, shortGuide, spawnSearchMiss,
 } from "./raid-farm.js";
 
 describe("raid farm", () => {
@@ -32,11 +34,31 @@ describe("raid farm", () => {
   });
 
   it("leaves the strip as the only place a raider can spawn on and no hopper open to falling drops, in every candidate", () => {
-    for (const farm of [raidFarmTwoBottles, raidFarmOneBottle, raidFarmRedstoneChest]) {
+    for (const farm of [raidFarmTwoBottles, raidFarmOneBottle, raidFarmRedstoneChest, shortGuide, openDrop]) {
       const r = farm.resolve();
       assert.deepEqual(raidSpawnCells(r), [-3, -2, -1, 0].map((z) => [-2, DECK_Y + 1, z]));
       assert.deepEqual(openHoppers(r), []);
       assert.deepEqual(runChecks(r, { registry }).filter((d) => d.severity === "error"), []);
+    }
+  });
+
+  it("contains the whole drop from the derived strip to the pen and links all controls and inventories", () => {
+    const r = fullGuide.resolve();
+    const plan = raidPrinciple();
+    assert.equal(r.blocks.size - openDrop.resolve().blocks.size, plan.glass);
+    for (let y = plan.deck - 1; y > 3; y -= 2) {
+      for (let x = -5; x <= -1; x++) for (let z = -5; z <= 2; z++) {
+        const side = x === -5 || x === -1, end = z === -5 || z === 2;
+        const cell = r.blocks.get([x, y, z].join());
+        if (side !== end) assert.equal(cell?.block.id, "minecraft:glass");
+        if (!side && !end) assert.equal(cell, undefined);
+      }
+    }
+    const notes = r.instances.get(r.name)!.template.locatedNotes!.filter(n => n.step);
+    assert.equal(new Set(notes.map(n => n.step!.index)).size, 3);
+    assert.ok(notes.every(n => r.blocks.has(n.at.join())));
+    for (const b of r.blocks.values()) if (b.block.items?.length || b.block.id === "minecraft:lever") {
+      assert.ok(notes.some(n => n.at.join() === b.pos.join()));
     }
   });
 
@@ -48,5 +70,18 @@ describe("raid farm", () => {
     const second = m.clock.period / 2 + m.cycle.omenAfterPulse;
     assert.ok(second > RAID_RULES.raidOmenTicks);
     assert.ok(second + RAID_RULES.raidOmenTicks < m.cycle.lastDeathMean - m.cycle.waveMean);
+  });
+
+  it("prices packed inventory and bottles from the same interval, excluding loose and unfinished items", () => {
+    const r = raidFarmTwoBottles.resolve();
+    const flow = analyzeFlow(r);
+    for (const [id, count] of [["totem_of_undying", 389], ["saddle", 313], ["redstone", 1728]] as const) {
+      assert.ok(Math.abs(flow.storedPerHour[`minecraft:${id}`]! * 216001 / 72000 - count) < 1e-6);
+    }
+    assert.ok(Math.abs(requiredInputs(flow)["minecraft:ominous_bottle"]! * 216001 / 72000 - 100) < 1e-6);
+    assert.ok(r.instances.get(r.name)!.template.datasheet!.every(d => d.basis === "measured"));
+    const open = openDrop.resolve();
+    assert.ok(open.instances.get(open.name)!.template.datasheet!.every(d => d.basis !== "measured"));
+    assert.equal(analyzeFlow(open).storedPerHour["minecraft:totem_of_undying"], 59);
   });
 });

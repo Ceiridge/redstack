@@ -1,5 +1,8 @@
 # Raid farm on Fabric (2026-12-13)
 
+**Current build:** [45 glass rings](#packed-output-with-glass-rings).
+Use that section for production rates. Earlier runs explain the design changes.
+
 **Question:** Does the raid farm of [designs/raid-farm.md](../designs/raid-farm.md) work as its model says? Raiders
 must spawn only on the strip, all must die in the drop, the player must drink a dropped bottle with a held
 right-click, and the sorter must split the drops.
@@ -258,3 +261,109 @@ lowest blocks of the base north and south of the floor (x −4, z −7 and x −
 also checks the new clock: 5 raids (ids 68–72) started exactly 4,352 ticks apart, each with 8 waves and a victory
 (omen levels 1→2 up to 3→4), 11 bottles in 22,480 ticks; **32 of 40 totems**, 32 saddles. **The cause is open.** Next experiment: log every evoker's position and motion from the deck down at Raid Omen V, and
 compare with Bad Omen II.
+
+## Mixed bottles on Hard: separate collection from delivery (2026-12-14)
+
+The first three 72,009-tick runs each used 34 bottles. The watcher saw 128 evokers
+per run. Its record count merged successive raids when it missed the quiet interval.
+The inventory reader also missed `item: {id: "minecraft:totem_of_undying"}` inside
+packed boxes. In Java 26.3 the default count of one can be absent. At the third
+site a direct check found 39 packed totems and 61 elsewhere. A banner in the
+loader prevented a full comparator signal. Discard the original delivery rates.
+
+Hypothesis: separating the falling raiders from the village and the transport
+will also keep stray items out of the loader. Alternate the open drop with full
+glass walls at X −5 and −1, Z −5 and 2, from Y 4 to 93. Use a fresh site for
+each run, Hard, two bottles per cycle, amplifiers 0–4 in rotation. Sprint one
+hour from startup. Read all inventories, finished output chests and both active
+boxes separately. Each run took 72,001 ticks and consumed 34 bottles.
+Use `--farm openDrop` for the control. Add `--guide` for continuous walls.
+
+| Site X=Z | Walls | Totems in farm | Packed totems | Packed saddles | Redstone in active box | Wrong items in active totem box |
+|---:|---|---:|---:|---:|---:|---|
+| 7800 | No | 102 | 41 | 40 | 626 | 1 banner |
+| 8100 | Yes | 128 | 119 | 97 | 677 | None |
+| 8400 | No | 98 | 39 | 42 | 608 | 2 banners |
+| 8700 | Yes | 128 | 117 | 99 | 735 | None |
+| 9000 | No | 107 | 97 | 92 | 593 | 1 gunpowder |
+| 9300 | Yes | 128 | 120 | 96 | 717 | None |
+
+With walls the chests held 118.7 ± 1.5 totems (sample SD) in eight finished
+boxes per run. No redstone box was full yet. Without walls the chests held
+59 ± 32.9 totems. This isolates an effective fix. It does not establish why
+the initial drift increases at higher omen levels.
+
+## Packed output with glass rings
+
+The continuous walls took 2,754 blocks including the farm. A raider cannot
+fit through a one-block gap. Can alternate glass rings contain the fall?
+Can we also stop the guide after the first twelve blocks?
+
+`compare raid-farm#openDrop raid-farm#shortGuide raid-farm` gives 774, 882
+and 1,584 blocks. All fit in 23 × 123 × 18. The first two are controls.
+Alternate the two guides for one hour per fresh site:
+
+| X=Z | Rings | Totems in farm | Packed totems | Packed saddles | Banners in active box |
+|---:|---:|---:|---:|---:|---:|
+| 9700 | 6 | 111 | 56 | 52 | 1 |
+| 10000 | 45 | 128 | 120 | 96 | 0 |
+| 10300 | 6 | 120 | 72 | 63 | 1 |
+| 10600 | 45 | 128 | 120 | 96 | 0 |
+
+Six rings still let banners block the loader. Use 45 rings from Y 93
+down to Y 5 relative to the bed. The shaft stays clear. This saves 1,170
+blocks compared with solid walls.
+
+### Three independent cold starts
+
+Export the farm with Fabric settlement and data version 4790. Use the exact
+export for strict placement. Test at fresh sites with X=Z at 11100, 11400
+and 11700. The first export had SHA-256
+`4ee332316695ba2e695f58f7a72660c16c68b128ab72ae23f1ac4eead488774a`.
+After editing the operator notes, compare both snapshots. The 1,584 blocks,
+their states and inventories, and all nine frames matched.
+
+```sh
+pnpm build
+pnpm redstack all raid-farm --data-version 4790 --settle -o out/raid-farm-hard-45r.litematic
+node --env-file=.env scripts/raid-farm-run.mjs long --hours 3 --origin 11100,100,11100 --amplifiers 0,1,2,3,4 --delivery-only --replay out/raid-farm-hard-45r.litematic --out out/raid-packed-1.json
+```
+
+Repeat with two more origins and separate report paths. Use the same export
+for all runs. Check its hash, shipment totals, clock consumption and spread:
+
+```sh
+node scripts/raid-delivery.mjs out/raid-farm-hard-45r.litematic out/raid-packed-1.json out/raid-packed-2.json out/raid-packed-3.json
+```
+
+Each run took 216,001 ticks, used 100 bottles and delivered **27 complete
+boxes**. Only `shipped` counts as saleable here. `openBoxes` shows the
+unfinished boxes. `drops` includes items in transit. The fast probe skips
+wave sampling. Its wall time per tick includes the control connection.
+
+| X=Z | Packed totems / saddles / dust | Open boxes: same order | All containers: net change |
+|---:|---|---|---|
+| 11100 | 389 / 313 / 1,728 | 3 / 5 / 492 | 393 / 319 / 2,227 |
+| 11400 | 389 / 313 / 1,728 | 2 / 1 / 487 | 392 / 315 / 2,215 |
+| 11700 | 389 / 313 / 1,728 | 1 / 3 / 547 | 391 / 317 / 2,275 |
+
+Packed means per game hour: **129.67 totems, 104.33 saddles, 576 dust**.
+The sample SD was zero for each packed count. The total totem count varied:
+392 ± 1 over three hours. Box boundaries hide variation. A longer shift can
+finish another redstone box. `raidDelivery()` uses only the finished boxes
+and the 33.33 bottles/h from this test. `raidFarmModel()` keeps the ideal
+wave rates for sizing. Other options use estimates.
+
+### Sale sensitivity
+
+```sh
+pnpm redstack find raid-farm --assume ominous_bottle=1100@34 --sell totem_of_undying=18500@130
+```
+
+Use `combined` for the installed farm. At 1,122 per bottle after tax,
+1,500 per saddle and 150 per dust, the shop alone gives **302,749/h**.
+If buyers take every packed totem at 18,500–18,900, the estimate rises to
+**2,604,321–2,656,188/h**. At 120 sales/h it falls to 2,432,749–2,480,749/h
+with the shop taking the rest. At 18,500, 48 premium sales/h beat the
+paper shuttle's 1,137,780/h. These are operating projections at 20 TPS.
+The capture does not establish sustained orders or bottle supply.

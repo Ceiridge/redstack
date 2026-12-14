@@ -9,80 +9,18 @@
  *
  * Coordinates: the bed head (the raid centre) is the origin, x east, y up, z south.
  *
- * Status: draft. Nothing here has run in game. The brief lists what the static model relies on and the Fabric
- * scenarios that must confirm it.
+ * Fabric trials and collection losses: docs/experiments/raid-farm.md.
  */
 
 import { B, M, type Assembly, type ResolvedAssembly, type Vec3, assembly, component } from "@redstack/core";
-import { blockFacts } from "@redstack/mechanics";
+export { RAID_RULES, hardRaid, raidCycle, fallTicks, fallDamage, spawnAttemptChance, spawnSearchMiss, type CycleModel, type RaidCounts } from "@redstack/mechanics";
+import { blockFacts, hardRaid, raidCycle, RAID_RULES, type RaidCounts } from "@redstack/mechanics";
 import { ComparatorClock, DoubleChest, ItemFilter, PulseFeeder, TorchClock, loadProduct, torchClockPeriod } from "@redstack/stdlib";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Game rules (26.3 jar: Raid, Raids, Raid$RaiderType, BadOmenMobEffect, loot tables). See the brief for the bytecode
 // each number comes from.
 // ---------------------------------------------------------------------------------------------------------------
-
-export const RAID_RULES = {
-  /** Raid Omen lasts 600 ticks; the raid is created when it ends */
-  raidOmenTicks: 600,
-  /** A new raid waits 300 ticks (raidCooldownTicks) before the first wave */
-  firstWaveTicks: 300,
-  /** After the last raider of a wave dies: one tick to set the cooldown, then 300 */
-  waveGapTicks: 301,
-  /** 40 ticks after the last death the raid is a victory, 600 ticks later it is removed */
-  victoryTicks: 40,
-  celebrationTicks: 600,
-  /** Drinking an ominous bottle (default drink, 1.6 s) */
-  drinkTicks: 32,
-  /** Spawn search: 32 × (0.22 × ⌊cooldown / 20⌋ − 0.24) blocks from the centre; ±96 Y from the centre */
-  spawnHeightLimit: 96,
-  /** Raiders farther than 112 blocks from the centre leave the raid */
-  leaveDistance: 112,
-} as const;
-
-/** Raiders per wave before bonus spawns (Raid$RaiderType, index = wave 1–7; the bonus wave uses index 7) */
-const WAVE_TABLE = {
-  vindicator: [0, 0, 2, 0, 1, 4, 2, 5],
-  evoker: [0, 0, 0, 0, 0, 1, 1, 2],
-  pillager: [0, 4, 3, 3, 4, 4, 4, 2],
-  witch: [0, 0, 0, 0, 3, 0, 0, 1],
-  ravager: [0, 0, 0, 1, 0, 1, 0, 2],
-} as const;
-
-export interface RaidCounts {
-  readonly waves: number;
-  readonly evokers: number;
-  readonly ravagers: number;
-  readonly witches: number;
-  readonly pillagers: number;
-  readonly vindicators: number;
-}
-
-/**
- * Expected raiders of one raid on Hard (Raid.spawnGroup, getPotentialBonusSpawns): 7 waves, an 8th with omen II or
- * more. Bonus spawns on Hard: vindicators and pillagers nextInt(3) per wave, witches nextInt(2) in waves 3 and 5+,
- * ravagers nextInt(2) in the bonus wave. Riders: in wave 5 each ravager carries a pillager; from wave 7 the first
- * ravager of a wave carries an evoker, the others a vindicator.
- */
-export function hardRaid(bonusWave: boolean): RaidCounts {
-  const waves = bonusWave ? 8 : 7;
-  const total = { evokers: 0, ravagers: 0, witches: 0, pillagers: 0, vindicators: 0 };
-  for (let wave = 1; wave <= waves; wave++) {
-    const i = Math.min(wave, 7);
-    const bonus = wave === 8;
-    const ravagers = WAVE_TABLE.ravager[i]! + (bonus ? 0.5 : 0);
-    total.ravagers += ravagers;
-    total.evokers += WAVE_TABLE.evoker[i]!;
-    total.witches += WAVE_TABLE.witch[i]! + (wave > 2 && wave !== 4 ? 0.5 : 0);
-    total.pillagers += WAVE_TABLE.pillager[i]! + 1 + (wave === 5 ? ravagers : 0);
-    total.vindicators += WAVE_TABLE.vindicator[i]! + 1;
-    if (wave >= 7 && ravagers > 0) {
-      total.evokers += 1;
-      total.vindicators += ravagers - 1;
-    }
-  }
-  return { waves, ...total };
-}
 
 /**
  * What one raid drops without a player kill (loot tables): a totem per evoker, a saddle per ravager, a witch's 4–8
@@ -106,115 +44,12 @@ export function raidDrops(c: RaidCounts): Readonly<Record<string, number>> {
   };
 }
 
-/** Game ticks to fall `blocks` from rest (LivingEntity.travel: v = (v − 0.08) × 0.98 each tick) */
-export function fallTicks(blocks: number): number {
-  let v = 0;
-  let fallen = 0;
-  let t = 0;
-  while (fallen < blocks) {
-    v = (v - 0.08) * 0.98;
-    fallen -= v;
-    t++;
-  }
-  return t;
-}
-
-/** Fall damage (LivingEntity.calculateFallDamage): ⌈distance − 3⌉; passengers take the same (Entity.propagateFallToPassengers) */
-export function fallDamage(blocks: number): number {
-  return Math.ceil(blocks - 3);
-}
-
-export interface CycleModel {
-  /** Clock pulse → bottle in the player's hand → drunk → Raid Omen */
-  readonly omenAfterPulse: number;
-  /** Spawn → death of one wave: waiting for the pusher, then the fall */
-  readonly waveMean: number;
-  readonly waveWorst: number;
-  /** Raid Omen → last death of the raid */
-  readonly lastDeathMean: number;
-  readonly lastDeathWorst: number;
-  /** The shortest clock period: the next Raid Omen may have to wait until the old raid is removed (+ 642 ticks) */
-  readonly minPeriod: number;
-}
-
-/**
- * Cycle of one raid (assumptions in the brief): the bottle drops 4 ticks after the pulse, lands on the player's head
- * at once, the held right-click (every 4 ticks) starts drinking. Every wave spawns on the strip; the pusher takes
- * one period at most (a raider that landed on top of another, two). The fall takes `fallTicks(fall)`.
- */
-export function raidCycle(waves: number, pushPeriod: number, fall: number): CycleModel {
-  const r = RAID_RULES;
-  const omenAfterPulse = 4 + 4 + r.drinkTicks + 1;
-  const f = fallTicks(fall) + 2;
-  const waveMean = pushPeriod / 2 + f;
-  const waveWorst = 2 * pushPeriod + f;
-  const lastDeath = (w: number) => r.raidOmenTicks + r.firstWaveTicks + (waves - 1) * (w + r.waveGapTicks) + w;
-  const lastDeathWorst = lastDeath(waveWorst);
-  return {
-    omenAfterPulse,
-    waveMean,
-    waveWorst,
-    lastDeathMean: lastDeath(waveMean),
-    lastDeathWorst,
-    // A Bad Omen turns into Raid Omen only if the raid at the player's place is below omen level 5
-    // (BadOmenMobEffect), and a raid stays 40 + 600 ticks after its last death. A raid that the second bottle took to
-    // level 5 therefore holds back the next one until it is removed (Fabric: 4,272–4,360 ticks from start to start
-    // with a 4,096 clock; each such raid pushed the next later). The clock must be at least that long on average;
-    // a slow raid then only delays the next once.
-    minPeriod: lastDeath(waveMean) + r.victoryTicks + r.celebrationTicks + 2,
-  };
-}
-
 /** Clock period of a torch clock divided by `stages` copper bulbs: base × 2^stages */
 export function omenClock(minPeriod: number, stages = 6): { base: number; period: number } {
   for (let base = 12; ; base += 4) {
     const actual = torchClockPeriod(base);
     if (actual * 2 ** stages >= minPeriod) return { base: actual, period: actual * 2 ** stages };
   }
-}
-
-/**
- * Raid.findRandomSpawnPos, one attempt: with i = ⌊cooldown / 20⌋ and f = 0.22·i − 0.24 (floats), the column is
- * centre + ⌊32·f·cos a⌋ + nextInt(3)·⌊f⌋ (x) and the same with sin (z). Returns the chance that an attempt at angle
- * `a` hits one of `cells` (x, z relative to the centre), over the 3 × 3 jitter choices.
- */
-export function spawnAttemptChance(cells: ReadonlyArray<readonly [number, number]>, cooldown: number, a: number): number {
-  const i = Math.floor(cooldown / 20);
-  const f = Math.fround(Math.fround(0.22 * i) - 0.24);
-  const r = Math.fround(32 * f);
-  const step = Math.floor(f);
-  const set = new Set(cells.map(([x, z]) => `${x},${z}`));
-  let hits = 0;
-  for (let jx = 0; jx < 3; jx++) {
-    for (let jz = 0; jz < 3; jz++) {
-      const x = Math.floor(Math.fround(Math.cos(a)) * r) + jx * step;
-      const z = Math.floor(Math.fround(Math.sin(a)) * r) + jz * step;
-      if (set.has(`${x},${z}`)) hits++;
-    }
-  }
-  return hits / 9;
-}
-
-/**
- * Chance that the wave's spawn search misses `cells` in every call while the cooldown runs (Raid.tick: a call of 8
- * attempts every 5 ticks from 300 down to 5, angles a0 + k·π/8 with a random a0), i.e. the raid finds no spawn place
- * there; `firstHitCooldown`: the cooldown value of the first call that can hit them.
- */
-export function spawnSearchMiss(cells: ReadonlyArray<readonly [number, number]>, steps = 720): { miss: number; firstHitCooldown?: number } {
-  let miss = 1;
-  let firstHitCooldown: number | undefined;
-  for (let cooldown = 300; cooldown >= 5; cooldown -= 5) {
-    let callMiss = 0;
-    for (let s = 0; s < steps; s++) {
-      const a0 = (2 * Math.PI * s) / steps;
-      let m = 1;
-      for (let k = 0; k < 8; k++) m *= 1 - spawnAttemptChance(cells, cooldown, a0 + (Math.PI * k) / 8);
-      callMiss += m / steps;
-    }
-    if (callMiss < 1 - 1e-9 && firstHitCooldown === undefined) firstHitCooldown = cooldown;
-    miss *= callMiss;
-  }
-  return firstHitCooldown === undefined ? { miss } : { miss, firstHitCooldown };
 }
 
 /** Full blocks a ravager cannot spawn on: glass and leaves (never), light 14 or more, magma and ice (other mobs only) */
@@ -296,9 +131,9 @@ export const SpawnDeck = component(
     name: "SpawnDeck",
     description: "Obsidian strip where raiders spawn, a slime pusher that flings them into the drop, a glass catch wall.",
     status: "draft",
-    params: { pushPeriod: 20, fall: FALL },
+    params: { pushPeriod: 20, fall: FALL, rings: 0 },
   },
-  (c, { pushPeriod, fall }) => {
+  (c, { pushPeriod, fall, rings }) => {
     const obsidian = () => B.of("minecraft:obsidian");
     const strip = [-3, -2, -1, 0].map((z) => c.block(obsidian()).at([0, 0, z]));
     // The slime row moves at body height (y 2), over an obsidian floor (y 1) that leaves no room to stand: it hits
@@ -356,7 +191,15 @@ export const SpawnDeck = component(
       }
     }
 
-    // Spawn cells and the drop, two wide, down to the hopper floor
+    // Keep falling raiders inside the drop. The one-block gaps are shorter than a raider.
+    if (!Number.isInteger(rings) || rings < 0 || rings > 45) throw new Error("Specify 0–45 glass rings above the village.");
+    for (let i = 0; i < rings; i++) {
+      const y = -1 - 2 * i;
+      for (const x of [-3, 1]) for (let z = -4; z <= 1; z++) c.block(M.window).at([x, y, z]);
+      for (const z of [-5, 2]) for (let x = -2; x <= 0; x++) c.block(M.window).at([x, y, z]);
+    }
+
+    // Spawn cells and the drop down to the hopper floor
     const clear: Vec3[] = [];
     for (const z of [-3, -2, -1, 0]) for (let y = 1; y <= 4; y++) if (y !== 2) clear.push([0, y, z]);
     for (let y = 4; y >= -(fall - 1); y--) for (const x of [-2, -1, 0]) for (let z = -4; z <= 1; z++) if (y < 0 || x < 0) clear.push([x, y, z]);
@@ -431,9 +274,9 @@ export const DropSorter = component(
     name: "DropSorter",
     description: "Splits raid drops, one per 24 ticks: unstackables south, redstone down, the rest into lava.",
     status: "game-tested",
-    params: { perRaid: {} as Readonly<Record<string, number>>, raidsPerHour: 0, trash: "lava" as "lava" | "chest" },
+    params: { delivery: {} as Readonly<Record<string, number>>, measured: false, trash: "lava" as "lava" | "chest" },
   },
-  (c, { perRaid, raidsPerHour, trash: sink }) => {
+  (c, { delivery, measured, trash: sink }) => {
     const support = () => c.materialBlock(M.support);
     const wire = (p: Vec3, sides: Record<string, string>, under = true) => {
       c.block(B.of("minecraft:redstone_wire", { north: "none", east: "none", south: "none", west: "none", power: 0, ...sides })).at(p);
@@ -556,12 +399,9 @@ export const DropSorter = component(
     c.input("clock", trash, { kind: "signal", description: "pulses fire the trash dropper" });
     c.output("unstackables", s.neighbor("south"));
     void input;
-    const unstackable = ["minecraft:totem_of_undying", "minecraft:saddle"];
-    for (const [item, n] of Object.entries(perRaid)) {
-      if (unstackable.includes(item)) c.produces("unstackables", item, n * raidsPerHour, "game-mechanic", "per raid × raids per hour (docs/designs/raid-farm.md)");
+    for (const [item, n] of Object.entries(delivery)) {
+      c.produces(item === "minecraft:redstone" ? "line" : "unstackables", item, n, measured ? "measured" : "estimate", DELIVERY_NOTE);
     }
-    const redstone = perRaid["minecraft:redstone"] ?? 0;
-    c.produces("line", "minecraft:redstone", redstone * raidsPerHour, "game-mechanic", "4–8 per witch");
     c.note(`Hand-laid logic, tested on Fabric (docs/experiments/raid-farm.md): change no block of it. The filter's placeholders are ${FILLER}.`);
   },
 );
@@ -637,15 +477,15 @@ export const OmenClock = component(
  * feet. Port `hand` (items in): the head cell.
  */
 export const AfkDrinker = component(
-  { name: "AfkDrinker", description: "AFK player holding right-click with one empty slot: drinks what lands on the head.", status: "game-tested", params: { item: "minecraft:ominous_bottle", perHour: 0 } },
-  (c, { item, perHour }) => {
+  { name: "AfkDrinker", description: "AFK player holding right-click with one empty slot: drinks what lands on the head.", status: "game-tested", params: { item: "minecraft:ominous_bottle", perHour: 0, measured: false } },
+  (c, { item, perHour, measured }) => {
     c.block(M.accent).at([0, -1, 0]);
     c.keepClear([0, 0, 0], [0, 1, 0]);
     // Look at this glass: no block interaction, so the held click uses the item in hand
     c.block(M.window).at([1, 1, 0]);
     c.viewpoint([0, 0, 0], "player");
     c.input("hand", [0, 1, 0], { item, description: `${item} dropped onto the head goes into the empty selected slot` });
-    c.consumes(item, perHour, "game-mechanic", "one per bottle dropped", { port: "hand" });
+    c.consumes(item, perHour, measured ? "measured" : "game-mechanic", measured ? DELIVERY_NOTE : "one per bottle dropped", { port: "hand" });
     c.note("Stand here, look at the glass in front of you and hold right-click. Selected hotbar slot empty, every other slot a full stack, offhand empty.", [0, 0, 0]);
   },
 );
@@ -659,9 +499,11 @@ export interface RaidFarmOptions {
   readonly levelOneShare: number;
   /** Pusher period (game ticks) */
   readonly pushPeriod: number;
+  readonly rings: number;
 }
 
-export const DEFAULT_RAID_FARM: RaidFarmOptions = { bottlesPerRaid: 2, redstone: "shulkers", levelOneShare: 0.2, pushPeriod: 20 };
+export const DEFAULT_RAID_FARM: RaidFarmOptions = { bottlesPerRaid: 2, redstone: "shulkers", levelOneShare: 0.2, pushPeriod: 20, rings: 45 };
+const DELIVERY_NOTE = "Hard, packed output only. Fabric: 3 × 216,001 ticks with 45 rings and two bottles. Other builds use estimates from the guide trials. See docs/experiments/raid-farm.md.";
 
 /** Expected drops per raid and the clock for these options */
 export function raidFarmModel(o: RaidFarmOptions = DEFAULT_RAID_FARM) {
@@ -675,13 +517,32 @@ export function raidFarmModel(o: RaidFarmOptions = DEFAULT_RAID_FARM) {
   return { perRaid, cycle, clock, raidsPerHour: 72_000 / clock.period, bottlesPerHour: (o.bottlesPerRaid * 72_000) / clock.period };
 }
 
+/** Use finished boxes for sales. Keep ideal wave loot for sizing the loaders. */
+export function raidDelivery(o: RaidFarmOptions = DEFAULT_RAID_FARM) {
+  const measured = o.rings === 45 && o.bottlesPerRaid === 2 && o.pushPeriod === 20 && o.redstone === "shulkers";
+  const model = raidFarmModel(o);
+  const reference = raidFarmModel();
+  const perHour = 72_000 / 216_001;
+  const packed: Record<string, number> = { "minecraft:totem_of_undying": 389, "minecraft:saddle": 313, "minecraft:redstone": 1728 };
+  const delivery: Record<string, number> = {};
+  for (const [item, n] of Object.entries(packed)) {
+    // Short and open guides blocked the loader. Do not extrapolate a complete
+    // redstone box from loose dust in a one-hour trial.
+    const observed = o.rings === 45 ? n * perHour :
+      item === "minecraft:totem_of_undying" ? (o.rings === 6 ? 64 : 59) :
+      item === "minecraft:saddle" ? (o.rings === 6 ? 57.5 : 58) : 0;
+    delivery[item] = observed * (model.perRaid[item]! / reference.perRaid[item]!) * (model.raidsPerHour / reference.raidsPerHour);
+  }
+  return { delivery, measured, bottles: measured ? 100 * perHour : model.bottlesPerHour };
+}
+
 /**
  * The farm. Spawn-proofing by construction: a build finds the top blocks raiders could spawn on besides the strip
  * (`raidSpawnCells`) and the next one puts a glass cap on each.
  */
 export function raidFarm(options: Partial<RaidFarmOptions> = {}): Assembly {
   const o = { ...DEFAULT_RAID_FARM, ...options };
-  const name = `raid-farm-${o.bottlesPerRaid}b-${o.redstone}`;
+  const name = `raid-farm-${o.bottlesPerRaid}b-${o.redstone}${o.rings ? `-${o.rings}r` : ""}`;
   // Caps change where the router lays wires, which can bare another top: repeat until nothing new appears
   let caps: Vec3[] = [];
   for (let round = 0; round < 4; round++) {
@@ -690,19 +551,55 @@ export function raidFarm(options: Partial<RaidFarmOptions> = {}): Assembly {
       ...raidSpawnCells(r).filter((p) => !(p[0] === -2 && p[1] === DECK_Y + 1 && p[2] >= -3 && p[2] <= 0)),
       ...openHoppers(r),
     ];
-    if (!exposed.length) return assembly(name, (f) => buildRaidFarm(f, o, caps));
+    if (!exposed.length) return assembly(name, (f) => {
+      buildRaidFarm(f, o, caps);
+      raidGuide(f, r);
+    });
     caps = [...caps, ...exposed];
   }
   throw new Error(`${name}: spawn-proofing did not settle; tops a raider could spawn on remain.`);
 }
 
+function raidGuide(f: Assembly, r: ResolvedAssembly) {
+  const blocks = [...r.blocks.values()];
+  const first = (prefix: string, id: string) => {
+    const b = blocks.find(b => b.instanceId.startsWith(prefix) && b.block.id === `minecraft:${id}`);
+    if (!b) throw new Error(`Missing ${id} in ${prefix}. Check the raid controls.`);
+    return b.pos;
+  };
+  const loader = (i: number) => i === 0 ? "Totems and saddles" : "Redstone";
+  f.operate("Set up the village", "Keep other spawn surfaces out of range. Bring one villager. Wait for the bed claim.", [
+    { at: first("VillageCore", "white_bed"), label: "Bed", note: "Keep the bed at least 98 blocks above surrounding terrain within 105 blocks. Check for green particles." },
+    ...blocks.filter(b => b.block.items?.length).map(b => ({
+      at: b.pos, label: b.instanceId.startsWith("ShulkerLoader") ? "Loader reference" : "Redstone filter",
+      note: b.block.items!.map(i => `Slot ${i.slot + 1}: ${i.count} ${i.id.slice(10).replaceAll("_", " ")}`).join(". "),
+    })),
+  ], { setupOnly: true });
+  f.operate("Stock and start", "Stock the chests. Start the deck, sorter and trash clocks. Start the bottle clock last.", [
+    ...blocks.filter(b => b.instanceId.startsWith("SupplyChest") && b.block.id === "minecraft:chest" &&
+      b.pos === first(b.instanceId, "chest")).map((b, i) => ({ at: b.pos, label: loader(i), note: "Fill with empty shulker boxes." })),
+    { at: first("PulseFeeder", "chest"), label: "Bottles", note: "Stock ominous bottles. Leave the selected slot and offhand empty. Fill every other inventory slot with a full stack." },
+    ...["SpawnDeck", "DropSorter", "ComparatorClock", "OmenClock"].map((id, i) => ({
+      at: first(id, "lever"), label: ["Deck", "Sorter", "Trash", "Bottles"][i]!,
+      note: i === 3 ? "Lever off starts bottles. Turn it on first to stop new raids."
+        : i === 2 ? "Lever on starts trash disposal." : "Lever off starts this clock.",
+    })),
+  ]);
+  f.operate("Drink and collect", "Stand on the marked block. Face east and hold use. Empty the outputs and restock before they fill.", [
+    { at: [PLAYER[0], PLAYER[1] - 1, PLAYER[2]], label: "Stand here", note: "Aim at the glass. To stop, turn off bottles first. Let the raid finish and the sorter drain." },
+    ...blocks.filter(b => b.instanceId.startsWith("DoubleChest") && b.pos === first(b.instanceId, "chest"))
+      .map((b, i) => ({ at: b.pos, label: loader(i), note: "Collect the output here. Check the loader before leaving." })),
+  ]);
+}
+
 function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): void {
   const model = raidFarmModel(o);
+  const { delivery, measured, bottles } = raidDelivery(o);
   {
     f.add(VillageCore).at([0, 0, 0]);
-    f.add(SpawnDeck, { pushPeriod: o.pushPeriod }).at([-2, DECK_Y, 0]);
+    f.add(SpawnDeck, { pushPeriod: o.pushPeriod, rings: o.rings }).at([-2, DECK_Y, 0]);
     const floor = f.add(KillFloor).at([-5, KILL_Y, -5]);
-    const sorter = f.add(DropSorter, { perRaid: model.perRaid, raidsPerHour: model.raidsPerHour }).at([-4, KILL_Y - 2, 1]);
+    const sorter = f.add(DropSorter, { delivery, measured }).at([-4, KILL_Y - 2, 1]);
     f.connect(floor.port("out"), sorter.port("in"));
 
     // Totems and saddles: 27 to a box. DonutSMP's /sell leaves the empty box, so boxes are reused.
@@ -724,26 +621,19 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
 
     // The AFK player: holds right-click with an empty selected slot; the bottle dropper is above the head
     const player = PLAYER;
-    const drinker = f.add(AfkDrinker, { perHour: model.bottlesPerHour }).at(player);
+    const drinker = f.add(AfkDrinker, { perHour: bottles, measured }).at(player);
     const feeder = f.add(PulseFeeder, { item: "minecraft:ominous_bottle" }).at([player[0], player[1] + 2, player[2]]);
     f.connect(feeder.port("out"), drinker.port("hand"));
     const clock = f.add(OmenClock, { base: model.clock.base }).at([player[0] - 14, player[1] + 2, player[2] - 3]);
     f.wire(clock.port(o.bottlesPerRaid === 2 ? "half" : "full"), feeder.port("fire"), { id: "BottleWire" });
 
-    f.note("Step 1 – Site: the bed must be at least 98 blocks above every block within 105 blocks horizontally (the deck then sits 94 above it), or the farm stands over ocean at least 105 blocks from land. Anything raiders could spawn on within that range spoils the waves.");
-    f.note("Step 2 – Build with Litematica. Fill the filter hoppers and reference droppers as their notes say. Bring one villager into the pen; wait until it has claimed the bed (green particles).");
-    f.note("Step 3 – Inventory: every slot a FULL stack of anything except the selected hotbar slot, which stays empty; nothing in the offhand. The bottle lands in the only empty slot and the held right-click drinks it.");
-    f.note(`Step 4 – Fill the bottle chest above the player with ominous bottles (${model.bottlesPerHour.toFixed(1)} an hour), flip the deck clock's lever (pusher), the sorter clock's lever, the trash clock's lever and then this clock's lever. Stand in the marked cell, look at the glass in front of you (not the chest, not the bed) and hold right-click.`);
-    f.note(`Step 5 – Every few hours: take the full boxes of totems and saddles out of the double chest (totems to /orders, saddles to /sell), refill empty shulker boxes and bottles. Never let the empty boxes run out: when the totem loader stops, the sorter cannot pass totems on and sends them into the lava (Fabric, docs/experiments/raid-farm.md).`);
-    for (const [item, n] of Object.entries(model.perRaid)) {
-      if (["minecraft:totem_of_undying", "minecraft:saddle", "minecraft:redstone"].includes(item)) {
-        f.delivers(item, n * model.raidsPerHour, "game-mechanic", `${n.toFixed(2)} per raid × ${model.raidsPerHour.toFixed(2)} raids/h (clock ${model.clock.period} game ticks); Hard, ${o.bottlesPerRaid} bottle(s) per raid`);
-      }
+    for (const [item, n] of Object.entries(delivery)) {
+      if (n) f.delivers(item, n, measured ? "measured" : "estimate", DELIVERY_NOTE);
     }
-    f.needs("minecraft:ominous_bottle", model.bottlesPerHour, "game-mechanic", `${o.bottlesPerRaid} per raid`);
+    f.needs("minecraft:ominous_bottle", bottles, measured ? "measured" : "game-mechanic", measured ? DELIVERY_NOTE : `${o.bottlesPerRaid} per raid`);
     // Spawn-proofing: glass on every other top a ravager could stand on
     for (const p of caps) f.block(M.window).at(p);
-    if (caps.length) f.note(`${caps.length} glass caps keep raiders from spawning on the machinery and stray drops out of the hoppers; keep them.`);
+    if (caps.length) f.note(`Keep all ${caps.length} glass caps. They keep raiders off the machinery and drops out of the hoppers.`, caps[0]!);
   }
 }
 
@@ -751,5 +641,8 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
 export const raidFarmTwoBottles = raidFarm({ bottlesPerRaid: 2 });
 export const raidFarmOneBottle = raidFarm({ bottlesPerRaid: 1 });
 export const raidFarmRedstoneChest = raidFarm({ bottlesPerRaid: 2, redstone: "chest" });
+export const shortGuide = raidFarm({ rings: 6 });
+export const openDrop = raidFarm({ rings: 0 });
+export const fullGuide = raidFarmTwoBottles;
 
 export default raidFarmTwoBottles;

@@ -115,6 +115,9 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Optimize profit with recipe choices, fuel, shared stations and finite market supply.
 - [x] Limit [villager trades](TRADING.md) by stock, price and player time.
 - [x] Size dedicated setups and charge known machine materials over the build horizon.
+- [x] Rank [new builds](SITE-SEARCH.md) by profit over a finite opportunity, with weights for space and handling.
+- [x] Search periodic planting patterns and Hard raid strips from [game rules](DISCOVERY.md) before generating layouts.
+- [ ] Verify shared routes, service time and server load for combined sites.
 - [ ] Measure idle fuel waste and transfer costs between sites.
 - [ ] Measure spawning and collection rates for more [entity loot profiles](ENTITY-LOOT.md).
 
@@ -201,7 +204,8 @@ Work, in this order:
 - [x] **Survey first** (AGENTS.md §3 step 0), first brief: [designs/sugar-cane.md](designs/sugar-cane.md). For every farm, a design brief in `docs/designs/<farm>.md`. It lists
   the known designs per axis (harvest, collection, trigger, layout pattern) with their best known numbers, sources
   and the best design to beat.
-- [ ] Raid farm: brief [designs/raid-farm.md](designs/raid-farm.md), candidates in `examples/src/raid-farm.ts`, Fabric runs in [experiments/raid-farm.md](experiments/raid-farm.md) (spawn strip over the bed, 105-block drop, bulb-divided omen clock 4,352 ticks, drop sorter v6; model 16.5 raids/h, 132 totems/h, 774 blocks). On Fabric: every raider spawns on the strip and dies, 8 waves per raid, held right-click drinks, sorter benches exact (also with the totem path blocked), 47 of 48 totems at Bad Omen II. Open: at Raid Omen III–V about 30 % of the totems land outside the kill floor (cause not found; arrows ruled out); S5 (6 h) not run; the fed sorter bench to rerun with sorter v6.
+- [x] Contain the Hard [raid farm](designs/raid-farm.md) drop with 45 glass rings. The 1,584-block build delivered 389 packed totems, 313 saddles and 1,728 redstone in each of three [three-hour Fabric replays](experiments/raid-farm.md#packed-output-with-glass-rings).
+- [ ] Check the raid build on the target server and measure sustained bottle supply and totem sales.
 - [x] **`redstack compare <a.js> <b.js#export> …`** (profit, build cost, payback, blocks, hand steps, box, Pareto front; still open: value per chunk of simulation area, entities): candidates side by side, computed statically in seconds. Columns:
   output value per hour (game mechanic × measured efficiency), build cost from the market sheet, cost per
   production unit, payback time, blocks to place (build effort), footprint and volume, value per hour per chunk

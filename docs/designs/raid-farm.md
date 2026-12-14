@@ -4,8 +4,17 @@ This brief follows AGENTS.md §3 step 0. It lists the game rules that decide a r
 axis, the design to beat, our candidates with their numbers, and what the game must confirm. Target: DonutSMP,
 Java 26.3, Hard, 20 TPS, one AFK player who holds right-click, no player kill.
 
-Nothing in this brief has run in game yet. Every number is a game rule read from the 26.3 jar, a model built from
-those rules, or a claim of a source, and each says which.
+For Fabric results, see the [experiments](../experiments/raid-farm.md).
+
+## Contain the fall (2026-12-14)
+
+The open drop lost items and stray stackables blocked the loader. A continuous glass
+shaft kept all 128 totems per hour in three cold starts. It added 1,980 blocks.
+Try glass rings every other level instead. A raider is taller than the gap.
+Leave corners open. Each ring costs 18 blocks around a 3 × 6 shaft.
+Compare six rings just below the deck (+108) with 45 down to the pen (+810).
+Check for stalled raids, loose drops and stackables in the totem boxes.
+Use completed boxes for sale projections. Keep the 774-block open drop as a control.
 
 ## What decides
 
@@ -141,7 +150,11 @@ must therefore wait longer than the longest pause inside a raid (301 + 104 ticks
 Lag: raiders live about 74 ticks each. That makes about 6,400 raider-ticks per 4,352-tick raid: 1.6 alive on
 average, at most one wave (≤ 17) at once, for about 3 seconds.
 
-## Candidates compared (`redstack compare`, sheet of 2026-12-11, design as rebuilt after Fabric)
+## Historical comparison before containment (sheet of 2026-12-11)
+
+These are ideal drops from the old open shaft. Use the
+[packed results](../experiments/raid-farm.md#packed-output-with-glass-rings)
+for the current build. The current CLI excludes unmeasured hourly purchases.
 
 Profit at shop worth (`out/donut-market.csv`, bulk) and with totems at 18,700 (orders; the sheet's worth for
 totems replaced by 18,700, everything else at shop worth). Bottles cost 1,122. Build cost from the sheet; it counts
@@ -166,19 +179,23 @@ shop worth.
 
 ## Recommendation
 
-**2b-shulkers**: 774 blocks in two parts (442 before the Fabric fixes).
+**2b-shulkers-45r**: 1,584 blocks. Use `raid-farm` for the guided build
+and `raid-farm#openDrop` to reproduce the control.
 
 - **Deck:** 13 × 7 × 8, 201 blocks, from 94 to 100 above the bed: strip, pusher, clock, catch box, caps, roof.
 - **Base:** 23 × 25 × 18, 573 blocks, from 22 below to 2 above the bed: pen, hopper floor, sorter, loaders,
   chests, omen clock, AFK spot.
-- **Between them:** nothing to build. Raiders fall through open air.
+- **Between them:** 45 glass rings of 18 blocks each. Leave the corners
+  and every other level open. The rings contain drift and keep stray items
+  out of the shulker boxes.
 
 The operating place is the AFK spot. The bottle chest, the full-box chests and the empty-box chests are within a
 few blocks of it. The base is laid out by hand and not squeezed yet; `redstack squeeze` comes after the game tests.
 
-The model expects 132 totems/h (measured on Fabric: 7.8 of 8 totems per raid with Bad Omen II; see below). That is 5–14 times the guides' claims: raiders spawn where they die (no walking),
-and the clock adds only about 110 ticks to the mean raid. The model's weakest assumptions are tested first (S1,
-S2).
+The wave model expects 132 totems/h. The settled export delivered 129.67/h
+in complete boxes over three independent three-hour trials. Stock 100 bottles
+per three hours. Put 54 empty boxes in the first supply chest and 27 in the
+second. Service both before the first output chest fills.
 
 ## Open questions for the user (check on DonutSMP)
 
