@@ -8,7 +8,12 @@
  *   redstack render  <module.js> -o <file>     picture (.svg) or viewer (.html, 3D if assets exist)
  *   redstack all     <module.js> -o <file>     all of the above
  *   redstack inspect <file.litematic> [-o x.html] [--report r.json]   analyse an existing schematic (with a test report: its findings in place)
- *   redstack test    <scenarios.js> [name...] [--backend fabric|horizon|mc-tick] [--parallel n] [--converge]
+ *   redstack test    <scenarios.js> [name...] [--backend fabric|horizon|mc-tick] [--parallel n] [--converge] [--reuse --cache-env id]
+ *   redstack catalog list|search|show [terms...]   component ports, rates, constraints and evidence
+ *   redstack catalog transport [input] [output] --rate n --distance n [--rise n] [--max-lanes n]
+ *   redstack repair <scenarios.js> <name> [alternatives...] [--probe stage=name] [--limit n]
+ *   redstack interfaces <module.js>             inspect installed machine contracts
+ *   redstack simulate <module.js|path.json> --ticks n   dynamic flow over one item network
  *                                              in-game scenarios (see test-command.ts)
  *   redstack economy <module.js> [--prices f.json] [--fee 0.05] [--ms-per-tick n]
  *                                              in and out per hour, build cost, break-even, profit
@@ -40,10 +45,11 @@ import {
   bounds,
   formatDiagnostic,
   hasErrors,
+  interfaces,
   runChecks,
 } from "@redstack/core";
 import { schematicDescription, settled } from "./settle.js";
-import { analyzeFlow, formatFlowReport } from "@redstack/flow";
+import { analyzeFlow, dynamicFlowFromAssembly, formatFlowReport, simulateFlow } from "@redstack/flow";
 import { formatOf, nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
 import { reportDiagnostics } from "@redstack/testing";
 import { toSvg, toVizModel } from "@redstack/viz";
@@ -59,9 +65,12 @@ import { searchCommand } from "./search-command.js";
 import { optimizeCommand } from "./optimize-command.js";
 import { exitCode, releaseCommand } from "./release-command.js";
 import { testCommand } from "./test-command.js";
+import { catalogCommand } from "./catalog-command.js";
+import { repairCommand } from "./repair-command.js";
 import { checkOptions, loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 
 function usage(): never {
+  console.error("redstack catalog list|search|show|transport, interfaces <module>, simulate <module|model.json> --ticks n, repair <module> <scenario> [--probe stage=name], test ... [--reuse --cache-env id]");
   console.error(
     "usage: redstack <check|preflight|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|squeeze|compare|search|compare-reports|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--profile preset|file.json] [--origin x,y,z] [--afk x,y,z] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n] [--fixed id,id] [--static]",
   );
@@ -82,6 +91,13 @@ async function main(): Promise<void> {
       settle: { type: "boolean", default: false },
       prices: { type: "string" },
       backend: { type: "string" },
+      reuse: { type: "boolean" },
+      "cache-env": { type: "string" },
+      probe: { type: "string" },
+      rate: { type: "string" },
+      distance: { type: "string" },
+      rise: { type: "string" },
+      "max-lanes": { type: "string" },
       profile: { type: "string" },
       origin: { type: "string" },
       afk: { type: "string" },
@@ -117,7 +133,13 @@ async function main(): Promise<void> {
   });
   const [cmd, target, ...rest] = positionals;
   const commands = ["check", "preflight", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "squeeze", "compare", "search", "compare-reports", "release"];
+  commands.push("interfaces", "simulate", "catalog", "repair");
   if (!cmd || !target || !commands.includes(cmd)) usage();
+  if (cmd !== "test" && (values.reuse || values["cache-env"] !== undefined)) throw new Error("Use --reuse and --cache-env only with test.");
+  if (cmd === "catalog") {
+    process.exitCode = catalogCommand(target, rest, values) ? 0 : 1;
+    return;
+  }
   if (values.baseline !== undefined && (!values.report || !["render", "inspect", "all"].includes(cmd) || values.out?.endsWith(".svg"))) {
     throw new Error("Use --baseline before.report.json with --report after.report.json for an HTML viewer (render, inspect or all).");
   }
@@ -127,6 +149,25 @@ async function main(): Promise<void> {
     return;
   }
   if (values.profile !== undefined || values.afk !== undefined || values.origin !== undefined) throw new Error("Use preflight for --profile, --origin and --afk.");
+  if (cmd === "repair") {
+    process.exitCode = await repairCommand(target, rest, values) ? 0 : 1;
+    return;
+  }
+  if (cmd === "simulate") {
+    const ticks = Number(values.ticks);
+    if (!Number.isSafeInteger(ticks) || ticks < 1) throw new Error("Specify a positive duration with --ticks.");
+    const model = target.endsWith(".json") ? JSON.parse(readFileSync(target, "utf8"))
+      : dynamicFlowFromAssembly((await loadAssembly(target)).resolve());
+    const report = simulateFlow(model, ticks);
+    console.log(JSON.stringify({ ...report, buffers: Object.fromEntries(report.buffers), links: Object.fromEntries(report.links),
+      diagnostics: model.diagnostics ?? [] }, null, 2));
+    return;
+  }
+  if (cmd === "interfaces") {
+    const parts = interfaces((await loadAssembly(target)).resolve());
+    console.log(JSON.stringify(parts, (_, v: unknown) => v === Infinity ? "uncapped" : v, 2));
+    return;
+  }
   if (cmd === "search" || cmd === "compare-reports") {
     const ok = cmd === "search" ? await searchCommand(target, rest, values) : compareReportsCommand([target, ...rest], values);
     process.exitCode = ok ? 0 : 1;
@@ -146,6 +187,7 @@ async function main(): Promise<void> {
       ...(values.backend ? { backend: values.backend } : {}),
       parallel: Number(values.parallel ?? 1),
       converge: values.converge ?? false,
+      reuse: values.reuse, cacheEnv: values["cache-env"],
     });
     process.exit(passed ? 0 : 1);
   }
