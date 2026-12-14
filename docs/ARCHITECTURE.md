@@ -49,4 +49,5 @@ logic ──> core, mechanics, testing    (redstone logic: cells, gates in code,
 - **Rate model:** `produces` (or `output(…, { rate })`), `passes`, `stores`, `consumes` per component. `flow` computes from these.
 - **Scenario:** an assembly plus test world, duration, repeats, actions and expectations. Backends run it and return a `TestReport`.
 - **Process/site:** the economic view. Sites (AFK spots) have limited accounts and a shared mob cap.
-- **Workshop:** `economy` assigns farm counts and recipe runs to sites. Each site shares a time budget across recipes on the same equipment. The CLI maps selected recipes to [craft lines](FARM-PLANNING.md). The [workshop model](WORKSHOP.md) has no block coordinates.
+- **Discovery:** `recipes` reads loot and recipe grids from the game JAR. The CLI compares [harvest methods](DISCOVERY.md) with existing assemblies and verified rate tests.
+- **Workshop:** `economy` assigns farm counts and recipe runs to sites. Each fixed setup uses whole machines. The CLI supplies the flow and materials of [craft lines](FARM-PLANNING.md). The [workshop model](WORKSHOP.md) has no block coordinates.

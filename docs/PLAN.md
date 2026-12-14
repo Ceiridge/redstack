@@ -39,6 +39,9 @@ See [planning from output targets](FARM-PLANNING.md).
 - [x] Build [supply lanes and packing lines](INFRASTRUCTURE.md) from demand and ports.
 - [x] Generate [operator consoles](OPERATOR-CONSOLE.md) with a path and one standing position.
 - [x] Generate one-ingredient craft lines from the game grid. Test the exported line on Fabric.
+- [x] Generate [seeded rows](designs/multi-craft.md) for several ingredients and high output counts.
+- [x] Compare [harvest methods](DISCOVERY.md) with a built farm or a matching Fabric rate test.
+- [x] Check [pumpkin harvest](experiments/pumpkin-harvest.md) at two sizes and correct the growth model for repeated harvests.
 - [x] Check [drop paths](PHYSICAL-CHECKS.md) with evidence from earlier experiments.
 - [x] Generate stress tests for both loaders, their supply and the intake.
 - [x] Search routed console layouts within room limits.
@@ -109,7 +112,10 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Share hand time across recipe runs in a [workshop](WORKSHOP.md).
 - [x] Check simulation distance for farms with explicit world positions.
 - [x] Optimize profit with recipe choices, fuel, shared stations and finite market supply.
-- [ ] Model villager restocks and price changes. Measure idle fuel waste and transfer costs between sites.
+- [x] Limit [villager trades](TRADING.md) by stock, price and player time.
+- [x] Size dedicated setups and charge known machine materials over the build horizon.
+- [ ] Measure idle fuel waste and transfer costs between sites.
+- [ ] Measure spawning and collection rates for more [entity loot profiles](ENTITY-LOOT.md).
 
 **Exit:** for a price list the optimizer proposes a plan that respects account and mob cap limits.
 

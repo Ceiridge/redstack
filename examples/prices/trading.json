@@ -1,0 +1,9 @@
+{
+  "source": "Illustrative librarian prices, not a server quote",
+  "channel": "example",
+  "asOf": "2026-12-14T00:00:00Z",
+  "items": {
+    "minecraft:paper": { "sell": 1 },
+    "minecraft:emerald": { "sell": 30 }
+  }
+}

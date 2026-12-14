@@ -6,7 +6,7 @@ import { readReport } from "./compare-reports-command.js";
 import { scenarioKey, sha256 } from "./test-cache-key.js";
 
 /** Recheck the recorded observations, including the flow model, before accepting a pass. */
-function verifiedPass(s: Scenario, backend: string, r: TestReport): boolean {
+export function verifiedPass(s: Scenario, backend: string, r: TestReport): boolean {
   return r.schemaVersion === 1 && r.scenario === s.name && r.backend === backend && r.passed === true
     && Number.isFinite(Date.parse(r.startedAt)) && r.runs.length > 0 && r.runs.length === s.repeats
     && r.runs.every((run, i) => run.run === i && run.ticks > 0 && run.samples[0]?.tick === 0

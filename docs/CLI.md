@@ -49,15 +49,20 @@ Use `--json` for all changes with inventory data. Use [--align](NUCLEATION.md) t
 
 ```sh
 pnpm redstack market coverage --all
+pnpm redstack discover list
+pnpm redstack discover --top --units 840 --recovery 0.9 --against sugar-cane-shuttle
+pnpm redstack discover --supply compact-moss --buy none --top
 pnpm redstack profit --all --top
 pnpm redstack profit compact-moss cactus-farm --prices examples/prices/workshop.json
 pnpm redstack optimize examples/workshop.json
+pnpm redstack optimize examples/trading.json
 pnpm redstack all craft:bone_block
+pnpm redstack all craft:name_tag@iron_nugget+paper~2
 pnpm redstack list craft:shears
 ```
 
 These commands read the Minecraft 26.3 server JAR. Set `REDSTACK_GAME_JAR` to its path or use the local Fabric setup.
-See [workshop planning](WORKSHOP.md) for supply limits and example results.
+See [farm discovery](DISCOVERY.md) for design targets and [workshop planning](WORKSHOP.md) for supply limits.
 
 ## Check and export
 

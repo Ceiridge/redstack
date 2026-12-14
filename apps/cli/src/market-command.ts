@@ -32,7 +32,7 @@ import {
   valueItems,
 } from "@redstack/economy";
 import { type MarketRow, formatMarketSheet, loadCaptures, loadMarketSheet, marketFromRows, mergeCaptured, readCaptures } from "@redstack/market-donut";
-import { COMMON_FARM_PRODUCTS, FUELS, type GameData, findGameJar, itemName, loadGameData } from "@redstack/recipes";
+import { COMMON_FARM_PRODUCTS, FUELS, type GameData, farmSources, findGameJar, itemName, loadGameData } from "@redstack/recipes";
 
 export interface MarketOptions {
   readonly market?: string;
@@ -97,14 +97,16 @@ export async function marketCommand(sub: string, rest: readonly string[], o: Mar
     const lines = o.all ? (await import("./craft-target.js")).auditCraftLines(game) : undefined;
     if (lines?.failed.length) process.exitCode = 1;
     const report = { version: game.version, conversions: game.conversions.length, fuels: FUELS.length, kinds,
-      grids: game.grids.size, lines,
+      grids: game.grids.size, ingredientGrids: game.ingredientGrids.size, lines,
+      sources: farmSources(game).length, environmentalDrops: game.entityLoot.drops.length, skippedLoot: game.entityLoot.skipped,
       skippedFiles: Object.fromEntries(game.skipped),
       limits: ["Counts are conversion variants, not verified farms.", "Growth, world generation and mob rates need a farm model.",
-        "Random enchantments, trade restocks, server plugins and transport losses need separate evidence."] };
+        "Random enchantments, observed restocks, server plugins and transport losses need separate evidence."] };
     if (o.json) return console.log(JSON.stringify(report, null, 2));
     console.log(`Minecraft ${game.version}: ${report.conversions} conversions, ${report.fuels} fuels`);
     for (const [k, n] of Object.entries(kinds)) console.log(`  ${k}: ${n}`);
-    console.log(`Single-ingredient grids: ${game.grids.size}.`);
+    console.log(`Harvest sources: ${report.sources}. Environmental loot tables with yields: ${report.environmentalDrops}.`);
+    console.log(`Craft grids: ${report.ingredientGrids}, including ${game.grids.size} single-ingredient grids.`);
     if (lines) {
       console.log(`Generated lines (static checks): ${lines.checked.length} passed, ${lines.failed.length} failed.`);
       for (const f of lines.failed) console.log(`  ${f.target}: ${f.reason}`);

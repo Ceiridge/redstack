@@ -67,6 +67,7 @@ The model predicts 351.9 bone meal/h. Three Fabric runs measured 352 ± 6.9.
 
 | I want to… | Start here |
 |---|---|
+| Find a farm to design | [Compare harvest methods and size the machines](docs/DISCOVERY.md) · [Game rules and drops](docs/SOURCES.md) |
 | Design a farm | [Components](docs/COMPONENTS.md) · [Routing and layout](docs/CONCEPTS.md) · [Examples](examples/src) |
 | Start from an output target | [Plan and test a farm](docs/FARM-PLANNING.md) · [Search the library](docs/CATALOG.md) |
 | Check a build or export a schematic | [Commands](docs/CLI.md) · [Fabric setup](packages/backend-fabric/README.md) · [Compare schematics](docs/NUCLEATION.md) |

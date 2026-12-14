@@ -1,0 +1,14 @@
+{
+  "farms": [{ "module": "dist/sugar-cane-shuttle.js", "maxCount": 1 }],
+  "sites": [{ "id": "base", "name": "Base", "kind": "afk", "needsAccount": true }],
+  "accounts": 1,
+  "prices": "prices/trading.json",
+  "workshop": { "stations": {}, "handSeconds": { "trading": 2 }, "playerMinutes": 2 },
+  "offers": [{
+    "id": "trade:librarian/1/paper_emerald",
+    "count": 1,
+    "restocksPerDay": 2,
+    "usesPerRestock": 8,
+    "price": { "basis": "estimate", "demand": 0, "reputation": 0 }
+  }]
+}

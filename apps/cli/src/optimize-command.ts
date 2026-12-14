@@ -16,10 +16,11 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { type ItemRates, type Process, type Site, type Workshop, optimizePlan, processingSteps, workshopSeconds } from "@redstack/economy";
-import { FUELS, findGameJar, loadGameData } from "@redstack/recipes";
+import { type ItemRates, type Process, type Site, type Workshop, optimizePlan, processingSteps, sizeWorkshop, workshopSeconds } from "@redstack/economy";
+import { FUELS, type TradeOffer, findGameJar, loadGameData, tradeOffers } from "@redstack/recipes";
 import { serverPreflight } from "@redstack/stdlib";
 import { jobs } from "./profit-command.js";
+import { machineCalibration } from "./machine-calibration.js";
 import { volumeQuotes } from "./economy-command.js";
 import { StaticPriceSource } from "@redstack/market-static";
 import { processFromAssembly } from "@redstack/planning";
@@ -45,6 +46,8 @@ interface PlanFile {
   readonly fee?: number;
   readonly horizonHours?: number;
   readonly workshop?: Workshop;
+  readonly offers?: readonly TradeOffer[];
+  readonly dedicated?: boolean;
   readonly demand?: ItemRates;
   readonly maxFarms?: number;
 }
@@ -83,16 +86,26 @@ export async function optimizeCommand(path: string, load: (module: string) => Pr
     if (f.maxCount !== undefined || f.origins) maxCounts.set(p.id, f.maxCount ?? 1);
   }
   const source = file.prices ? StaticPriceSource.fromPath(resolve(base, file.prices), file.fee ?? 0) : undefined;
-  const items = [...new Set([...processes.values()].flatMap((p) => [...Object.keys(p.inputsPerHour), ...Object.keys(p.outputsPerHour), ...Object.keys(p.buildCost ?? {})]))];
+  if ((file.offers || file.dedicated || file.sites.some(s => s.machineLimits || s.machineMaterials)) && !file.workshop) {
+    throw new Error("Specify a workshop before setting offers or dedicated machines.");
+  }
+  const materials = file.sites.flatMap((s: Site) => Object.values(s.machineMaterials ?? {}).flatMap(m => Object.keys(m)));
+  const items = [...new Set([...materials, ...[...processes.values()].flatMap((p) => [...Object.keys(p.inputsPerHour), ...Object.keys(p.outputsPerHour), ...Object.keys(p.buildCost ?? {})])])];
   const game = file.workshop && loadGameData(findGameJar(process.env, process.cwd()));
   const quotes = source ? await source.quotes([...new Set([...items, ...(game?.items ?? [])])])
     : volumeQuotes(resolve(base, file.market!), !!file.top, game);
   if (game && file.workshop) {
-    for (const p of processingSteps([...processes.values()], game.conversions, FUELS, quotes, file.workshop, file.demand)) processes.set(p.id, p);
+    const conversions = file.offers ? [...game.conversions.filter(c => c.kind !== "trading"), ...tradeOffers(game.conversions, file.offers)] : game.conversions;
+    const workshop = file.workshop;
+    const calibration = machineCalibration(game, workshop);
+    for (const p of processingSteps([...processes.values()], conversions, FUELS, quotes, workshop, file.demand)) {
+      processes.set(p.id, calibration.apply(p));
+    }
   }
   const sites = new Map(file.sites.map(s => {
     if (s.processingSeconds && !file.workshop) throw new Error(`Set workshop before limiting processingSeconds at ${s.id}.`);
-    return [s.id, { ...s, processingSeconds: file.workshop && workshopSeconds(file.workshop, s.processingSeconds) }];
+    return [s.id, { ...s, machineLimits: s.machineLimits ?? (file.dedicated === false ? undefined : file.workshop?.stations),
+      processingSeconds: file.workshop && workshopSeconds(file.workshop, s.processingSeconds) }];
   }));
   const ctx = { processes, sites, quotes, accounts: file.accounts };
   const r = optimizePlan(ctx, {
@@ -102,9 +115,11 @@ export async function optimizeCommand(path: string, load: (module: string) => Pr
     demand: file.demand, maxFarms: file.maxFarms,
     ...(file.horizonHours !== undefined ? { horizonHours: file.horizonHours } : {}),
   });
-  const incomplete = r.evaluation.diagnostics.filter(d => d.code === "no-build-price").length;
+  const machines = sizeWorkshop([...processes.values()], r.plan, sites);
+  const unpriced = machines.filter(m => m.station !== "player" && m.shared).length;
+  const incomplete = r.evaluation.diagnostics.filter(d => d.code === "no-build-price" || d.code === "no-machine-materials").length + unpriced;
   if (json) {
-    console.log(JSON.stringify({ ...r, jobs: jobs(r, processes, game), excluded, buildCostComplete: !incomplete,
+    console.log(JSON.stringify({ ...r, jobs: jobs(r, processes, game), machines, excluded, buildCostComplete: !incomplete,
       evaluation: { ...r.evaluation, ...(incomplete && { paybackHours: null }) } }, null, 2));
     return;
   }
@@ -117,7 +132,8 @@ export async function optimizeCommand(path: string, load: (module: string) => Pr
     console.log(`  ${p.recipe ? `${e.count.toFixed(3)} runs/h of ${p.recipe.id} (${p.recipe.station})` : `${e.count} × ${p.id}`} at ${ctx.sites.get(e.siteId)?.name ?? e.siteId}`);
   }
   const ev = r.evaluation;
-  const cost = incomplete ? `at least ${money(ev.buildCostValue)} (${incomplete} materials without prices)` : money(ev.buildCostValue);
+  for (const m of machines) console.log(`  ${m.shared ? "Shared" : "Fixed"} setup at ${m.siteId}: ${m.machines} × ${m.station}, ${money(m.utilization * 100)}% utilized.`);
+  const cost = incomplete ? `at least ${money(ev.buildCostValue)} (${incomplete} unpriced materials or machine setups)` : money(ev.buildCostValue);
   console.log(`Profit ${money(ev.profitPerHour)}/h (revenue ${money(ev.revenuePerHour)} − purchases ${money(ev.purchaseCostPerHour)}), build cost ${cost}`);
   for (const [item, n] of Object.entries(ev.netItemsPerHour)) if (Math.abs(n) > 1e-6) console.log(`  ${item}: ${n >= 0 ? "+" : ""}${money(n)}/h`);
   for (const d of ev.diagnostics) if (d.severity !== "info") console.log(`  [${d.severity}] ${d.message}`);

@@ -13,7 +13,7 @@ See [workshop planning](WORKSHOP.md) for the limits on hourly profit.
 | Part | Source | Package |
 |---|---|---|
 | Recipes and item tags | The server JAR supplies 2,038 recipe variants. These include brewing and tipped arrows by potion effect. Three bottles use one reagent and 1/20 blaze powder. | `@redstack/recipes` |
-| Villager trades | Read from the game jar (`data/minecraft/villager_trade`, 26.3): 350 trades at base price, marked "needs a player" (not AFK). 41 trades that give randomly enchanted items or maps are left out. Used only with `--trading`: at base price and without their use limit, trades form loops (item → emerald → item) that make items cost next to nothing (emeralds for water bottles). | `@redstack/recipes` (`trades.ts`) |
+| Villager trades | The game JAR gives 350 base trades. `market --trading` uses base prices without limits. For hourly plans use [offers with stock and player time](TRADING.md). | `@redstack/recipes` (`trades.ts`) |
 | Game rules | The [mechanics dump](MECHANICS.md) supplies 347 fuels and 122 compost probabilities. The piglin loot table gives 469 total weight. Random enchantments retain their weight but earn nothing. | `@redstack/mechanics`, `@redstack/recipes` |
 | Manual rules | Crafting returns, tall flowers, pumpkin carving with tool wear, water buckets and bottles, stripping, concrete and copper oxidation | `@redstack/recipes` |
 | Prices | A sheet, filled by hand or from captured screens | `@redstack/market-donut` |
@@ -21,9 +21,9 @@ See [workshop planning](WORKSHOP.md) for the limits on hourly profit.
 Left out:
 - Special recipes such as dyeing, banner and book copies, repair and armor trims. `market coverage` lists all skipped categories.
 - Enchanting (random results).
-- Trade price changes: demand raises prices, curing a villager and Hero of the Village lower them. A trade can be used `max_uses` times per restock, and a villager restocks up to twice a day.
+- The trader's actual schedule and 41 offers with random item data or maps.
 
-Farms that turn space and time into items (moss, kelp, mobs) are not conversions. They are assemblies with measured rates.
+[Discovery](DISCOVERY.md) compares harvest models and loot tables. A built farm needs its own delivery test.
 
 ## DonutSMP
 

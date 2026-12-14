@@ -11,6 +11,9 @@ The standard library ([`packages/stdlib`](../packages/stdlib)) and what each com
 | `CactusCell` | game-tested | the earlier ring design, kept for comparison |
 | `HopperLine` | game-tested | 9,000 items/h measured = model |
 | `farm`, `stockPlan`, `craftLine` | planning helpers | [Layout comparison](designs/production-planner.md). The planner checks installed storage and access before it ranks layouts. |
+| `multiCraftLine` | assembly helper | [Seeded rows](designs/multi-craft.md) with one to four lanes. Fabric tests cover name tags, iron nuggets and pumpkin seeds. |
+| `CaneSlice` | game-tested example | [Stationary cane](experiments/cane-harvest.md) uses mud and a hopper belt. A shared sweep loses partial growth. |
+| `PumpkinCell` | game-tested example | [Four-way pumpkin harvest](experiments/pumpkin-harvest.md) uses one observer per stem. Four stems delivered 52 ± 7 pumpkins/h on Fabric. |
 | `OperatorDrop`, `OperatorCounter`, `operatorConsole` | game-tested layouts | [Two layouts](OPERATOR-CONSOLE.md) passed strict Fabric replay. Each kept seven pies while paused. Three runs per layout each delivered four bone meal. |
 | `StreamCatch` | draft | Ends a water channel above one hopper. Keep the outlet free. [Infrastructure](INFRASTRUCTURE.md) |
 | `packingLine`, `supplyLanes`, `stockLevels`, `boxStream` | helpers | [Infrastructure](INFRASTRUCTURE.md) checks nine station layouts and three factories against their reference builds. |

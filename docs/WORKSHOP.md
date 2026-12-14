@@ -1,6 +1,7 @@
 # Choose a farm and its processing steps
 
-`profit` compares one copy of each farm. It selects the highest operating profit per hour.
+Use [discovery](DISCOVERY.md) to compare new harvest methods.
+`profit` compares one copy of each built farm. It selects the highest operating profit per hour.
 The model can also choose to build nothing. `optimize` can combine farms at several sites.
 
 ## Run a comparison
@@ -22,12 +23,13 @@ The [example prices](../examples/prices/workshop.json) are fictional.
 | Moss, direct | 323.3 bone meal | 646.60 |
 | Moss, crafter | 35.922 bone blocks | 1,293.20 |
 | Cactus, furnace and crafter | 44.297 green dye | 314.51 |
-| Both farms at one site | 35.922 blocks and 44.297 dye | 1,607.71 |
+| Both farms at one site with one fixed crafter | 35.922 blocks and 44.297 dye | 1,603.28 |
 
 The [moss farm](experiments/compact-moss.md) starts with 42 bone meal.
 Six Fabric runs gave 323.3 ± 4.5 surplus bone meal per hour.
 The planner uses the surplus. It does not charge the seed every hour.
-The cactus plan buys 4.983 coal per hour. It crafts blocks for the furnace.
+The cactus plan alone buys 4.983 coal per hour. It crafts blocks for the furnace.
+With both farms, the only crafter makes bone blocks. The furnace uses 5.537 loose coal per hour.
 Fractional runs describe averages over many hours.
 
 ## Use a market capture
@@ -60,7 +62,12 @@ The [sugar cane shuttle](experiments/sugar-cane-shuttle.md) delivered 2,646 pape
 The capture gives a paper order price of 430. Selling all the paper gives **1,137,780/h**.
 The second route uses 294 iron ingots/h at 1,530 each. It crafts nuggets and then name tags.
 The shop pays 600 per tag. After iron costs, both routes give 430 per paper.
-The direct route needs no extra machines. The tag route needs 0.882 crafter-hours per hour.
+The direct route needs no extra machines.
+The tag route needs two fixed crafters. The [seeded rows](designs/multi-craft.md) use 0.915 crafter-hours per hour in total.
+
+```sh
+pnpm redstack profit sugar-cane-shuttle --top --item name_tag --stations crafting=2
+```
 
 The carving hub sells 18,000 seeds and 4,500 carved pumpkins per hour for 1,080,000.
 It buys 4,500 pumpkins at 96 each and uses 37.815 iron ingots for shears.
@@ -78,8 +85,13 @@ Static prices can set `maxBuyPerHour` and `maxSellPerHour`. An omitted limit mea
 | Plan field | Meaning |
 |---|---|
 | `workshop.stations` | Number of installed processors of each kind at each site. A station has 3,600 seconds per hour. |
+| `dedicated` | Each automatic setup needs whole machines by default. Set `false` to share time with free recipe changes. |
+| `sites[].machineLimits` | Fixed machine limits by kind at one site. Omitted kinds get no machines. Time limits still apply. |
+| `sites[].machineMaterials` | Bill of materials per machine by kind. This replaces the generated single-lane bill at that site. |
+| `offers` | [Unlocked trades](TRADING.md) with finite stock. See [the librarian example](../examples/trading.json). |
 | `sites[].processingSeconds` | Limit the available time at one site. For example, `{"smoking": 900}` reserves only 15 minutes per hour for smoking. |
-| `workshop.seconds` | Optional seconds per run by kind. Use this for a measured cycle. |
+| `workshop.seconds` | Estimated seconds per run by kind. |
+| `workshop.recipeSeconds` | [Recipe timing](WORKSHOP-CAPACITY.md) by ID. Give `seconds` and a measurement `ref` or a numeric estimate. |
 | `workshop.handSeconds` | Seconds of player work per run by kind. This replaces the automatic station for that kind. |
 | `workshop.playerMinutes` | Shared hand work per staffed site per hour, from 0 to 60 minutes. |
 | `demand` | Minimum net output per item per hour. The market can still buy this output. |
@@ -88,26 +100,29 @@ Static prices can set `maxBuyPerHour` and `maxSellPerHour`. An omitted limit mea
 | `horizonHours` | Amortize known building costs over this time. `buildCostComplete` flags missing prices. |
 
 `optimize` shares the item balance across sites. It can select independent processing jobs.
-It assumes free transport and installed stations. It does not check collisions between farms.
+It assumes free transport. It does not check collisions between farms.
+For fixed setups it charges the known single-machine bills. Shared rows can cost less.
 Chunk coverage alone cannot prove mob spawning or operator access.
 The model limits accounts and mob caps. A site can also limit server time with `msptBudget`.
 
 ## Check the limits
 
 `pnpm redstack market coverage --all` reads the JAR and checks one material per supported craft line.
-Minecraft 26.3 gives 2,604 conversions. Of 614 single-ingredient grids, 427 passed static checks with the one-hopper design.
+Minecraft 26.3 gives 2,604 conversions and 1,202 standard craft grids.
+The compact line and seeded row together passed 1,022 static checks.
 The report lists skipped recipe types and trades. A static pass does not measure throughput.
 
 `profit` starts with one crafter, furnace, smoker, blast furnace, brewing stand and composter.
-`--stations` replaces that list. Each kind shares its time across recipes.
-Cooking and brewing use game ticks. Crafting and composting use estimated hopper time.
+`--stations` replaces that list. `--shared` lets jobs share a machine without setup time.
+Cooking and brewing use game ticks. The CLI uses the actual flow model for supported craft lines.
+Other recipes use [workshop estimates](WORKSHOP-CAPACITY.md).
 The model assumes continuous fuel use. An idle furnace can waste fuel.
 Fast furnaces halve the burn ticks and round down before charging fuel.
-Other mechanics need a cycle time or a measured farm. The planner excludes villager trades.
+Other mechanics need a cycle time or a measured farm. Only `optimize` accepts explicit trade offers.
 
 The solver considers up to 300 expanded recipe choices. A larger search needs a narrower market or fewer processor kinds.
 An optimal result applies to the supplied farms and model. Random yields use means.
 For startup, the solver checks which inputs the selected farms can get from purchases and installed equipment.
 If nothing can supply the first input, the solver rejects the loop.
-It does not price the initial stock or simulate trade restocks, server plugins or transport between machines.
+It does not price the initial stock or simulate server plugins or transport between machines.
 Use [dynamic flow](DYNAMIC-FLOW.md) to check queues. Use [Fabric](CLI.md) to check the actual build.

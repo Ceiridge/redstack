@@ -19,7 +19,7 @@ import { FabricCarpetBackend } from "@redstack/backend-fabric";
 import { McTickBackend, defaultBinary } from "@redstack/backend-mctick";
 import { type BenchSpec, formatBenchReport, runTestbench } from "@redstack/logic";
 import { DEFAULT_CONVERGE, type Scenario, type SignalTracer, type TestBackend, type TestReport, missingCapabilities } from "@redstack/testing";
-import { type BackendConfig, backendFingerprint } from "./test-cache-key.js";
+import { type BackendConfig, backendFingerprint, scenarioKey } from "./test-cache-key.js";
 import { testCache } from "./test-cache.js";
 
 export async function testCommand(
@@ -69,7 +69,7 @@ export async function testCommand(
       const file = resolve(opts.outDir, reportFileName(n, backend.id));
       const cache = opts.reuse ? testCache(file, scenario, backend.id, runtime) : undefined;
       const reused = cache?.read();
-      const report = reused ?? await backend.run(scenario);
+      const report = reused ?? { ...await backend.run(scenario), trial: n, scenarioKey: scenarioKey(scenario) };
       if (!reused) {
         writeFileSync(file, JSON.stringify(report, null, 2));
         cache?.record(report);
