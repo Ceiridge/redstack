@@ -17,4 +17,6 @@ export * from "./chute.js";
 export * from "./carving.js";
 export * from "./dropper-elevator.js";
 export * from "./storage.js";
+export * from "./bulk-stock.js";
+export * from "./packing.js";
 export * from "./smoker-pair.js";

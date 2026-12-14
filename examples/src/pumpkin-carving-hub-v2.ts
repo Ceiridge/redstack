@@ -1,7 +1,7 @@
-import { B, M, type Vec3, assembly, component, groupCells, hopperItemsPerHour, mirrored, operatorArea } from "@redstack/core";
+import { B, M, type Vec3, assembly, groupCells, operatorArea } from "@redstack/core";
 import { scenario } from "@redstack/testing";
-import { CarvingCore, Chest, DropperElevator, PUMPKINS_PER_HOUR, filledShulker } from "@redstack/stdlib";
-import { DropSpot } from "./pumpkin-carving-hub.js";
+import { CarvingCore, Chest, DropperElevator, Helix, PUMPKINS_PER_HOUR, bulkStock, carvingProducts, filledShulker, pack, stockLoads } from "@redstack/stdlib";
+export { Helix } from "@redstack/stdlib";
 import { itemFacts } from "@redstack/mechanics";
 
 const pumpkin = "minecraft:pumpkin";
@@ -33,135 +33,7 @@ export function elevatorBench() {
   });
 }
 
-/** The corner bench uses a descending spiral. The store turns on ice at constant height. */
-export const Helix = component(
-  {
-    name: "Helix", status: "game-tested",
-    params: { side: 8, stock: false },
-    description: "Four water runs. Open gates drop to the next source, or ice joints close a level stock ring.",
-  },
-  (c, { side, stock }) => {
-    if (!Number.isInteger(side) || side < 3 || side > 8) throw new Error("Helix: use a side of 3 to 8 cells.");
-    if (stock && side !== 8) throw new Error("Helix: the stock ring needs eight cells per side.");
-    const walls = new Map<string, Vec3>();
-    const occupied = new Set<string>();
-    const reserve = (p: Vec3) => {
-      occupied.add(p.join());
-      return p;
-    };
-    const wall = (p: Vec3) => walls.set(p.join(), p);
-    const directions = ["east", "south", "west", "north"] as const;
-    for (let turn = 0; turn < 4; turn++) {
-      const pos = (i: number, dy = 0, offset = 0): Vec3 => {
-        let x = i, z = offset;
-        for (let j = 0; j < turn; j++) [x, z] = [side - z, x];
-        return [x, stock ? dy : dy - turn, z];
-      };
-      c.block(B.water()).at(reserve(pos(0)));
-      wall(pos(-1));
-      for (let i = 0; i < side; i++) {
-        // The dry gate has no sideways current. Only the next water source needs an end wall.
-        if (!stock || i !== side - 1) wall(pos(i, 0, -1));
-        if (i || (!stock && !turn)) wall(pos(i, 0, 1));
-        if (stock && i === side - 1) {
-          c.block(B.of("oak_fence_gate", { facing: directions[turn]!, open: true, powered: false, in_wall: false })).at(reserve(pos(i)));
-          c.block(B.of("packed_ice")).at(reserve(pos(i, -1)));
-          continue;
-        }
-        if (i) c.keepClear(reserve(pos(i)));
-        if (!stock) c.block(M.floor).at(pos(i, -1));
-        else if (turn || i) {
-          // On the east side the sensor wiring occupies the barrel layer. Bridge it with chests.
-          const tap = reserve(pos(i, -1));
-          if (turn === 1 && i >= 3) {
-            if (i === 6) c.block(B.of("packed_ice")).at(tap);
-            else c.block(B.hopper().outputTo("west")).at(tap);
-          } else if (turn === 2 && i <= 1) {
-            c.block(B.hopper().outputTo("south")).at(tap);
-          } else {
-            c.block(B.hopper().outputTo("down")).at(tap);
-            const bin = reserve(pos(i, -2));
-            if (turn === 1 && (i === 1 || i === 2)) {
-              c.block(B.chest().with({ facing: "east", type: i === 1 ? "left" : "right" })).at(bin);
-            } else if ((turn === 0 && i > 1) || (turn === 2 && i === 3)) {
-              const facing = turn === 0 ? "east" : "west";
-              c.block(B.chest().with({ facing, type: "right" })).at(bin);
-              c.block(B.chest().with({ facing, type: "left" })).at(pos(i, -2, -1));
-            } else c.block(B.of("barrel", { facing: "up", open: false })).at(bin);
-          }
-        }
-      }
-      if (stock) continue;
-      c.block(B.of("oak_fence_gate", { facing: turn % 2 ? "south" : "east", open: true, powered: false, in_wall: false })).at(reserve(pos(side)));
-      wall(pos(side + 1));
-      for (const dir of [-1, 1]) wall(pos(side, 0, dir));
-    }
-    if (stock) {
-      const base = -7;
-      const drain = (x: number, z: number, dir: "east" | "west" | "north" | "south" | "down", y = -3) =>
-        c.block(B.hopper().outputTo(dir)).at(reserve([x, y, z]));
-      // North and south meet under the west edge, two blocks from the feeder.
-      for (let x = 1; x <= side; x++) drain(x, 0, x === 1 ? "south" : "west");
-      // The tuning line powers the two cells at z = 2. Drain both lanes from z = 1.
-      for (const x of [7, 8]) drain(x, 1, "north");
-      // Two south taps share a chest beyond the tuning line.
-      for (const x of [7, 8]) c.block(B.chest().with({ facing: "north", type: x === 7 ? "left" : "right" })).at([x, -1, 9]);
-      for (const x of [6, 7]) drain(x, 9, "west", -2);
-      drain(1, 1, "south");
-      drain(1, 2, "west");
-      for (let x = 1; x <= 6; x++) drain(x, side, "west");
-      for (let z = 2; z <= side; z++) drain(0, z, z < 5 ? "south" : z === 5 ? "east" : "north");
-      // The first bridge drains north. The next two join the feeder from above.
-      for (const z of [2, 3]) c.block(B.chest().with({ facing: "east", type: z === 2 ? "left" : "right" })).at([7, -1, z]);
-      drain(7, 2, "north", -2);
-      c.block(B.of("barrel", { facing: "up", open: false })).at([7, -2, 1]);
-      for (const z of [4, 5]) {
-        for (const x of [6, 7]) c.block(B.chest().with({ facing: "north", type: x === 6 ? "left" : "right" })).at([x, -1, z]);
-        drain(6, z, "west", -2);
-      }
-      drain(5, 4, "south", -2);
-      for (let x = 5; x >= 2; x--) drain(x, 5, x === 2 ? "down" : "west", -2);
-      c.block(B.of("soul_sand")).at([0, base - 1, 0]);
-      for (let y = base; y < 0; y++) {
-        c.block(B.water()).at(reserve([0, y, 0]));
-        for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) wall([x, y, z]);
-      }
-      c.block(B.of("oak_fence_gate", { facing: "north", open: true, powered: false, in_wall: false })).at(reserve([0, base, 1]));
-      c.block(B.of("packed_ice")).at(reserve([0, base - 1, 1]));
-      wall([-1, base, 1]);
-      wall([1, base, 1]);
-      // A trough below the west slot keeps the loose stacks out of pickup range.
-      for (let z = 2; z <= 5; z++) {
-        if (z === 5) c.block(B.water()).at([0, base, z]);
-        else c.keepClear([0, base, z]);
-        wall([0, base - 1, z]);
-        wall([-1, base, z]);
-        // The box intake forms the east wall for the first three cells.
-        if (z >= 5) wall([1, base, z]);
-      }
-      wall([0, base, 6]);
-      for (const [x, z] of [[-1, 5], [0, 4], [0, 6]] as const) wall([x, base + 1, z]);
-      c.input("in", [0, base + 2, 5], { item: pumpkin });
-      c.group("taps", c.cells((b, p) => b.id === "minecraft:hopper" && p[1] === -1));
-      c.group("bulkStock", c.cells(b => /hopper|chest|barrel/.test(b.id)));
-      c.output("out", [1, -3, 5], { item: pumpkin });
-      c.passes("in", "out", hopperItemsPerHour(c.env), "game-mechanic", "one common hopper line");
-    } else {
-      c.input("in", [0, 0, 0], { item: pumpkin });
-      c.output("out", [0, -4, 0], { item: pumpkin });
-      c.passes("in", "out", hopperItemsPerHour(c.env), "estimate", "limited by the single test collector");
-    }
-    for (const [key, p] of walls) if (!occupied.has(key)) {
-      const [x, y, z] = p;
-      const post = stock && !y && ((x === -1 || x === side + 1) && (z === 0 || z === side)
-        || (z === -1 || z === side + 1) && (x === 0 || x === side));
-      // Glass leaves the south double chest free to open.
-      c.block(post && z !== side + 1 ? M.accent : M.window).at(p);
-    }
-  },
-);
-
-const fullStock = [352, 352, 256];
+const fullStock = stockLoads(960);
 const stockActions = (loads: readonly number[]) => loads.flatMap((stacks, i) => [
   { type: "wait" as const, ticks: i ? 8400 : 100 },
   { type: "drop" as const, at: intake, item: pumpkin, count: stacks * 64 },
@@ -203,68 +75,12 @@ export function helixCorner() {
   });
 }
 
-const BoxIntake = component({ name: "BoxIntake", status: "game-tested", params: {} }, (c) => {
-  // The hopper below the inlet pulls first. Overflow travels north around the filters.
-  c.block(B.hopper().outputTo("north")).at([-2, -2, -1]);
-  c.block(B.hopper().outputTo("north")).at([-2, -2, -2]);
-  // The product filter powers its dust support and locks the hopper at (3,-2,-3).
-  for (let x = -2; x <= 2; x++) c.block(B.hopper().outputTo(x === 2 ? "north" : "east")).at([x, -2, -3]);
-  for (let x = 2; x <= 4; x++) c.block(B.hopper().outputTo(x === 4 ? "south" : "east")).at([x, -2, -4]);
-  for (const x of [4, 5]) c.block(B.hopper().outputTo("east")).at([x, -2, -3]);
-  for (let z = -3; z < 0; z++) c.block(B.hopper().outputTo("south")).at([6, -2, z]);
-  for (const x of [6, 5]) c.block(B.hopper().outputTo("west")).at([x, -2, 0]);
-  c.block(B.hopper().outputTo("down")).at([4, -2, 0]);
-  c.block(B.hopper().outputTo("south")).at([-2, -3, -1]);
-  for (const x of [-2, -1]) c.block(B.hopper().outputTo("east")).at([x, -3, 0]);
-  c.block(B.chest().with({ facing: "west" })).at([0, -3, 0]);
-  c.input("in", [-2, -1, -1], { item: box });
-  c.output("seeds", [0, -4, 0], { item: box });
-  c.output("carved", [4, -3, 0], { item: box });
-  for (const name of ["seeds", "carved"]) c.passes("in", name, hopperItemsPerHour(c.env), "game-mechanic", "one hopper");
-});
-
-const CollectFull = component({ name: "CollectFull", status: "game-tested", params: {} }, (c) => {
-  for (let x = 4; x >= 0; x--) c.block(B.hopper().outputTo("west")).at([x, -7, -3]);
-  c.block(B.hopper().outputTo("north")).at([4, -7, -2]);
-  c.block(B.hopper().outputTo("north")).at([-1, -7, -3]);
-  c.input("seeds", [0, -7, -3], { item: box });
-  c.group("returnLine", c.cells(b => b.id === "minecraft:hopper"));
-  c.input("carved", [4, -7, -2], { item: box });
-  c.output("out", [-1, -7, -4], { item: box });
-  for (const name of ["seeds", "carved"]) c.passes(name, "out", hopperItemsPerHour(c.env) * capacity, "game-mechanic", "one hopper of full boxes");
-});
-
-const FullBoxes = component({ name: "FullBoxes", status: "game-tested", params: {} }, (c) => {
-  const chest = [-1, -2].map((x) => c.block(B.chest().with({ facing: "south", type: x === -1 ? "left" : "right" })).at([x, 1, -4]));
-  c.input("in", chest, { item: box });
-  c.group("delivered", chest);
-  c.stores("in", 54 * capacity, "game-mechanic", "54 full boxes");
-  c.label(chest, box);
-  // Read through the wall. At 51 boxes the lamp holds the feeder pulse line high.
-  c.block(M.support).at([-1, 1, -3]);
-  c.block(M.support).below(c.block(B.comparator().signalTowards("south")).at([-1, 1, -2]));
-  c.block(M.support).below(c.block(B.comparator().signalTowards("east")).at([-2, 1, -2]));
-  c.block(M.support).below(c.block(B.of("cake", { bites: 0 })).at([-3, 1, -2]));
-  c.block(B.of("redstone_lamp")).at([-1, 1, -1]);
-  c.block(B.of("redstone_wire", { north: "side", south: "side", east: "side", west: "side" })).at([-1, 2, -1]);
-});
-
 export const hubV2 = assembly("pumpkin-carving-hub-v2", (f) => {
   f.layout({ maxSize: [11, 14, 11], maxBlocks: 520, maxFrames: 5 });
   const core = f.add(CarvingCore, { storage: "filtered", stockChest: false, tuning: "dust", selfFill: true, console: true }).at([0, 0, 0]).internal();
-  const stock = f.add(Helix, { stock: true }).at([-3, 5, -5]);
-  f.route(stock.port("out"), core.port("pumpkins"), { internal: true });
+  bulkStock(f, core, { item: pumpkin, stacks: 960, perHour: PUMPKINS_PER_HOUR, offset: [-3, 5, -5], port: "pumpkins" });
   f.add(Chest).attach("in", core.port("rest")).internal().group("rejects", "in");
-  const supply = f.add(BoxIntake).at([0, 0, 0]);
-  const hopper = f.add(CollectFull).at([0, 0, 0]);
-  for (const path of ["seeds", "carved"]) {
-    f.connect(supply.port(path), core.port(`${path}Supply`));
-    f.connect(core.port(path), hopper.port(path));
-  }
-  const lift = f.add(mirrored(DropperElevator), { contents: capacity }).attach("in", hopper.port("out"));
-  f.connect(lift.port("out"), f.add(FullBoxes).at([0, 0, 0]).port("in"));
-  f.add(DropSpot).attach("out", stock.port("in"));
-  f.add(DropSpot, { item: box, perHour: 0 }).attach("out", supply.port("in"));
+  pack(f, core, carvingProducts, { hours: 3.5, layout: "carving-console" });
   f.block(M.floor).at([-1, -1, 0]);
   f.block(M.accent).at([-2, -1, 0]);
   // Walk in from the south beside the lever. The glass floor shows the intake below it.

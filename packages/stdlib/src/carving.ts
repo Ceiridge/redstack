@@ -9,6 +9,10 @@ import { FastShulkerLoader, ShulkerLoader } from "./shulker.js";
 /** Measured with held use (one click per four ticks); docs/experiments/pumpkin-carving.md. */
 export const TICKS_PER_PUMPKIN = 16;
 export const PUMPKINS_PER_HOUR = 72_000 / TICKS_PER_PUMPKIN;
+export const carvingProducts = [
+  { name: "seeds", item: "minecraft:pumpkin_seeds", perHour: 4 * PUMPKINS_PER_HOUR },
+  { name: "carved", item: "minecraft:carved_pumpkin", perHour: PUMPKINS_PER_HOUR },
+] as const;
 
 /** Player at the origin facing east. The caller supplies pumpkins and boxes and collects both outputs. */
 export const CarvingCore = component(

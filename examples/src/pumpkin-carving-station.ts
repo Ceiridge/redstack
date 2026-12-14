@@ -50,9 +50,9 @@
  * - Two shulker loaders pack the outputs. The chest variant uses three towers instead.
  */
 
-import { B, type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly, downstream, groupCells } from "@redstack/core";
+import { type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly, downstream, groupCells } from "@redstack/core";
 import { itemFacts } from "@redstack/mechanics";
-import { CarvingCore, Chest, ChestTower, DoubleChest, PUMPKINS_PER_HOUR, SupplyChest } from "@redstack/stdlib";
+import { CarvingCore, Chest, ChestTower, PUMPKINS_PER_HOUR, carvingProducts, pack, stockBank } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
 export { PUMPKINS_PER_HOUR, TICKS_PER_PUMPKIN } from "@redstack/stdlib";
@@ -82,29 +82,9 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered
       f.viewpoint([-1, 3, 0], "operator");
       f.viewpoint([-1, 3, 2], "operator");
     }
-    // Empty boxes as needed: one per 27 stacks. A full box fills one slot of the collecting double chest.
-    const BOX = 27 * 64;
-    // The collecting chests' frames show what the full boxes hold
-    for (const [loader, perHour, double, item] of [["seeds", (4 * PUMPKINS_PER_HOUR) / BOX, true, "minecraft:pumpkin_seeds"], ["carved", PUMPKINS_PER_HOUR / BOX, false, "minecraft:carved_pumpkin"]] as const) {
-      const supply = f.add(SupplyChest, { item: "minecraft:shulker_box", perHour, double }).rotated(2).attach("out", core.port(`${loader}Supply`));
-      if (storage === "filtered") supply.internal();
-      f.add(DoubleChest, { stackSize: BOX, item }).rotated(2).attach("in", core.port(loader));
-    }
-    // Stock for about four hours, at the feeder chest's height on the west side, so the box does not grow. Chests
-    // face east; a left half joins the half south of it. Each chest half sits on a hopper.
-    const stock = (x: number, z: number, type: "left" | "right" | "single", hopper: "south" | "east") => {
-      f.group(z >= 1 ? "extraTools" : "extraFeed", f.block(B.chest().with({ facing: "east", type })).at([x, 3, z]));
-      f.block(B.hopper().outputTo(hopper)).at([x, 2, z]);
-    };
-    // Pumpkins: two double chests in each of the rows x = -2 and x = -3 (north of z = 1). The x = -3 hoppers pass east,
-    // the x = -2 hoppers south to the one beside the feeder's hopper, which passes into it.
-    for (const [z, type] of [[-3, "left"], [-2, "right"], [-1, "left"], [0, "right"]] as const) {
-      stock(-3, z, type, "east");
-      stock(-2, z, type, z === 0 ? "east" : "south");
-    }
-    // Shears: 18.9 an hour, as the chute keeps exactly one spare and none despawns. The chute's double chest and one
-    // more chest in row x = -2, passing east into the chute's hopper: 81 shears, 4.3 hours, longer than the pumpkins.
-    stock(-2, 2, "single", "east");
+    pack(f, core, carvingProducts, { hours: 4, layout: "separate", internal: storage === "filtered" });
+    stockBank(f, { stacks: 216, width: 2, depth: 4, group: "extraFeed", outlet: [-2, 2, 0] });
+    stockBank(f, { stacks: 27, width: 1, depth: 1, group: "extraTools", outlet: [-2, 2, 2] });
   }
 
   const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;

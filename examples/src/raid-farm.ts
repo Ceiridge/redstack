@@ -15,7 +15,7 @@
 
 import { B, M, type Assembly, type ResolvedAssembly, type Vec3, assembly, component } from "@redstack/core";
 import { blockFacts } from "@redstack/mechanics";
-import { ComparatorClock, DoubleChest, ItemFilter, PulseFeeder, ShulkerLoader, SupplyChest, TorchClock, torchClockPeriod } from "@redstack/stdlib";
+import { ComparatorClock, DoubleChest, ItemFilter, PulseFeeder, TorchClock, loadProduct, torchClockPeriod } from "@redstack/stdlib";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Game rules (26.3 jar: Raid, Raids, Raid$RaiderType, BadOmenMobEffect, loot tables). See the brief for the bytecode
@@ -706,19 +706,14 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
     f.connect(floor.port("out"), sorter.port("in"));
 
     // Totems and saddles: 27 to a box. DonutSMP's /sell leaves the empty box, so boxes are reused.
-    const BOX = 27;
-    const unstackables = f.add(ShulkerLoader, { boxesReused: true }).at([2, KILL_Y - 4, 4]);
-    f.route(sorter.port("unstackables"), unstackables.port("in"));
     const unstackablePerHour = (model.perRaid["minecraft:totem_of_undying"]! + model.perRaid["minecraft:saddle"]!) * model.raidsPerHour;
-    f.add(SupplyChest, { item: "minecraft:shulker_box", perHour: unstackablePerHour / BOX, double: true }).attach("out", unstackables.port("boxes"));
-    f.add(DoubleChest, { stackSize: BOX, item: "minecraft:totem_of_undying" }).attach("in", unstackables.port("out"));
+    loadProduct(f, { name: "unstackables", item: "minecraft:totem_of_undying", stackSize: 1, perHour: unstackablePerHour },
+      [sorter.port("unstackables")], [[2, KILL_Y - 4, 4]], 4);
 
     if (o.redstone === "shulkers") {
-      const red = f.add(ShulkerLoader, { boxesReused: true }).at([-6, KILL_Y - 9, 6]);
-      f.route(sorter.port("redstone"), red.port("in"));
       const redPerHour = model.perRaid["minecraft:redstone"]! * model.raidsPerHour;
-      f.add(SupplyChest, { item: "minecraft:shulker_box", perHour: redPerHour / (27 * 64) }).attach("out", red.port("boxes"));
-      f.add(DoubleChest, { stackSize: 27 * 64, item: "minecraft:redstone" }).attach("in", red.port("out"));
+      loadProduct(f, { name: "redstone", item: "minecraft:redstone", perHour: redPerHour },
+        [sorter.port("redstone")], [[-6, KILL_Y - 9, 6]], 4);
     } else {
       f.route(sorter.port("redstone"), f.add(DoubleChest, { item: "minecraft:redstone" }).at([-4, KILL_Y - 9, 3]).port("in"));
     }
