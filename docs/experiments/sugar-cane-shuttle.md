@@ -5,6 +5,21 @@ plant, 29 % of each layer cane. See the design brief [designs/sugar-cane.md](../
 candidates. Code: `examples/src/sugar-cane-shuttle.ts`, stdlib `HoneyShuttle`, experiments in
 `examples/src/flying-machine-experiments.ts`.
 
+## Longer service interval (2026-12-14)
+
+Extra chests under the output collided with the clock. `paperShift(20, 4, 5)`
+now sizes storage from the measured reference rate, rounds up to six double
+chests and lets the router connect a `ChestTower`. The growth rate at this
+size is an extrapolation. Test transport separately:
+
+```sh
+pnpm redstack test sugar-cane-shuttle shuttle-output-tower --backend fabric
+```
+
+The test inserted 256 paper into the output hopper. All 256 reached the
+bottom double chest in 2,501 ticks. No hopper backed up. This checks the
+storage path, not five hours of harvest.
+
 ## Method: probes in seconds
 
 Every experiment below ran with the new `redstack probe` command (Fabric 26.3). It does three things:
