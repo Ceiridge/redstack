@@ -140,6 +140,8 @@ export interface Measurement {
 }
 
 export type Expectation =
+  /** Count interchangeable stages of a 1:1 process together, after transport settles. */
+  | { readonly type: "combined-stock"; readonly items: readonly string[]; readonly min: number; readonly max: number }
   /** Change in cumulative stock between successive service boundaries, including the final shift. */
   | { readonly type: "shift-range"; readonly item: string; readonly min: number; readonly max: number }
   /** Exact stock at each shift end, before the operator empties the output. */
@@ -272,6 +274,9 @@ export interface ScenarioOptions {
 /** Scenario with sensible defaults: empty world, default game rules, one run. */
 export function scenario(assembly: ResolvedAssembly, o: ScenarioOptions): Scenario {
   for (const e of o.expectations ?? []) {
+    if (e.type === "combined-stock" && (!e.items.length || new Set(e.items).size !== e.items.length)) {
+      throw new Error("Specify distinct items for combined-stock.");
+    }
     if (e.type !== "shift-range" && e.type !== "shift-stock") continue;
     if (!o.service) throw new Error(`Specify a service interval for ${e.type}.`);
     if (e.type === "shift-stock" && e.counts.length * o.service.everyTicks !== o.durationTicks) {
@@ -511,6 +516,14 @@ export function evaluateExpectations(s: Scenario, runs: readonly RunResult[], fl
         if (missing !== undefined) return { expectation: e, passed: false, message: `Missing measurement for ${missing}. Check the item and container group.` };
       }
       switch (e.type) {
+      case "combined-stock": {
+        const totals = runs.map(({ samples }) => {
+          const end = samples.at(-1)?.stored;
+          return e.items.reduce((sum, item) => sum + (end?.[item] ?? NaN), 0);
+        });
+        return { expectation: e, passed: totals.every(n => Number.isFinite(n) && n >= e.min && n <= e.max),
+          message: `${e.items.join(" + ")}: expected ${e.min}–${e.max} at the end; measured ${totals.map(n => Number.isFinite(n) ? n : "missing").join(", ")}.` };
+      }
       case "shift-stock":
       case "shift-range": {
         const interval = s.service!.everyTicks;

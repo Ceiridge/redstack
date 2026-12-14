@@ -45,7 +45,6 @@ export function placeModuleV2(f: ComponentBuilder, stems = 7, layers = 6, cells 
   f.label([ox + origin[0], oy + origin[1] - 2, oz + origin[2]], "minecraft:kelp");
   // The stem row's exit gate is open to the south and east; kelp flung through it would land on the pocket's walls
   for (const p of [[ex, ey + 1, ez + 1], [ex + 1, ey + 1, ez]] as const) f.block(M.wall).at(p);
-  const w = (p: Vec3): Vec3 => [p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]];
   const cellsOf = (owner: typeof row, port: string, base: Vec3 = [0, 0, 0]) =>
     owner.template.portView.get(port)!.cells.map((p) => [p[0] + base[0], p[1] + base[1], p[2] + base[2]] as Vec3);
   return {
@@ -94,7 +93,7 @@ export function moduleV2Scenario(bonePerHour = 13_000, charcoalPerHour = 14_000,
   const levers = blocks.filter((b) => b.block.id === "minecraft:lever" && b.block.props["powered"] === true).map((b) => b.pos);
   const branches = blocks.filter((b) => b.block.id === "minecraft:hopper" && b.instanceId.includes("SmokerStackLayer") && (b.block.props["facing"] === "east" || b.block.props["facing"] === "west")).map((b) => b.pos);
   // Fast variant: the input hoppers start full too (the upper layers' state in a running module)
-  const inputs = fast ? blocks.filter((b) => b.block.id === "minecraft:hopper" && b.instanceId.includes("SmokerStackLayer") && b.block.props["facing"] === "down" && blocks.some((s) => s.block.id === "minecraft:smoker" && s.pos[0] === b.pos[0] && s.pos[1] === b.pos[1] - 1 && s.pos[2] === b.pos[2])).map((b) => b.pos) : [];
+  const inputs = fast ? groupCells(r, "smokerInputs") : [];
   return scenario(r, {
     name: fast ? "kelp-module-v2-fast" : "kelp-module-v2",
     requires: ["items", "redstone", "block-updates", "fake-player"],
@@ -111,13 +110,15 @@ export function moduleV2Scenario(bonePerHour = 13_000, charcoalPerHour = 14_000,
       ...m.fuel.map((at) => ({ at, item: "minecraft:charcoal", perHour: charcoalPerHour / 2, everyTicks: 200 })),
     ],
     measure: { containers: [...counted, m.overflow], items: ["minecraft:dried_kelp_block", "minecraft:kelp"] },
+    expectations: [{ type: "rate-at-least", item: "minecraft:dried_kelp_block", perHour: 10_000 }],
   });
 }
 
 export const scenarios: Record<string, () => Scenario> = {
   "kelp-module-v2": () => moduleV2Scenario(),
   "kelp-module-v2-fast": () => moduleV2Scenario(13_000, 14_000, true),
-  "kelp-module-v2-short": () => ({ ...moduleV2Scenario(), name: "kelp-module-v2-short", durationTicks: 12_000, warmupTicks: 0 }),
+  "kelp-module-v2-short": () => ({ ...moduleV2Scenario(), name: "kelp-module-v2-short", durationTicks: 12_000, warmupTicks: 0,
+    expectations: [{ type: "stock-range", item: "minecraft:dried_kelp_block", min: 1, max: 1920, at: "end" }] }),
 };
 
 /** Cells of the operating area: where the operator drops inputs and where the full boxes arrive. */
@@ -330,7 +331,12 @@ export function factoryV2Scenario(modules: number, bonePerHourPerModule = 13_000
       { at: c.charcoalDrop, item: "minecraft:charcoal", perHour: charcoalPerHourPerModule * modules, everyTicks: 600 },
       { at: c.boxDrop, item: "minecraft:shulker_box", perHour: 12 * modules, everyTicks: 1_200 },
     ],
-    measure: { containers: [...c.boxes, ...boxCells], items: ["minecraft:dried_kelp_block", "minecraft:shulker_box"] },
+    measure: { containers: [...c.boxes, ...boxCells], items: ["minecraft:dried_kelp_block", "minecraft:shulker_box"], groups: { delivered: c.boxes } },
+    expectations: [
+      { type: "rate-at-least", item: "minecraft:dried_kelp_block", perHour: 10_000 * modules },
+      { type: "full-boxes", item: "minecraft:dried_kelp_block@delivered", box: "minecraft:shulker_box@delivered", itemsPerBox: 1728 },
+      { type: "stock-range", item: "minecraft:shulker_box@delivered", min: modules, max: 216, at: "end" },
+    ],
   });
 }
 

@@ -495,8 +495,7 @@ export function blocksScenario(o: StationOptions, perColumn = 400): Scenario {
 
 /**
  * Return: kelp falling from the bottom layer's overflow rides the return stream and the lift back up and falls into
- * the inlet pocket (where mc-tick leaves it lying, see `intakeScenario`). Counts nothing; the report's ground items
- * show where the kelp ended.
+ * the inlet pocket. On Fabric every stack must arrive in an intake column. See `intakeScenario` for mc-tick.
  */
 export function returnScenario(o: StationOptions, stacks = 20): Scenario {
   const r = withStandIns(kelpSmokerStation(o).resolve());
@@ -510,8 +509,9 @@ export function returnScenario(o: StationOptions, stacks = 20): Scenario {
     warmupTicks: 0,
     sampleEveryTicks: 600,
     actions: [{ type: "drop", at: overflow, item: KELP, count: stacks * 64 }],
-    measure: { containers: [], items: [KELP] },
-    expectations: [],
+    measure: { containers: [...r.blocks.values()].filter(b => /^Smoker(Stack|Bank|Pair)#/.test(b.instanceId)
+      && /^minecraft:(barrel|hopper|dropper)$/.test(b.block.id)).map(b => b.pos), items: [KELP] },
+    expectations: [{ type: "stock-range", item: KELP, min: 64 * stacks, max: 64 * stacks, at: "end" }, { type: "no-ground-items" }],
   });
 }
 

@@ -207,6 +207,9 @@ function harvestOnce(lines: number, layers: number, ticks: number, soil = "minec
     placement: { strict: (id) => id.includes("HoneyShuttle") },
     actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
     measure: { containers: [...r.blocks.values()].filter(b => /hopper|chest|crafter/.test(b.block.id)).map(b => b.pos), items: ["minecraft:sugar_cane", "minecraft:paper"] },
+    // A pass cuts one top per plant. The recipe turns three cane into three paper.
+    expectations: [{ type: "combined-stock", items: ["minecraft:sugar_cane", "minecraft:paper"],
+      min: Math.ceil(LINE * lines * layers * 0.95), max: LINE * lines * layers }],
   });
 }
 

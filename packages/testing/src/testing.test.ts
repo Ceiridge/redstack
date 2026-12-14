@@ -77,6 +77,14 @@ describe("expectations", () => {
       [false, false],
     );
   });
+  it("counts processed and unprocessed items once, requiring both measurements", () => {
+    const check = { ...s, expectations: [{ type: "combined-stock", items: ["paper", "cane"], min: 84, max: 84 }] as const };
+    const accepted = (stored: Record<string, number>) =>
+      evaluateExpectations(check, [{ ...run({}), samples: [{ tick: 1, stored }] }])[0]!.passed;
+    assert.ok(accepted({ paper: 81, cane: 3 }));
+    assert.ok(!accepted({ paper: 84 }));
+    assert.ok(!accepted({ paper: 81, cane: 2 }));
+  });
 
   it("detects a missed shift even if later production makes up the loss", () => {
     const service = { everyTicks: 100, collect: [], returnBoxesAt: [0, 0, 0], pause: [], resume: [] } as const;
