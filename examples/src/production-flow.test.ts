@@ -19,6 +19,7 @@ for (const [farm, product, rate] of [
     assert.deepEqual(flow.diagnostics.filter(d => d.severity !== "info"), []);
     assert.ok(Math.abs(flow.storedPerHour[`minecraft:${product}`]! - rate) < 0.001);
     if (product === "dried_kelp_block") {
+      assert.equal(flow.convertedPerHour["minecraft:bone_block"], 2 * 13_223);
       assert.equal(groupCells(r, "smokerFuel").length, 620);
       assert.equal(groupCells(r, "smokerInputs").length, 288);
       assert.equal(flow.convertedPerHour["minecraft:kelp"], 202540);

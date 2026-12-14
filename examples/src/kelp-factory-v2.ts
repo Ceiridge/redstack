@@ -261,7 +261,7 @@ export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PIT
   // From the south too: from the north its stream stood three cells out of the farm
   f.receive("delivered", boxes, chestXs.map((_, i) => full.port(`tap${i}`)), boxes.length * 27 * 1728);
   const boneDrop = inputLift(f, occupy, place, [px, 8, -10], "minecraft:bone_block", "south", FLOOR, 0,
-    { to: bone.port("in"), perHour: 13200 * modules });
+    { to: bone.port("in"), perHour: 13_223 * modules });
   // Its entry from the south as well: the box lift lies just north of it
   const charcoalDrop = inputLift(f, occupy, place, [px, fuelY + 1, fuelZ + 4], "minecraft:charcoal", "south", FLOOR, 0,
     { to: charcoal.port("in"), perHour: 12960 * modules });
@@ -274,11 +274,13 @@ export function placeFactoryV2(f: ComponentBuilder, modules: number, pitch = PIT
   f.note(`Drop empty shulker boxes here. Each loader keeps 19 as a buffer, filled in order from the west: first fill ${19 * modules} boxes, then about 7 per module and hour.`, boxDrop);
   // Per module: 22,960 dried kelp blocks/h for two modules in every sample of kelp-factory-v2-2-long (Fabric,
   // 2026-12-07), 99.7 % of what 144 smokers can dry (103,680 kelp/h = 11,520 blocks/h)
-  f.delivers("minecraft:dried_kelp_block", 11_480 * modules, "measured", "kelp-factory-v2-2-long on Fabric: 22,960/h for two modules");
-  f.delivers("minecraft:shulker_box", (11_480 * modules) / 1_728, "measured", "full boxes of 1,728 dried kelp blocks");
-  f.needs("minecraft:bone_block", 13_200 * modules, "measured", "stem-row-7: 13,223 bone blocks/h for 101,270 kelp/h");
+  const rate = modules === 6 ? 68_730 : 11_480 * modules;
+  const basis = modules === 2 || modules === 6 ? "measured" : "estimate";
+  f.delivers("minecraft:dried_kelp_block", rate, basis, "Fabric kelp-factory-v2-2-long: 22,960/h; -6-long: 68,730/h. Other sizes assume 11,480 per module.");
+  f.delivers("minecraft:shulker_box", rate / 1_728, basis, "full boxes of 1,728 dried kelp blocks");
+  f.needs("minecraft:bone_block", 13_223 * modules, "estimate", "stem-row-7: 13,223 bone blocks/h for 101,270 kelp/h while the buffers filled");
   f.needs("minecraft:charcoal", 12_960 * modules, "game-mechanic", "one charcoal smokes 8 items: 103,680 kelp/h per module");
-  f.needs("minecraft:shulker_box", (11_480 * modules) / 1_728, "measured", "empty, one per full box");
+  f.needs("minecraft:shulker_box", rate / 1_728, basis, "empty, one per full box");
   f.note(
     `More modules: paste kelp-factory-v2-add-module once per module, ${pitch} blocks further east each time (its own note says where). It holds the next module, the lanes' and the output stream's next ${pitch} cells and their moved ends; the old lane ends become air, so paste with Litematica's replace mode "All". From n to n + 1 modules the same cells change, shifted by ${pitch}.`,
   );

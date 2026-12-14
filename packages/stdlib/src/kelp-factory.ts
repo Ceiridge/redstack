@@ -172,10 +172,13 @@ export const KelpStemRow = component(
     c.input("blocksEast", [7, 3, -1], { item: "minecraft:bone_block", description: "Bone blocks into the east press (hopper)." });
     // Fabric 26.3, stem-row-7: 7 stems made 101,270 kelp/h from 13,223 bone blocks/h (102,660 with a cut every
     // 78 instead of 70 ticks). Each dispenser's tap hopper caps it at 9,000 bone meal/h.
-    const perSide = Math.min(stems * 101_270 / 14, stems * hopperItemsPerHour(c.env));
+    // Include meal retained in the buffers during that run. Nine meal per block is not nine harvested kelp.
+    const yieldPerBlock = 101_270 / 13_223;
+    const perSide = Math.min(stems * 13_223 / 14, stems * hopperItemsPerHour(c.env) / 9, hopperItemsPerHour(c.env));
     for (const port of ["blocksWest", "blocksEast"]) {
-      c.converts(port, "kelp", { input: "minecraft:bone_block", output: kelp, outputPerInput: 9, maxPerHour: perSide / 9 }, "measured",
-        "stem-row-7 on Fabric 26.3: 101,270 kelp/h from seven stems. Each bone block provides nine meal.");
+      c.converts(port, "kelp", { input: "minecraft:bone_block", output: kelp, outputPerInput: yieldPerBlock, maxPerHour: perSide },
+        stems === 7 && cutPeriod === 140 && height === 16 ? "measured" : "estimate",
+        "stem-row-7 on Fabric 26.3: 101,270 kelp from 13,223 bone blocks in an hour with buffers still filling.");
     }
   },
 );
