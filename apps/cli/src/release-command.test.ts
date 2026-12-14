@@ -9,6 +9,7 @@ import {
   exitCode,
   formatRelease,
   releaseStatus,
+  replayScenario,
   roundTripStep,
   sameBuild,
   scenarioStep,
@@ -109,6 +110,17 @@ describe("release", () => {
     assert.equal(long.durationTicks, 72_000);
     assert.equal(long.converge, undefined);
     assert.throws(() => withTicks(base, 100), /above the warm-up/);
+  });
+
+  it("uses the exported blocks, keeps the test actions and refuses an unrelated fixture", () => {
+    const design = assembly("line", (c) => c.block(B.hopper()).at([-1, 0, 0])).resolve();
+    const file = assembly("line", (c) => c.block(B.hopper().with({ enabled: false })).at([-1, 0, 0])).resolve();
+    const s = scenario(design, { durationTicks: 30, actions: [{ type: "wait", ticks: 10 }] });
+    const replay = replayScenario(s, design, file);
+    assert.equal(replay.placement, "strict");
+    assert.equal(replay.assembly.blocks.get("-1,0,0")!.block.props.enabled, false);
+    assert.deepEqual(replay.actions, s.actions);
+    assert.throws(() => replayScenario(s, assembly("empty", () => {}).resolve(), file), /different build/);
   });
 
   it("prints a warning once, the verdict and the figures", () => {

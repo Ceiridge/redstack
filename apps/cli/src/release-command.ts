@@ -3,30 +3,31 @@
  *
  *   1. Static checks for the default build, every palette and (with --decor) every palette with decoration.
  *      Errors fail the release; warnings are listed.
- *   2. The module's in-game scenarios on the chosen backend (--backend, default fabric). A scenario the backend
+ *   2. Export and read back the file. With --settle use the settled file for all scenarios and the viewer.
+ *   3. The module's in-game scenarios on the chosen backend (--backend, default fabric). A scenario the backend
  *      cannot run (mc-tick has no players, …) is "skipped", never "passed": the release is then incomplete.
  *      Scenarios come from the module's own `scenarios` export or from scenarios.js beside it (--scenarios file.js);
  *      without names, those whose name is the design's name or starts with it and that test this very build.
  *      --ticks n runs each for n game ticks (a long confirmation run, e.g. after `shrink`).
- *   3. The schematic for the target client (--data-version, default the project's), read back: blocks, box, block
- *      ids and filled containers must match the design, and nothing may be lost in the version conversion.
  *   4. The viewer (HTML) of the published look (--palette, --decor) with the first test result in its headline.
  *
  * Writes <dir>/release.json and the scenario reports to <dir>/reports. Exit code 0: ready; 1: a step failed;
  * 3: nothing failed but a scenario was skipped (run it on Fabric before publishing).
  */
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Assembly, type Diagnostic, PALETTES, type ResolveOptions, type ResolvedAssembly, formatDiagnostic, manualFields, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
-import { nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
+import { nativeDataVersion, nucleationWriter, readSnapshot, registry, schematicComponent } from "@redstack/nucleation";
 import { type Scenario, type TestReport, reportDiagnostics } from "@redstack/testing";
 import { toVizModel } from "@redstack/viz";
 import { checkOptions, loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 import { type BuildFigures, buildFigures } from "./compare-command.js";
 import { type ScenarioOutcome, loadScenarios, makeBackend, reportFileName, runScenario } from "./test-command.js";
+import { schematicDescription, settled } from "./settle.js";
 
 export type StepStatus = "pass" | "fail" | "skip";
 export type ReleaseStatus = "pass" | "fail" | "incomplete";
@@ -48,6 +49,7 @@ export interface ReleaseReport {
   readonly look: { readonly palette?: string; readonly decor: boolean };
   readonly backend: string;
   readonly dataVersion: number;
+  readonly replay?: { readonly placement: "strict"; readonly sha256: string };
   readonly status: ReleaseStatus;
   readonly steps: readonly ReleaseStep[];
   /** Flow model and build effort of the published look, plus the mean measured rates of the scenarios that ran */
@@ -58,6 +60,7 @@ export interface ReleaseReport {
 export interface ReleaseOptions {
   readonly outDir: string;
   readonly backend?: string;
+  readonly settle?: boolean;
   readonly dataVersion?: number;
   readonly palette?: string;
   readonly decor: boolean;
@@ -179,6 +182,7 @@ export function formatRelease(r: ReleaseReport): string {
   const n = (x: number) => (Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "never");
   const look = r.look.palette ? `${r.look.palette}${r.look.decor ? " + decor" : ""}` : "default";
   const lines = [`Release check: ${r.design} (look ${look}, client data version ${r.dataVersion}, backend ${r.backend})`];
+  if (r.replay) lines.push(`Strict replay of settled file (SHA-256 ${r.replay.sha256})`);
   // A warning shows once: palettes usually repeat the default build's
   const shown = new Set<string>();
   for (const s of r.steps) {
@@ -238,11 +242,20 @@ async function scenariosModule(target: string, given: string | undefined): Promi
   return existsSync(beside) ? beside : undefined;
 }
 
-async function scenarioSteps(target: string, names: readonly string[], design: Assembly, o: ReleaseOptions, reportsDir: string): Promise<{ steps: ReleaseStep[]; reports: TestReport[]; files: string[] }> {
+export function replayScenario(base: Scenario, reference: ResolvedAssembly, snapshot: ResolvedAssembly): Scenario {
+  if (!sameBuild(base.assembly, reference)) throw new Error("Cannot replay a scenario for a different build. Choose a matching scenario.");
+  return { ...base, assembly: snapshot, placement: "strict" };
+}
+
+async function scenarioSteps(target: string, names: readonly string[], design: Assembly, o: ReleaseOptions, reportsDir: string, snapshot?: ResolvedAssembly): Promise<{ steps: ReleaseStep[]; reports: TestReport[]; files: string[] }> {
   const fail = (name: string, message: string): ReleaseStep => ({ kind: "scenario", name, status: "fail", detail: message, errors: [], warnings: [] });
   const path = await scenariosModule(target, o.scenarios);
   if (!path) return { steps: [fail("(none)", "no scenarios module: export `scenarios` from the module, put scenarios.js beside it, or pass --scenarios file.js")], reports: [], files: [] };
   const all = await loadScenarios(path);
+  if (!names.length && !o.scenarios && !target.includes("#")) {
+    const mod = (await import(pathToFileURL(resolve(target)).href)) as { releaseScenarios?: readonly string[] };
+    names = mod.releaseScenarios ?? [];
+  }
   const reference = design.resolve();
   const candidates = selectScenarioNames(Object.keys(all), design.name, names).map((name) => ({ name, scenario: all[name]!() }));
   // Without names: only those that test this build (a named variant such as `#carvingStationChests` has its own)
@@ -263,7 +276,8 @@ async function scenarioSteps(target: string, names: readonly string[], design: A
   for (const { name, scenario: base } of chosen) {
     const warnings = names.length && !sameBuild(base.assembly, reference) ? ["this scenario tests a different build than the module exports"] : [];
     try {
-      const scenario: Scenario = o.ticks ? withTicks(base, o.ticks) : base;
+      const source = snapshot ? replayScenario(base, reference, snapshot) : base;
+      const scenario = o.ticks ? withTicks(source, o.ticks) : source;
       const outcome = await runScenario(backend, scenario);
       steps.push(scenarioStep({ ...outcome, scenario: name }, warnings));
       if (outcome.report) {
@@ -281,6 +295,7 @@ async function scenarioSteps(target: string, names: readonly string[], design: A
 
 /** A long confirmation run: n game ticks, no early stop */
 export function withTicks(s: Scenario, ticks: number): Scenario {
+  if (s.service && ticks !== s.durationTicks) throw new Error(`Keep the specified shifts for ${s.name}. Omit --ticks.`);
   if (!Number.isInteger(ticks) || ticks <= s.warmupTicks) throw new Error(`--ticks: a whole number above the warm-up of ${s.name} (${s.warmupTicks} ticks).`);
   const { converge: _converge, ...rest } = s;
   return { ...rest, durationTicks: ticks };
@@ -290,6 +305,7 @@ export function withTicks(s: Scenario, ticks: number): Scenario {
 const displayPath = (file: string) => relative(process.cwd(), file).replace(/\\/g, "/");
 
 export async function releaseCommand(target: string, names: readonly string[], o: ReleaseOptions): Promise<ReleaseReport> {
+  if (o.settle && o.backend && o.backend !== "fabric") throw new Error("release --settle requires --backend fabric.");
   const design = await loadAssembly(target);
   const outDir = resolve(o.outDir);
   mkdirSync(outDir, { recursive: true });
@@ -301,32 +317,50 @@ export async function releaseCommand(target: string, names: readonly string[], o
   // 1. Static checks
   const checks = staticChecks(design, o.decor);
 
-  // 2. Scenarios
-  const games = await scenarioSteps(target, names, design, o, join(outDir, "reports"));
-
-  // 3. Schematic for the target client, read back
+  // 2. Schematic for the target client, read back
   const dataVersion = o.dataVersion ?? nativeDataVersion();
   const flow = analyzeFlow(published);
   const diags = [...runChecks(published, checkOptions(published)), ...flow.diagnostics];
   const schematic = join(outDir, `${base}.litematic`);
+  let snapshot: ResolvedAssembly | undefined;
+  let replay: ReleaseReport["replay"];
+  let written = published;
+  let saved = false;
   let exported: ReleaseStep;
   if (diags.some((d) => d.severity === "error")) {
     exported = { kind: "export", name: displayPath(schematic), status: "skip", detail: "not written: the checks of the published look found errors", errors: [], warnings: [] };
   } else {
-    const res = nucleationWriter.write(published, { format: "litematic", targetDataVersion: dataVersion, author: "redstack", description: `Generated by redstack: ${design.name}` });
-    writeFileSync(schematic, res.bytes);
-    const read = toAssembly(schematicComponent({ name: design.name, bytes: res.bytes, format: "litematic" }), design.name).resolve();
-    exported = roundTripStep(displayPath(schematic), dataVersion, schematicSummary(published), schematicSummary(read), res.losses);
+    try {
+      if (o.settle) written = await settled(published, target);
+      const res = nucleationWriter.write(written, { format: "litematic", targetDataVersion: dataVersion, author: "redstack", description: schematicDescription(written) });
+      writeFileSync(schematic, res.bytes);
+      saved = true;
+      const bytes = readFileSync(schematic);
+      // Check against the original too: a block lost while settling must fail the release.
+      if (o.settle) snapshot = readSnapshot(published, bytes);
+      const read = snapshot ?? toAssembly(schematicComponent({ name: design.name, bytes, format: "litematic" }), design.name).resolve();
+      exported = roundTripStep(displayPath(schematic), dataVersion, schematicSummary(written), schematicSummary(read), res.losses);
+      if (snapshot && exported.status === "pass") replay = { placement: "strict", sha256: createHash("sha256").update(bytes).digest("hex") };
+    } catch (e) {
+      exported = { kind: "export", name: displayPath(schematic), status: "fail", detail: "export or read-back failed", errors: [e instanceof Error ? e.message : String(e)], warnings: [] };
+    }
   }
+
+  // 3. Never claim replay evidence from a fallback to the source build.
+  const games = o.settle && !replay
+    ? { steps: [], reports: [], files: [] }
+    : await scenarioSteps(target, names, design, o, join(outDir, "reports"), snapshot);
 
   // 4. Viewer of the published look, with the first game result
   const report = games.reports[0];
   const viewerFile = join(outDir, `${base}.html`);
-  const model = toVizModel(published, flow, [...diags, ...(report ? reportDiagnostics(report) : [])], { registry, ...(report ? { test: testSummary(report) } : {}) });
-  writeFileSync(viewerFile, viewer(published, model, o.with3d));
+  const view = snapshot ?? written;
+  const model = toVizModel(view, flow, [...diags, ...(report ? reportDiagnostics(report) : [])], { registry, buildSource: published, ...(report ? { test: testSummary(report) } : {}) });
+  writeFileSync(viewerFile, viewer(view, model, o.with3d));
+  writeFileSync(join(outDir, `${base}.viz.json`), JSON.stringify(model, null, 2));
   const rendered: ReleaseStep = { kind: "render", name: displayPath(viewerFile), status: "pass", detail: report ? `viewer with ${report.scenario} (${report.backend})` : "viewer, no test result", errors: [], warnings: [] };
 
-  const steps = [...checks, ...games.steps, exported, rendered];
+  const steps = [...checks, exported, ...games.steps, rendered];
   const { process: _process, ...figures } = buildFigures(published, flow);
   const reportFile = join(outDir, "release.json");
   const result: ReleaseReport = {
@@ -336,10 +370,11 @@ export async function releaseCommand(target: string, names: readonly string[], o
     look: { ...(o.palette ? { palette: o.palette } : {}), decor: o.decor },
     backend: o.backend ?? "fabric",
     dataVersion,
+    ...(replay ? { replay } : {}),
     status: releaseStatus(steps),
     steps,
     figures: { ...figures, measuredPerHour: Object.fromEntries(games.reports.map((r) => [r.scenario, Object.fromEntries(Object.entries(r.summary).filter(([item]) => item !== "*").map(([item, s]) => [item, s.mean]))])) },
-    files: { report: reportFile, ...(exported.status === "skip" ? {} : { schematic }), viewer: viewerFile, testReports: games.files },
+    files: { report: reportFile, ...(saved ? { schematic } : {}), viewer: viewerFile, testReports: games.files },
   };
   writeFileSync(reportFile, JSON.stringify(result, null, 2));
   console.log(o.json ? JSON.stringify(result, null, 2) : formatRelease(result));

@@ -58,9 +58,10 @@ Foreign items at P can despawn. The chest north of the west hopper only takes re
 | `redstack compare` | Blocks | Box | Hand steps | Build cost | Profit/h |
 |---|---:|---|---:|---:|---:|
 | `catcherStation` with closed seed loader | 185 | 10 × 10 × 6 | 6 | 111,291 | 644,143 |
-| Filtered | 212 | 10 × 11 × 6 | 5 | 125,038 | 644,143 |
+| Filtered before the reload fix | 212 | 10 × 11 × 6 | 5 | 125,038 | 644,143 |
+| Filtered after the reload fix | 210 | 10 × 11 × 6 | 5 | 122,189 | 644,143 |
 
-Both figures use the price sheet and flow model. The extra cost buys protection from other item types.
+These figures use the price sheet and flow model. The extra cost buys protection from other item types.
 The first eight Fabric scenarios passed. The first hour run gave zero during a concurrent settle operation.
 The log shows a running server after a sprint. It does not show why production stopped.
 The separate hour run gave 4,500 carved pumpkins and 18,000 seeds.
@@ -310,3 +311,4 @@ The `dust-cut` here is intentional. The hub now needs 518 blocks. The compact st
 Both `hub2-chunk-reload` and `hub2-server-restart` delivered 1,728 packed seeds before the break and 3,456 after it.
 The tests accounted for 110 boxes at both boundaries. The 14-hour test repeated the four counts in each column above.
 Fabric measured 0.339 ms/tick on the source build and 0.305 ms/tick on the settled file.
+All 17 scenarios passed on the exported hub. Each test used the same file at data version 4790.

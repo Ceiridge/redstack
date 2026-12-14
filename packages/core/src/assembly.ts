@@ -95,8 +95,15 @@ export interface ResolveOptions extends DesignVariant {
   readonly decor?: boolean | DecorOptions;
 }
 
+// Workspace links can load the same package at several paths under --preserve-symlinks.
+const assemblyBrand = Symbol.for("@redstack/core/Assembly");
+export function isAssembly(value: unknown): value is Assembly {
+  return typeof value === "object" && value !== null && assemblyBrand in value && value[assemblyBrand] === true;
+}
+
 /** The top-level component of a design. Has every builder method, plus `resolve()`. */
 export class Assembly extends ComponentBuilder {
+  readonly [assemblyBrand] = true;
   readonly palette: Palette | undefined;
 
   constructor(name: string, options: AssemblyOptions = {}) {

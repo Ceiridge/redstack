@@ -335,4 +335,11 @@ export function carvingStationScenario(station: Assembly = carvingStation, durat
   });
 }
 
+/** Test the filtered station. The decorated palette has its own source scenario. */
+export const releaseScenarios = [
+  "pumpkin-carving-station-shears", "pumpkin-carving-station", "pumpkin-carving-station-strays",
+  "pumpkin-carving-station-hand-pickup", "pumpkin-carving-station-stuck-start",
+  "pumpkin-carving-station-break-storm", "pumpkin-carving-station-spares-south", "pumpkin-carving-station-spares-north",
+] as const;
+
 export default carvingStation;

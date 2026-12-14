@@ -13,6 +13,8 @@
     "clean": "tsc -b --clean",
     "test": "tsc -b && node --test \"packages/*/dist/**/*.test.js\" \"apps/*/dist/**/*.test.js\" \"examples/dist/**/*.test.js\"",
     "redstack": "node apps/cli/dist/main.js",
+    "release:hub": "tsc -b && node --env-file=.env apps/cli/dist/main.js release examples/dist/pumpkin-carving-hub-v2.js --settle --data-version 4790 --server-dir ../redstack-server -o out/hub-release",
+    "release:station": "tsc -b && node --env-file=.env apps/cli/dist/main.js release examples/dist/pumpkin-carving-station.js --settle --data-version 4790 -o out/station-release",
     "example": "tsc -b && node apps/cli/dist/main.js all examples/dist/cactus-farm.js -o out/cactus-farm.litematic",
     "test:game": "node --env-file=.env apps/cli/dist/main.js test examples/dist/scenarios.js",
     "test:game:benchmarks": "node --env-file=.env apps/cli/dist/main.js test examples/dist/benchmarks.js",

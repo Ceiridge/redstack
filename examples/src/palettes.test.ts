@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { describe, it } from "node:test";
-import { Assembly, CLASS_TAGS, PALETTES, REDSTONE_RELEVANT, type ResolvedAssembly, type ResolvedBlock, applyDecor, applyPalette, behaviourOf, formatBlock, isContainer, key, poweredCells, runChecks } from "@redstack/core";
+import { Assembly, CLASS_TAGS, PALETTES, REDSTONE_RELEVANT, type ResolvedAssembly, type ResolvedBlock, applyDecor, applyPalette, behaviourOf, formatBlock, isAssembly, isContainer, key, poweredCells, runChecks } from "@redstack/core";
 import { MECHANICS_VERSION, blockFacts, mechanicsFor } from "@redstack/mechanics";
 import { registry } from "@redstack/nucleation";
 
@@ -14,7 +14,7 @@ async function load(file: string): Promise<ResolvedAssembly | undefined> {
   let d: unknown = ((await import(new URL(file, import.meta.url).href)) as { default?: unknown }).default;
   if (d === undefined) return undefined;
   if (typeof d === "function" && !("componentName" in d)) d = (d as () => unknown)();
-  if (d instanceof Assembly) return d.resolve();
+  if (isAssembly(d)) return d.resolve();
   const a = new Assembly(file.replace(/\.js$/, ""));
   a.add(d as Parameters<Assembly["add"]>[0]);
   return a.resolve();

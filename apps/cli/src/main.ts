@@ -33,21 +33,16 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
-  Assembly,
-  type ResolvedAssembly,
   type SchematicFormat,
-  type Vec3,
   billOfMaterials,
   bounds,
-  formatBlock,
   formatDiagnostic,
   hasErrors,
   runChecks,
 } from "@redstack/core";
-import { FabricCarpetBackend } from "@redstack/backend-fabric";
+import { schematicDescription, settled } from "./settle.js";
 import { analyzeFlow, formatFlowReport } from "@redstack/flow";
 import { formatOf, nativeDataVersion, nucleationWriter, registry, schematicComponent } from "@redstack/nucleation";
 import { type TestReport, reportDiagnostics } from "@redstack/testing";
@@ -65,73 +60,11 @@ import { exitCode, releaseCommand } from "./release-command.js";
 import { testCommand } from "./test-command.js";
 import { checkOptions, loadAssembly, testSummary, toAssembly, viewer } from "./assembly-io.js";
 
-/** A module's `settleContext` export: the whole build that the exported slice is cut from (see `settled`) */
-async function settleContext(target: string): Promise<ResolvedAssembly | undefined> {
-  // A target may name an export: module.js#name
-  const path = target.split("#")[0]!;
-  const mod = (await import(pathToFileURL(resolve(path)).href)) as { settleContext?: unknown };
-  return mod.settleContext instanceof Assembly ? mod.settleContext.resolve() : undefined;
-}
-
 function usage(): never {
   console.error(
     "usage: redstack <check|flow|build|render|all|inspect|test|economy|optimize|market|probe|shrink|squeeze|compare|search|compare-reports|release> <module.js|file|market command> [-o file] [--format litematic|schem] [--data-version n] [--rotation n] [--title text] [--no-3d] [--palette name|none] [--decor] [--settle] [--json] [--prices file.json] [--fee x] [--ms-per-tick n] [--report test.report.json] [--market sheet.csv] [--top] [--automatic] [--all] [--limit n] [--scenarios file.js] [--ticks n] [--fixed id,id] [--static]",
   );
   process.exit(2);
-}
-
-/**
- * The assembly with every block as the game settles it: built on the Fabric test server with block updates, run
- * 200 ticks with the levers as saved, read back (dust connections and power, repeater, torch and comparator states,
- * flowing water). Container contents and other block-entity data stay as designed.
- */
-async function settled(a: ResolvedAssembly, context?: ResolvedAssembly): Promise<ResolvedAssembly> {
-  const password = process.env["REDSTACK_RCON_PASSWORD"];
-  if (!password) throw new Error("--settle needs the Fabric test server: REDSTACK_RCON_PASSWORD is not set.");
-  const backend = new FabricCarpetBackend({
-    host: process.env["REDSTACK_RCON_HOST"] ?? "127.0.0.1",
-    port: Number(process.env["REDSTACK_RCON_PORT"] ?? 25575),
-    password,
-    log: (m) => console.error(m),
-    worldDir: process.env["REDSTACK_WORLD_DIR"] ?? resolve("../redstack-server/server/world/dimensions/minecraft/overworld"),
-  });
-  // A slice of a larger build (an extension piece) settles inside that build: alone, its cut edges would leak
-  // water and lose dust connections. Its own cells take their states from the whole.
-  const all = await backend.settle(context ?? a);
-  const own = new Set([...a.blocks.keys(), ...a.clear.keys()]);
-  for (const b of a.blocks.values()) {
-    if (b.block.id !== "minecraft:water" && b.block.props["waterlogged"] !== true) continue;
-    for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) own.add([b.pos[0] + d[0]!, b.pos[1] + d[1]!, b.pos[2] + d[2]!].join(","));
-  }
-  const states = context ? new Map([...all].filter(([k]) => own.has(k))) : all;
-  const blocks = new Map(a.blocks);
-  let changed = 0;
-  let added = 0;
-  const gone: string[] = [];
-  for (const [k, st] of states) {
-    const before = a.blocks.get(k);
-    const pos = k.split(",").map(Number) as unknown as Vec3;
-    if (!st) {
-      if (before) { blocks.delete(k); gone.push(`${before.block.id.replace("minecraft:", "")} at (${k})`); }
-      continue;
-    }
-    // A clock saved running may be caught mid-pulse: moving parts stay as designed (no piston heads, pistons
-    // retracted, droppers and crafters untriggered)
-    if (/^minecraft:(piston_head|moving_piston)$/.test(st.id)) {
-      if (!before) blocks.delete(k);
-      continue;
-    }
-    const same = before && before.block.id === st.id;
-    const keep = same ? { ...(before.block.items ? { items: before.block.items } : {}), ...(before.block.data ? { data: before.block.data } : {}) } : {};
-    const props: Record<string, string | number | boolean> = { ...st.props };
-    if (same) for (const p of ["extended", "triggered", "crafting"]) if (p in before.block.props) props[p] = before.block.props[p]!;
-    const block = { id: st.id, props, ...keep, ...(st.data && { data: { ...keep.data, ...st.data } }) };
-    if (!before) added++;
-    else if (formatBlock(before.block) !== formatBlock(block)) changed++;
-    blocks.set(k, { pos, block, instanceId: before?.instanceId ?? a.name });
-  }
-  console.error(`settled: ${changed} block states changed, ${added} blocks added (flowing water), ${gone.length} gone${gone.length ? `: ${gone.slice(0, 8).join(", ")}` : ""}`);
-  return { ...a, blocks };
 }
 
 async function main(): Promise<void> {
@@ -148,6 +81,7 @@ async function main(): Promise<void> {
       settle: { type: "boolean", default: false },
       prices: { type: "string" },
       backend: { type: "string" },
+      "server-dir": { type: "string" },
       parallel: { type: "string" },
       converge: { type: "boolean", default: false },
       fee: { type: "string" },
@@ -176,6 +110,7 @@ async function main(): Promise<void> {
   const [cmd, target, ...rest] = positionals;
   const commands = ["check", "flow", "build", "render", "all", "inspect", "test", "economy", "optimize", "market", "probe", "shrink", "squeeze", "compare", "search", "compare-reports", "release"];
   if (!cmd || !target || !commands.includes(cmd)) usage();
+  if (values["server-dir"]) process.env["REDSTACK_SERVER_DIR"] = resolve(values["server-dir"]);
   if (cmd === "search" || cmd === "compare-reports") {
     const ok = cmd === "search" ? await searchCommand(target, rest, values) : compareReportsCommand([target, ...rest], values);
     process.exitCode = ok ? 0 : 1;
@@ -222,6 +157,7 @@ async function main(): Promise<void> {
     if (dataVersion !== undefined && !Number.isInteger(dataVersion)) throw new Error("--data-version: a whole number, e.g. 4790 for Minecraft 26.1.2.");
     const result = await releaseCommand(target, rest, {
       outDir: values.out ?? "out/release",
+      settle: values.settle,
       ...(values.backend ? { backend: values.backend } : {}),
       ...(dataVersion !== undefined ? { dataVersion } : {}),
       ...(values.palette ? { palette: values.palette } : {}),
@@ -341,7 +277,7 @@ async function main(): Promise<void> {
       out.endsWith(".html")
         ? values.settle
           ? await (async () => {
-              const s = await settled(assembly, await settleContext(target));
+              const s = await settled(assembly, target);
               return viewer(s, model(s), with3d);
             })()
           : viewer(assembly, model(), with3d)
@@ -359,16 +295,12 @@ async function main(): Promise<void> {
     const format = values.format as SchematicFormat;
     const dv = values["data-version"] ? Number(values["data-version"]) : undefined;
     // --settle: the blocks as the game settles them (dust shapes and power, flowing water), from the Fabric server
-    const written = values.settle ? await settled(assembly, await settleContext(target)) : assembly;
-    const root = written.instances.get(written.name)?.template;
-    const guide = root?.locatedNotes?.some((note) => note.step) ? root.notes : undefined;
+    const written = values.settle ? await settled(assembly, target) : assembly;
     const res = nucleationWriter.write(written, {
       format,
       ...(dv !== undefined ? { targetDataVersion: dv } : {}),
       author: "redstack",
-      description: guide
-        ? ["Open the matching HTML viewer for block notes.", ...guide.map((text, i) => `${i + 1}. ${text}`)].join("\n")
-        : `Generated by redstack. Component status: ${[...new Set([...assembly.instances.values()].map((i) => i.template.status))].join(", ")}`,
+      description: schematicDescription(written),
     });
     const out = resolve(values.out);
     mkdirSync(dirname(out), { recursive: true });

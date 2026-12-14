@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Assembly, type CheckOptions, type ComponentSpec, type ComponentType, type ResolvedAssembly } from "@redstack/core";
+import { Assembly, type CheckOptions, type ComponentSpec, type ComponentType, type ResolvedAssembly, isAssembly } from "@redstack/core";
 import { MECHANICS_VERSIONS, mechanicsFor } from "@redstack/mechanics";
 import { defaultResourcePackPath, loadThreeSources, meshGlb, registry } from "@redstack/nucleation";
 import type { TestReport } from "@redstack/testing";
@@ -16,7 +16,7 @@ import { itemIcons } from "./item-icons.js";
 type Exported = Assembly | ComponentType<object> | ComponentSpec<object>;
 
 export function toAssembly(x: Exported, name: string): Assembly {
-  if (x instanceof Assembly) return x;
+  if (isAssembly(x)) return x;
   const a = new Assembly(name);
   a.add(x as ComponentType<object>);
   return a;
@@ -29,7 +29,7 @@ export async function loadAssembly(target: string): Promise<Assembly> {
   if (name !== undefined && !(name in mod)) throw new Error(`${path} has no export "${name}". Exports: ${Object.keys(mod).join(", ")}.`);
   let d = name !== undefined ? mod[name] : mod["default"];
   if (typeof d === "function" && !("componentName" in d)) d = (d as () => unknown)();
-  if (d instanceof Assembly || (typeof d === "function" && "componentName" in d) || (typeof d === "object" && d !== null && "type" in d)) {
+  if (isAssembly(d) || (typeof d === "function" && "componentName" in d) || (typeof d === "object" && d !== null && "type" in d)) {
     return toAssembly(d as Exported, basename(path).replace(/\.[^.]+$/, "") + (name ? `#${name}` : ""));
   }
   throw new Error(`${target} is not an Assembly or a component.`);
