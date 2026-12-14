@@ -137,6 +137,18 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     }
   }
 
+  // A hall of villagers is a fixed resource even if two sites or input
+  // variants can use it. Charge the total against the same restock limit.
+  const offers = new Map<string, { limit: number; jobs: [number, number][] }>();
+  for (const { p, j } of counts) if (p.recipe?.maxRunsPerHour !== undefined) {
+    const { id, maxRunsPerHour: limit } = p.recipe;
+    const offer = offers.get(id) ?? { limit, jobs: [] };
+    if (!Number.isFinite(limit) || limit < 0 || offer.limit !== limit) throw new Error(`Invalid offer limit for ${id}.`);
+    offer.jobs.push([j, 1]);
+    offers.set(id, offer);
+  }
+  for (const { jobs, limit } of offers.values()) row(jobs, limit);
+
   for (const s of sites) {
     const here = counts.filter((x) => x.s.id === s.id);
     // Mob caps

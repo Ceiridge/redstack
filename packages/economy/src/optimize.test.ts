@@ -95,6 +95,22 @@ function bruteForce(ctx: EvaluationContext, max: number): number {
 }
 
 describe("optimizePlan", () => {
+  it("shares one restock allowance across materials and staffed sites", () => {
+    const jobs: Process[] = ["a", "b"].map(id => ({
+      id, name: id, site: { needsPlayerNearby: true }, inputsPerHour: { [id]: 1 }, outputsPerHour: { gem: 1 },
+      recipe: { id: "offer", station: "player", seconds: 1, maxRunsPerHour: 10, basis: "estimate" },
+    }));
+    const ctx: EvaluationContext = {
+      accounts: 2, processes: new Map(jobs.map(p => [p.id, p])),
+      quotes: new Map([["a", { ...quote("a", undefined, 1), maxBuyPerHour: 6 }], ["b", quote("b", undefined, 2)], ["gem", quote("gem", 5)]]),
+      sites: new Map(["west", "east"].map(id => [id, { id, name: id, kind: "afk", needsAccount: true, processingSeconds: { player: 6 } }])),
+    };
+    const result = optimizePlan(ctx, { maxCountPerProcess: 1 });
+    assert.equal(result.objective, 36);
+    assert.equal(result.evaluation.netItemsPerHour.gem, 10);
+    const entries = jobs.map((p, i) => ({ processId: p.id, siteId: i ? "west" : "east", count: 6 }));
+    assert.ok(evaluatePlan({ entries }, ctx).diagnostics.some(d => d.code === "offer-limit"));
+  });
   it("matches brute force on 25 random small economies", () => {
     for (let seed = 1; seed <= 25; seed++) {
       const ctx = randomContext(seed);

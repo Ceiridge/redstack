@@ -37,6 +37,8 @@ export interface Process {
     readonly id: string;
     readonly station: string;
     readonly seconds: number;
+    /** One shared supply of this offer across all ingredient choices and sites. */
+    readonly maxRunsPerHour?: number;
     readonly basis: "game-mechanic" | "estimate";
     readonly yieldBasis?: import("./valuation.js").Conversion["basis"];
     /** Ingredients before adding fuel, and products excluding returned containers. */
@@ -159,6 +161,7 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
   const net: Record<string, number> = {};
   const usage = new Map<string, { hostile: number; passive: number; mspt: number }>();
   const processing = new Map<string, Record<string, number>>();
+  const offers = new Map<string, { runs: number; limit: number }>();
 
   // 1. Site load
   for (const e of plan.entries) {
@@ -180,6 +183,13 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
       const { station, seconds } = p.recipe;
       byStation[station] = (byStation[station] ?? 0) + seconds * e.count;
       processing.set(s.id, byStation);
+      if (p.recipe.maxRunsPerHour !== undefined) {
+        const { id, maxRunsPerHour: limit } = p.recipe;
+        const offer = offers.get(id) ?? { runs: 0, limit };
+        if (offer.limit !== limit || !Number.isFinite(limit) || limit < 0) throw new Error(`Invalid offer limit for ${id}.`);
+        offer.runs += e.count;
+        offers.set(id, offer);
+      }
     }
     const u = usage.get(s.id) ?? { hostile: 0, passive: 0, mspt: 0 };
     u.hostile += (p.site.hostileMobCapShare ?? 0) * e.count;
@@ -188,6 +198,9 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
     usage.set(s.id, u);
   }
 
+  for (const [id, { runs, limit }] of offers) if (runs > limit + 1e-6) {
+    diags.push({ severity: "error", code: "offer-limit", message: `${id} allows ${limit} runs/h across all sites.` });
+  }
   const accountSites = [...usage.keys()].filter((id) => ctx.sites.get(id)?.needsAccount);
   if (accountSites.length > ctx.accounts) {
     diags.push({
