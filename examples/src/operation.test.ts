@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { groupCells } from "@redstack/core";
+import { groupCells, operatorSpot } from "@redstack/core";
 import { evaluateExpectations, verify } from "@redstack/testing";
 import { hubCycles, hubOperation, hubTest, hubV2 } from "./pumpkin-carving-hub-v2.js";
+
+it("reaches the control tile from between the lamps and lines up all three chest clicks", () => {
+  const s = hubTest("operator");
+  const targets = s.actions.flatMap(a => a.type === "open-chest" ? [{ aim: a.lookAt }] : []);
+  assert.equal(targets.length, 3);
+  assert.deepEqual(operatorSpot(s.assembly, { entry: [-2, 0, 3], targets: [...targets, [-3, 0, 1]] }), s.world.afkSpot);
+});
 
 it("keeps the hub's loading list separate from what the player holds and what later shifts need", () => {
   const plan = hubOperation(groupCells(hubV2.resolve(), "toolChests"));

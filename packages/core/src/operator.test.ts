@@ -10,7 +10,8 @@ it("fills around a reserved shaft and reaches a chest without walking through it
   });
   const a = farm.resolve();
   assert.ok(!a.blocks.has("2,-1,0"));
-  assert.deepEqual(operatorSpot(a, { entry: [0, 0, 0], targets: [[4, 0, 0]], avoidPickup: [[4, 0, 2]] }), [3, 0, 0]);
+  assert.deepEqual(operatorSpot(a, { entry: [0, 0, 0], targets: [[4, 0, 0]], avoidPickup: [[5, 0, 2]] }), [3, 0, 0]);
+  assert.throws(() => operatorSpot(a, { entry: [0, 0, 0], targets: [[4, 0, 0]], avoidPickup: [[2, 0, 1]], reach: 2 }), /reachable/);
   farm.block(B.stone()).at([4, 1, 0]);
   assert.throws(() => operatorSpot(farm.resolve(), { entry: [0, 0, 0], targets: [[4, 0, 0]] }), /lid/);
 });
