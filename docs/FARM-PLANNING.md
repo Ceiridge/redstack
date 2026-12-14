@@ -47,6 +47,11 @@ For a material tag, choose a member with `craft:chest@oak_planks`.
 `pnpm redstack list craft:shears` shows the generated tests.
 The shears chest holds 54 tools. At full speed it fills in 43.2 seconds.
 
+For several ingredients or a larger output count, use a [seeded row](designs/multi-craft.md).
+`craft:name_tag@iron_nugget+paper~2` uses two lanes. Give the materials in the order of first use in the grid.
+`craft:pumpkin_seeds~4` uses four lanes. Each lane needs a separate feed and drain.
+The `~` suffix always requests the protected row. It can change the cycle time of a compact line.
+
 ## Read the result
 
 `ranked` lists the layouts that passed the checks.

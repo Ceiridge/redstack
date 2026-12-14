@@ -40,7 +40,7 @@ The stone between the two wires keeps them separate. The line accepts `dust-cut`
 `redstack compare` gives these steady rates for Vanilla 26.3. The clock period is 16 game ticks for tags and 80 for nuggets.
 The model assumes regular refills. Each lane has 54 slots per ingredient and 54 output slots.
 The local market sheet lacks a nugget purchase price. It also cannot supply 1,800 ingots/h.
-These figures exclude prices and server time. The new assemblies still need Fabric tests.
+The table gives flow estimates. See [Fabric measurements](../experiments/discovery.md) for output and tick time.
 
 ## Operation
 
@@ -53,7 +53,7 @@ These figures exclude prices and server time. The new assemblies still need Fabr
 
 ## Checks
 
-`multiCraftTrials(design, recipe)` in the example returns a map of scenario factories.
+`multiCraftTrials(design, recipe)` in `@redstack/testing` returns a map of scenario factories.
 The production trials measure delivery after startup. `starved` withholds one input at the far end.
 `full` blocks one output and checks the stock in its hopper and barrel.
 `full-resume` empties the chest before measuring recovery. Each `operator` trial opens one double chest from the aisle.

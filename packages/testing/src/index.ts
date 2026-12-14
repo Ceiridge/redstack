@@ -13,6 +13,7 @@ import type { Diagnostic, ResolvedAssembly, Vec3 } from "@redstack/core";
 import { type FlowAnalysis, analyzeFlow } from "@redstack/flow";
 export * from "./operation.js";
 export * from "./commission.js";
+export * from "./craft-trials.js";
 export * from "./stress.js";
 export * from "./repair.js";
 export * from "./variants.js";

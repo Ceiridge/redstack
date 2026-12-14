@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { analyzeFlow, formatFlowReport } from "@redstack/flow";
+import { processingSteps } from "@redstack/economy";
+import { machineCalibration } from "./machine-calibration.js";
 import { gameDataFromFiles } from "@redstack/recipes";
-import { auditCraftLines, craftTarget } from "./craft-target.js";
+import { auditCraftLines, craftTarget, jobTarget, selectedRecipe } from "./craft-target.js";
 import { volumeQuotes } from "./economy-command.js";
 import { rankFarms } from "./profit-command.js";
 
@@ -30,6 +32,37 @@ it("clocks a one-slot recipe instead of waiting for an edge that never comes", (
   const audit = auditCraftLines(game);
   assert.deepEqual(audit.failed, []);
   assert.deepEqual(audit.checked.sort(), ["craft:chest@oak_planks", "craft:shears", "craft:stone_button"]);
+});
+
+it("keeps measured and custom craft cycles without dropping the physical bill", () => {
+  const id = "minecraft:stone_button";
+  const farm = { id: "stone", name: "Stone", site: { needsPlayerNearby: true },
+    inputsPerHour: {}, outputsPerHour: { "minecraft:stone": 100 } };
+  for (const timing of [2, { seconds: 2, ref: "trial" }]) {
+    const workshop = { stations: { crafting: 1 }, recipeSeconds: { [id]: timing } };
+    const [job] = processingSteps([farm], game.conversions, [], new Map(), workshop, { [id]: 10 });
+    const result = machineCalibration(game, workshop).apply(job!);
+    assert.equal(result.recipe?.seconds, 2);
+    assert.equal(result.recipe?.basis, typeof timing === "number" ? "estimate" : "measured");
+    assert.equal(result.recipe?.machineMaterials?.["minecraft:crafter"], 1);
+  }
+});
+
+it("keeps the actual metal selected by the workshop in the diagonal name tag grid", () => {
+  const data = gameDataFromFiles("26.3", new Map([["data/minecraft/recipe/name_tag.json", JSON.stringify({
+    type: "minecraft:crafting_shaped", key: { N: ["minecraft:copper_nugget", "minecraft:iron_nugget"], P: "minecraft:paper" },
+    pattern: [" N", "P "], result: { id: "minecraft:name_tag" },
+  })]]));
+  const id = "minecraft:name_tag";
+  const target = jobTarget(data, { id, name: id, site: { needsPlayerNearby: false },
+    inputsPerHour: { "minecraft:paper": 1, "minecraft:iron_nugget": 1 }, outputsPerHour: { [id]: 1 },
+    recipe: { id, seconds: 1, station: "crafting", basis: "estimate" } });
+  assert.equal(target, "craft:name_tag@iron_nugget+paper");
+  assert.throws(() => selectedRecipe(data, id), /select a valid/);
+  assert.throws(() => selectedRecipe(data, id, "paper+iron_nugget"), /select a valid/);
+  const recipe = selectedRecipe(data, id, target.split("@")[1]);
+  assert.deepEqual(recipe.pattern, [".A.", "B..", "..."]);
+  assert.deepEqual(recipe.key, { A: "minecraft:iron_nugget", B: "minecraft:paper" });
 });
 
 it("keeps the shears diagonal in the generated machine and sizes its storage for unstackable tools", () => {
