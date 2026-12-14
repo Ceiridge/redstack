@@ -20,7 +20,7 @@ export interface StaticPriceFile {
   readonly source: string;
   readonly channel: string;
   readonly asOf: string;
-  readonly items: Readonly<Record<string, { sell?: number; buy?: number; maxSellPerHour?: number }>>;
+  readonly items: Readonly<Record<string, { sell?: number; buy?: number; maxSellPerHour?: number; maxBuyPerHour?: number }>>;
 }
 
 export function parsePriceFile(json: unknown): StaticPriceFile {
@@ -32,7 +32,7 @@ export function parsePriceFile(json: unknown): StaticPriceFile {
   if (Number.isNaN(Date.parse(f.asOf))) throw new Error("Price file: asOf is not a date.");
   if (typeof f.items !== "object" || f.items === null) throw new Error("Price file: items is missing.");
   for (const [item, q] of Object.entries(f.items)) {
-    for (const k of ["sell", "buy", "maxSellPerHour"] as const) {
+    for (const k of ["sell", "buy", "maxSellPerHour", "maxBuyPerHour"] as const) {
       const v = q[k];
       if (v !== undefined && !(typeof v === "number" && Number.isFinite(v) && v >= 0)) {
         throw new Error(`Price file: ${item}.${k} must be a number >= 0.`);
@@ -49,6 +49,7 @@ export class StaticPriceSource implements PriceSource {
   readonly #feeRate: number;
 
   constructor(file: StaticPriceFile, feeRate = 0) {
+    if (!Number.isFinite(feeRate) || feeRate < 0 || feeRate > 1) throw new Error("Use a sale fee between 0 and 1.");
     this.#file = file;
     this.#feeRate = feeRate;
     this.id = `static:${file.source}`;
@@ -69,6 +70,7 @@ export class StaticPriceSource implements PriceSource {
         ...(q.sell !== undefined ? { sellPrice: q.sell * (1 - this.#feeRate) } : {}),
         ...(q.buy !== undefined ? { buyPrice: q.buy } : {}),
         ...(q.maxSellPerHour !== undefined ? { maxSellPerHour: q.maxSellPerHour } : {}),
+        ...(q.maxBuyPerHour !== undefined ? { maxBuyPerHour: q.maxBuyPerHour } : {}),
         channel: this.#file.channel,
         asOf,
         source: this.id,

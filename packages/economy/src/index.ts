@@ -32,6 +32,17 @@ export interface Process {
   /** One-off build cost in items */
   readonly buildCost?: ItemRates;
   readonly site: SiteNeeds;
+  /** One unit is one recipe run per hour. Farm counts stay integral. */
+  readonly recipe?: {
+    readonly id: string;
+    readonly station: string;
+    readonly seconds: number;
+    readonly basis: "game-mechanic" | "estimate";
+    readonly yieldBasis?: import("./valuation.js").Conversion["basis"];
+    /** Ingredients before adding fuel, and products excluding returned containers. */
+    readonly ingredients?: readonly string[];
+    readonly products?: readonly string[];
+  };
   /** Where the numbers come from, e.g. an assembly's flow model or a measurement */
   readonly source?: { readonly kind: "assembly-model" | "measured" | "manual"; readonly ref?: string };
 }
@@ -45,6 +56,8 @@ export interface Site {
   /** An account can only be AFK at one spot at a time */
   readonly needsAccount: boolean;
   readonly msptBudget?: number;
+  /** Shared seconds of processor time per hour, by station kind. */
+  readonly processingSeconds?: ItemRates;
 }
 
 export interface PlanEntry {
@@ -67,6 +80,9 @@ export interface Quote {
   readonly buyPrice?: number;
   /** How much can be sold per hour without pushing the price down */
   readonly maxSellPerHour?: number;
+  readonly maxBuyPerHour?: number;
+  /** Price for surplus after the limited tier sells out. */
+  readonly bulkPrice?: number;
   readonly channel: string;
   readonly asOf: Date;
   readonly source: string;
@@ -109,6 +125,7 @@ export interface SiteUsage {
   readonly mspt: number;
   /** Factor applied to mob-dependent processes at this site */
   readonly mobEfficiency: number;
+  readonly processingSeconds?: ItemRates;
 }
 
 export interface PlanEvaluation {
@@ -141,6 +158,7 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
   const diags: EvaluationDiagnostic[] = [];
   const net: Record<string, number> = {};
   const usage = new Map<string, { hostile: number; passive: number; mspt: number }>();
+  const processing = new Map<string, Record<string, number>>();
 
   // 1. Site load
   for (const e of plan.entries) {
@@ -153,6 +171,15 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
     if (!s) {
       diags.push({ severity: "error", code: "unknown-site", message: `Unknown site ${e.siteId}.` });
       continue;
+    }
+    if (p.site.needsPlayerNearby && !s.needsAccount) {
+      diags.push({ severity: "error", code: "needs-player", message: `${p.name} needs a player at ${s.name}.` });
+    }
+    if (p.recipe) {
+      const byStation = processing.get(s.id) ?? {};
+      const { station, seconds } = p.recipe;
+      byStation[station] = (byStation[station] ?? 0) + seconds * e.count;
+      processing.set(s.id, byStation);
     }
     const u = usage.get(s.id) ?? { hostile: 0, passive: 0, mspt: 0 };
     u.hostile += (p.site.hostileMobCapShare ?? 0) * e.count;
@@ -190,7 +217,13 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
       });
     }
     efficiency.set(siteId, mobEfficiency);
-    sites.push({ siteId, hostileMobCap: u.hostile, passiveMobCap: u.passive, mspt: u.mspt, mobEfficiency });
+    const processingSeconds = processing.get(siteId);
+    for (const [kind, seconds] of Object.entries(processingSeconds ?? {})) {
+      if (seconds > (site.processingSeconds?.[kind] ?? 0) + 1e-6) {
+        diags.push({ severity: "error", code: "processor-capacity", message: `${site.name} lacks time for ${kind}.` });
+      }
+    }
+    sites.push({ siteId, hostileMobCap: u.hostile, passiveMobCap: u.passive, mspt: u.mspt, mobEfficiency, processingSeconds });
   }
 
   // 2. Item balance
@@ -211,6 +244,7 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
   const unsold: Record<string, number> = {};
   for (const [item, r] of Object.entries(net)) {
     const q = ctx.quotes.get(item);
+    if (Math.abs(r) < 1e-7) continue;
     if (r > 0) {
       if (q?.sellPrice === undefined) {
         unsold[item] = r;
@@ -218,7 +252,7 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
         continue;
       }
       const sellable = q.maxSellPerHour !== undefined ? Math.min(r, q.maxSellPerHour) : r;
-      if (sellable < r) {
+      if (sellable < r && q.bulkPrice === undefined) {
         unsold[item] = r - sellable;
         diags.push({
           severity: "warning",
@@ -226,7 +260,7 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
           message: `${item}: ${r.toFixed(0)}/h produced, the market only absorbs ~${sellable.toFixed(0)}/h.`,
         });
       }
-      revenue += sellable * q.sellPrice;
+      revenue += sellable * q.sellPrice + (r - sellable) * (q.bulkPrice ?? 0);
     } else if (r < 0) {
       if (q?.buyPrice === undefined) {
         diags.push({
@@ -235,6 +269,9 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
           message: `${item} is needed (${(-r).toFixed(1)}/h) but neither produced nor purchasable.`,
         });
         continue;
+      }
+      if (-r > (q.maxBuyPerHour ?? Infinity) + 1e-6) {
+        diags.push({ severity: "error", code: "supply-limit", message: `${item}: the market cannot supply ${-r}/h.` });
       }
       purchase += -r * q.buyPrice;
     }
@@ -277,3 +314,4 @@ export * from "./chains.js";
 export * from "./milp.js";
 export * from "./optimize.js";
 export * from "./valuation.js";
+export * from "./processing.js";

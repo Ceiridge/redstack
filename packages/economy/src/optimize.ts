@@ -13,7 +13,7 @@
  * hand-made plans, so the two cannot drift apart unnoticed.
  */
 
-import { type EvaluationContext, type Optimizer, type Plan, type PlanEvaluation, evaluatePlan } from "./index.js";
+import { type EvaluationContext, type Optimizer, type Plan, type PlanEvaluation, type Process, evaluatePlan } from "./index.js";
 import { solveMilp } from "./milp.js";
 
 export interface OptimizeOptions {
@@ -27,6 +27,10 @@ export interface OptimizeOptions {
   readonly allowedSites?: (processId: string, siteId: string) => boolean;
   /** Branch-and-bound budget */
   readonly maxNodes?: number;
+  /** Minimum net output per hour, after internal demand, before sales. */
+  readonly demand?: Readonly<Record<string, number>>;
+  readonly maxFarms?: number;
+  readonly requireFarm?: boolean;
 }
 
 export interface OptimizedPlan {
@@ -38,21 +42,47 @@ export interface OptimizedPlan {
   readonly optimal: boolean;
 }
 
+export class InfeasiblePlan extends Error {}
+
+/** Startup can use installed equipment and a one-off purchase, but not an unbuilt farm. */
+function startup(ctx: EvaluationContext, installed: Set<Process>) {
+  const stock = new Set<string>();
+  for (const [i, q] of ctx.quotes) if (q.buyPrice !== undefined && q.maxBuyPerHour !== 0) stock.add(i);
+  const ready = (p: Process) => Object.entries(p.inputsPerHour).every(([i, n]) => !n || stock.has(i));
+  let size;
+  do {
+    size = stock.size;
+    for (const p of installed) if (ready(p)) {
+      for (const [i, n] of Object.entries(p.outputsPerHour)) if (n > 0) stock.add(i);
+    }
+  } while (stock.size !== size);
+  return ready;
+}
+
 export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): OptimizedPlan {
   const processes = [...ctx.processes.values()];
   const sites = [...ctx.sites.values()];
-  const items = [...new Set(processes.flatMap((p) => [...Object.keys(p.inputsPerHour), ...Object.keys(p.outputsPerHour)]))];
+  const items = [...new Set([...Object.keys(o.demand ?? {}), ...processes.flatMap((p) => [...Object.keys(p.inputsPerHour), ...Object.keys(p.outputsPerHour)])])];
+  if (!Number.isSafeInteger(ctx.accounts) || ctx.accounts < 0 || o.horizonHours !== undefined && !(o.horizonHours > 0 && Number.isFinite(o.horizonHours))) {
+    throw new Error("Specify a nonnegative account count and positive build horizon.");
+  }
 
   // Variable layout
-  const counts: Array<{ p: (typeof processes)[number]; s: (typeof sites)[number]; j: number }> = [];
+  const counts: Array<{ p: (typeof processes)[number]; s: (typeof sites)[number]; j: number; max: number }> = [];
   let n = 0;
-  for (const p of processes) for (const s of sites) if (o.allowedSites?.(p.id, s.id) ?? true) counts.push({ p, s, j: n++ });
-  const sell = new Map(items.map((i) => [i, n++]));
-  const buy = new Map(items.map((i) => [i, n++]));
+  for (const p of processes) for (const s of sites) {
+    if (p.site.needsPlayerNearby && !s.needsAccount || s.needsAccount && !ctx.accounts || o.allowedSites?.(p.id, s.id) === false) continue;
+    const max = p.recipe ? (s.processingSeconds?.[p.recipe.station] ?? 0) / p.recipe.seconds : o.maxCount?.(p.id) ?? o.maxCountPerProcess;
+    if (max < 0 || !Number.isFinite(max) || (!p.recipe && !Number.isSafeInteger(max))) throw new Error(`Invalid limit for ${p.id}.`);
+    if (max) counts.push({ p, s, j: n++, max });
+  }
+  const sell = new Map(items.filter(i => ctx.quotes.get(i)?.sellPrice).map(i => [i, n++]));
+  const bulk = new Map(items.filter(i => ctx.quotes.get(i)?.bulkPrice).map(i => [i, n++]));
+  const buy = new Map(items.filter(i => ctx.quotes.get(i)?.buyPrice !== undefined).map(i => [i, n++]));
   const used = new Map(sites.filter((s) => s.needsAccount).map((s) => [s.id, n++]));
   // Per item: 1 = sell surplus, 0 = buy shortfall. Without it the program would
   // buy cheap and resell dear – an arbitrage the plan evaluation does not do.
-  const sells = new Map(items.map((i) => [i, n++]));
+  const sells = new Map(items.filter(i => (ctx.quotes.get(i)?.sellPrice ?? 0) > (ctx.quotes.get(i)?.buyPrice ?? Infinity)).map(i => [i, n++]));
 
   const c = new Array<number>(n).fill(0);
   const A: number[][] = [];
@@ -67,7 +97,8 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
   // Objective
   for (const i of items) {
     const q = ctx.quotes.get(i);
-    if (q?.sellPrice !== undefined) c[sell.get(i)!] = q.sellPrice;
+    if (q?.sellPrice) c[sell.get(i)!] = q.sellPrice;
+    if (q?.bulkPrice) c[bulk.get(i)!] = q.bulkPrice;
     if (q?.buyPrice !== undefined) c[buy.get(i)!] = -q.buyPrice;
   }
   if (o.horizonHours) {
@@ -78,19 +109,32 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     }
   }
 
-  // Item balance: sell ≤ produced − used + bought;  used ≤ produced + bought
+  // Share each available item between all recipes, farms and sale channels.
+  if (o.requireFarm) row(counts.filter(x => !x.p.recipe).map(x => [x.j, -1] as const), -1);
+  if (o.maxFarms !== undefined) {
+    if (!Number.isSafeInteger(o.maxFarms) || o.maxFarms < 0) throw new Error("Specify a nonnegative farm count.");
+    row(counts.filter(x => !x.p.recipe).map(x => [x.j, 1] as const), o.maxFarms);
+  }
   for (const i of items) {
-    const net = counts.map(({ p, j }) => [j, (p.outputsPerHour[i] ?? 0) - (p.inputsPerHour[i] ?? 0)] as const);
-    row([[sell.get(i)!, 1], [buy.get(i)!, -1], ...net.map(([j, v]) => [j, -v] as const)], 0);
-    row([[buy.get(i)!, -1], ...net.map(([j, v]) => [j, -v] as const)], 0);
+    const needed = counts.map(({ p, j }) => [j, (p.inputsPerHour[i] ?? 0) - (p.outputsPerHour[i] ?? 0)] as const);
+    const target = o.demand?.[i] ?? 0;
+    if (!Number.isFinite(target) || target < 0) throw new Error(`Invalid production target for ${i}.`);
+    if (target) row(needed, -target);
     const q = ctx.quotes.get(i);
-    row([[sell.get(i)!, 1]], q?.sellPrice === undefined ? 0 : (q.maxSellPerHour ?? 1e12));
-    if (q?.buyPrice === undefined) row([[buy.get(i)!, 1]], 0);
-    const big =
-      1 + sites.length * processes.reduce((t, p) => t + (o.maxCount?.(p.id) ?? o.maxCountPerProcess) * ((p.outputsPerHour[i] ?? 0) + (p.inputsPerHour[i] ?? 0)), 0);
-    row([[sell.get(i)!, 1], [sells.get(i)!, -big]], 0);
-    row([[buy.get(i)!, 1], [sells.get(i)!, big]], big);
-    row([[sells.get(i)!, 1]], 1);
+    const sale = sell.get(i), surplus = bulk.get(i), purchase = buy.get(i), side = sells.get(i);
+    const sales = [sale, surplus].filter((j): j is number => j !== undefined).map(j => [j, 1] as const);
+    if ((q?.bulkPrice ?? 0) > (q?.sellPrice ?? 0)) throw new Error(`Bulk price exceeds top price for ${i}.`);
+    const balance = [...needed, ...sales];
+    if (purchase !== undefined) balance.push([purchase, -1]);
+    row(balance, 0);
+    if (sale !== undefined && q?.maxSellPerHour !== undefined) row([[sale, 1]], q.maxSellPerHour);
+    if (purchase !== undefined && q?.maxBuyPerHour !== undefined) row([[purchase, 1]], q.maxBuyPerHour);
+    if (side !== undefined) {
+      const big = 1 + counts.reduce((t, { p, max }) => t + max * ((p.outputsPerHour[i] ?? 0) + (p.inputsPerHour[i] ?? 0)), 0);
+      row([...sales, [side, -big]], 0);
+      row([[purchase!, 1], [side, big]], big);
+      row([[side, 1]], 1);
+    }
   }
 
   for (const s of sites) {
@@ -108,23 +152,54 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
     // A process runs at an AFK site only if the site is used by an account
     const u = used.get(s.id);
     for (const x of here) {
-      const max = o.maxCount?.(x.p.id) ?? o.maxCountPerProcess;
-      row([[x.j, 1]], max);
-      if (u !== undefined) row([[x.j, 1], [u, -max]], 0);
+      if (x.p.recipe) continue;
+      if (u === undefined) row([[x.j, 1]], x.max);
+      else row([[x.j, 1], [u, -x.max]], 0);
+    }
+    for (const [station, seconds] of Object.entries(s.processingSeconds ?? {})) {
+      const jobs = here.filter(x => x.p.recipe?.station === station).map(x => [x.j, x.p.recipe!.seconds] as const);
+      if (!jobs.length) continue;
+      if (u === undefined) row(jobs, seconds);
+      else row([...jobs, [u, -seconds]], 0);
     }
     if (u !== undefined) row([[u, 1]], 1);
   }
   if (used.size) row([...used.values()].map((j) => [j, 1] as const), ctx.accounts);
 
-  const integers = new Set([...counts.map((x) => x.j), ...used.values(), ...sells.values()]);
-  const r = solveMilp({ c, A, b, integers }, o.maxNodes !== undefined ? { maxNodes: o.maxNodes } : {});
-  if (r.status === "infeasible" || r.status === "unbounded") throw new Error(`Plan optimisation: ${r.status}.`);
-  if (!("x" in r) || !r.x) throw new Error("Plan optimisation: no plan found within the search budget.");
+  const integers = new Set([...counts.filter(x => !x.p.recipe).map((x) => x.j), ...used.values(), ...sells.values()]);
+  // Net flow alone admits closed loops with no first input. If the best plan
+  // contains one, it must add at least one currently absent, startable farm
+  // or drop the blocked jobs. Re-solve without excluding valid alternatives.
+  let remaining = o.maxNodes ?? 20_000;
+  let r;
+  for (;;) {
+    r = solveMilp({ c, A, b, integers }, { maxNodes: remaining });
+    remaining -= r.nodes;
+    if (r.status === "infeasible") throw new InfeasiblePlan("Plan optimisation: infeasible.");
+    if (r.status === "unbounded") throw new Error("Plan optimisation: unbounded.");
+    if (!("x" in r) || !r.x) throw new Error("Plan optimisation: no plan found within the search budget.");
+    const solution = r.x;
+    const installed = new Set(counts.filter(({ p, j }) => p.recipe || solution[j]! > 1e-9).map(x => x.p));
+    const ready = startup(ctx, installed);
+    const blocked = counts.filter(({ p, j }) => solution[j]! > 1e-9 && !ready(p));
+    if (!blocked.length) break;
+    const sources = counts.filter(({ p }) => !installed.has(p) && ready(p));
+    for (const job of blocked) row([[job.j, 1], ...sources.map(x => [x.j, -job.max] as const)], 0);
+  }
   const x = r.x;
   const plan: Plan = {
-    entries: counts.filter(({ j }) => Math.round(x[j]!) > 0).map(({ p, s, j }) => ({ processId: p.id, siteId: s.id, count: Math.round(x[j]!) })),
+    entries: counts.filter(({ j }) => x[j]! > 1e-9).map(({ p, s, j }) => ({ processId: p.id, siteId: s.id, count: p.recipe ? x[j]! : Math.round(x[j]!) })),
   };
-  return { plan, evaluation: evaluatePlan(plan, ctx), objective: r.value ?? 0, optimal: r.status === "optimal" };
+  const evaluation = evaluatePlan(plan, ctx);
+  const objective = evaluation.profitPerHour - evaluation.buildCostValue / (o.horizonHours ?? Infinity);
+  const error = evaluation.diagnostics.find(d => d.severity === "error");
+  for (const [i, target] of Object.entries(o.demand ?? {})) {
+    if ((evaluation.netItemsPerHour[i] ?? 0) + 1e-6 < target) throw new Error(`Plan verification failed: unmet target for ${i}.`);
+  }
+  if (error || Math.abs(objective - r.value!) > 1e-6 * Math.max(1, Math.abs(objective))) {
+    throw new Error(`Plan verification failed: ${error?.message ?? "the item balance differs from the solver objective"}.`);
+  }
+  return { plan, evaluation, objective, optimal: r.status === "optimal" };
 }
 
 export const milpOptimizer: Optimizer = {
