@@ -3,6 +3,19 @@ import { it } from "node:test";
 import type { Quote } from "./index.js";
 import { orderThresholds } from "./orders.js";
 
+it("recognizes spare output in the fallback even when a different plan wins the full order", () => {
+  const quote: Quote = { item: "paper", source: "fixture", channel: "orders", asOf: new Date(0),
+    sellPrice: 10, bulkPrice: 2, maxSellPerHour: 100 };
+  const fallback = { value: 500, output: 5, optimal: true, slope: 1, parts: [{ id: "spare", count: 1 }] };
+  const current = { ...fallback, value: 1000, output: 100, parts: [{ id: "large", count: 1 }] };
+  const result = orderThresholds(quote, current, () => fallback);
+  assert.equal(result.priceToTie!.value, 2);
+  assert.equal(result.salesPerHourToTie!.value, 0);
+  assert.equal(result.salesPerHourToTie!.certified, true);
+  assert.deepEqual(result.priceToTie!.parts, fallback.parts);
+  assert.equal(result.fractionToTie, 0.375);
+});
+
 it("brackets a crossover when each lost premium sale frees a profitable alternative recipe", () => {
   const quote: Quote = { item: "paper", source: "fixture", channel: "orders", asOf: new Date(0),
     sellPrice: 100, maxSellPerHour: 1000, buyPrice: 120, maxBuyPerHour: 10 };

@@ -55,11 +55,16 @@ export function orderThresholds(quote: Quote, current: OrderChoice, solve: (quot
     }
   }
   if (wins(current)) {
+    // The fallback already has spare output. Selling any of it above
+    // bulk improves this plan without changing its machines or schedule.
+    const spare = fallback.optimal && fallback.output > 0 && fallback.slope > 0
+      ? { parts: fallback.parts, iterations: 0, certified: true } : undefined;
     // Keep the initial plan running, even after this order expires.
     const premium = (price - bulk) * Math.min(current.output, cap);
     const fractionToTie = Math.max(0, 1 - improvement / (current.slope * premium));
     return { fallback, improvement, status: "gain" as const, fractionToTie,
-      priceToTie: cross("price", current, price, cap), salesPerHourToTie: cross("volume", current, price, cap) };
+      priceToTie: spare ? { ...spare, value: bulk } : cross("price", current, price, cap),
+      salesPerHourToTie: spare ? { ...spare, value: 0 } : cross("volume", current, price, cap) };
   }
 
   // The specified order loses. Can a larger order alone change that?
