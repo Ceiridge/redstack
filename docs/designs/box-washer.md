@@ -18,11 +18,9 @@ At 20 ticks/s this gives a ceiling of 4,500 boxes/h before handling.
 The test must count plain and dyed boxes separately. An empty hand can drain a full cauldron through the bucket.
 Compare a short supply with a double chest before a long run.
 
-## Compare the two sizes
+## Size comparison
 
-```sh
-pnpm redstack compare box-washer box-washer#short --market out/donut-market-2026-12-15.csv --top
-```
+The short prototype is in commit `a95a539`. The production build uses the double chest.
 
 Both use one AFK player. Both need one dyed box per plain box.
 The December 15 sheet cannot supply 4,500 green boxes/h. Neither design has a supported hourly profit at that rate.

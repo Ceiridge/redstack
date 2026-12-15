@@ -12,7 +12,7 @@
  * and a filter in each seed lane keeps it out of the box. The default build also filters the hopper under P.
  *
  * Trigger: two calibrated sculk sensors, A (3,1,-1) and B (4,1,0), both next to the piston and 1.4 blocks from P.
- * - **Frequency:** A sensor reads the frequency it listens to from its back. A barrel with 10 stacks and a
+ * - **Frequency:** A sensor reads the frequency it listens to from its back. A barrel with 11 stacks and a
  *   comparator give 6, which is shearing. Placing a block is 13, so a sensor ignores the placing click.
  * - **Busy time:** A sensor is active for 10 game ticks and then deaf for 10 more. One sensor alone allows one
  *   pumpkin per 24 game ticks (3,000/h, the first version).
@@ -47,12 +47,12 @@
  * Outputs: three hopper paths.
  * - Hc takes the carved pumpkins.
  * - H1 and the hopper H2 under it take the seeds: 18,000/h, at 9,000/h for each hopper.
- * - Two shulker loaders pack the outputs. The chest variant uses three towers instead.
+ * - Two shulker loaders pack the outputs.
  */
 
 import { type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly, downstream, groupCells, key, operatorArea } from "@redstack/core";
 import { itemFacts } from "@redstack/mechanics";
-import { CarvingCore, Chest, ChestTower, PUMPKINS_PER_HOUR, carvingProducts, carvingSensorLinks, pack, stockBank } from "@redstack/stdlib";
+import { CarvingCore, Chest, PUMPKINS_PER_HOUR, carvingProducts, carvingSensorLinks, pack, stockBank } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
 export { PUMPKINS_PER_HOUR, TICKS_PER_PUMPKIN } from "@redstack/stdlib";
@@ -71,45 +71,25 @@ function boxSupplies(r: ResolvedAssembly) {
   });
 }
 
-/**
- * Where the output goes:
- * - `filtered` (default): three whitelist filters feed two loaders. `shulkers` keeps the old stray catchers.
- *   A fast shulker loader takes both seed paths (18,000/h), a second one the carved pumpkins;
- *   full boxes collect in double chests (DonutSMP's /sell takes full boxes). The layout search places the loaders
- *   under the station, the router lays the hoppers.
- * - `chests`: three towers of two double chests, full after about 46 minutes.
- */
-export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered" = "filtered") {
+/** Three whitelist filters feed separate loaders for seeds and carved pumpkins. */
+export function pumpkinCarvingStation() {
   return assembly("pumpkin-carving-station", (f) => {
-  const core = f.add(CarvingCore, { storage }).at([0, 0, 0]);
-  if (storage === "chests") {
-    for (const output of ["product", "dropsWest", "dropsDown"]) {
-      const product = output === "product";
-      f.add(ChestTower, { item: product ? "minecraft:carved_pumpkin" : "minecraft:pumpkin_seeds" })
-        .attach("in", core.port(output)).group(product ? "carvedDelivery" : "seedsDelivery", "towerStorage");
-    }
-  } else {
-    if (storage === "filtered") {
-      core.internal();
-      f.add(Chest, { rejects: true }).internal().attach("in", core.port("rest")).group("catchers", "in");
-    }
-    pack(f, core, carvingProducts, { hours: 4, layout: "separate", internal: storage === "filtered" });
+    const core = f.add(CarvingCore, { storage: "filtered" }).at([0, 0, 0]).internal();
+    f.add(Chest, { rejects: true }).internal().attach("in", core.port("rest")).group("catchers", "in");
+    pack(f, core, carvingProducts, { hours: 4, layout: "separate", internal: true });
     stockBank(f, { stacks: 216, width: 2, depth: 4, group: "extraFeed", outlet: [-2, 2, 0] });
     stockBank(f, { stacks: 27, width: 1, depth: 1, group: "extraTools", outlet: [-2, 2, 2] });
     f.group("stockHoppers", f.cells(b => b.id === "minecraft:hopper"));
-  }
 
-  f.contract({
-    startup: storage === "filtered" ? "Prime both barrels and all three filters. Stock both loaders before carving."
-      : "Stock the station and prepare both hands before carving.",
-    full: "unknown", mechanisms: ["player"],
-    endpoints: storage === "chests" ? {} : {
-      extraFeed: { role: "supply", item: "minecraft:pumpkin", slots: 27 },
-      extraTools: { role: "supply", item: "minecraft:shears", slots: 27, stack: 1 },
-    },
-  });
-  const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
-  if (storage === "filtered") {
+    f.contract({
+      startup: "Prime both barrels and all three filters. Stock both loaders before carving.",
+      full: "unknown", mechanisms: ["player"],
+      endpoints: {
+        extraFeed: { role: "supply", item: "minecraft:pumpkin", slots: 27 },
+        extraTools: { role: "supply", item: "minecraft:shears", slots: 27, stack: 1 },
+      },
+    });
+    const shearsPerHour = PUMPKINS_PER_HOUR / SHEARS_USES;
     const r = operatorArea(f).core;
     const first = (name: string) => groupCells(r, name)[0]!;
     const pumpkins = groupCells(r, "feedChests");
@@ -140,21 +120,14 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered
       { at: first("seedsDelivery"), label: "Seeds", note: "Take the full seed boxes out here." },
       { at: first("carvedDelivery"), label: "Carved", note: "Take the full carved pumpkin boxes out here." },
     ]);
-  } else {
-    f.note("Shears in slot 1, 32 pumpkins offhand. Fill all slots. Lever off, face east and hold use without sneaking.");
-    f.note(storage === "chests" ? "Empty the towers every 45 minutes." : "Every 3.5 h: refill pumpkins and shears above. Return empty boxes to both loaders. Lever on pauses spares.");
-  }
-  f.delivers("minecraft:carved_pumpkin", PUMPKINS_PER_HOUR, "measured", "docs/experiments/pumpkin-carving.md: 4,500/h for 3 h 50 min with shulker storage, until the pumpkin stock ran out");
-  f.delivers("minecraft:pumpkin_seeds", 4 * PUMPKINS_PER_HOUR, "game-mechanic", "4 per carving, all collected in the test");
-  f.needs("minecraft:pumpkin", PUMPKINS_PER_HOUR, "game-mechanic", "one per carving");
-  f.needs("minecraft:shears", shearsPerHour, "game-mechanic", "238 carvings per pair");
+    f.delivers("minecraft:carved_pumpkin", PUMPKINS_PER_HOUR, "measured", "docs/experiments/pumpkin-carving.md: 4,500/h for 3 h 50 min with shulker storage, until the pumpkin stock ran out");
+    f.delivers("minecraft:pumpkin_seeds", 4 * PUMPKINS_PER_HOUR, "game-mechanic", "4 per carving, all collected in the test");
+    f.needs("minecraft:pumpkin", PUMPKINS_PER_HOUR, "game-mechanic", "one per carving");
+    f.needs("minecraft:shears", shearsPerHour, "game-mechanic", "238 carvings per pair");
   });
 }
 
 export const carvingStation = pumpkinCarvingStation();
-export const catcherStation = pumpkinCarvingStation("shulkers");
-/** The variant with chest towers: smaller, full after about 46 minutes */
-export const carvingStationChests = pumpkinCarvingStation("chests");
 
 /** Extra conditions for a carving-station scenario */
 export interface CarvingTest {
@@ -216,12 +189,11 @@ function optionalGroup(r: ResolvedAssembly, name: string) {
  */
 export function carvingPaths(r: ResolvedAssembly): { carved: Vec3[]; seeds: Vec3[]; catchers: Vec3[]; seedBoxes: Vec3[] } {
   const delivery = groupCells(r, "seedsDelivery");
-  const filling = optionalGroup(r, "seedsBox");
   return {
     carved: [...groupCells(r, "carvedPath"), ...groupCells(r, "carvedDelivery")],
     seeds: [...groupCells(r, "seedsPath"), ...delivery],
-    catchers: optionalGroup(r, "catchers"),
-    seedBoxes: filling.length ? [...filling, ...delivery] : [],
+    catchers: groupCells(r, "catchers"),
+    seedBoxes: [...groupCells(r, "seedsBox"), ...delivery],
   };
 }
 
@@ -238,11 +210,10 @@ export function carvingPaths(r: ResolvedAssembly): { carved: Vec3[]; seeds: Vec3
 export function carvingStationScenario(station: Assembly = carvingStation, durationTicks = 6_000, look: ResolveOptions = {}, shearsPerHour?: number, test: CarvingTest = {}): Scenario {
   const r = station.resolve(look);
   const chute = groupCells(r, "sparePlate")[0]!;
-  // The output: chest towers, or the collecting chests plus what is still on its way (the box being filled and every
-  // hopper), so the rate does not jump by whole boxes
+  // Count work in progress too, so the rate does not jump by whole boxes.
   const output = [
     ...groupCells(r, "seedsDelivery"), ...groupCells(r, "carvedDelivery"), ...groupCells(r, "carvingHoppers"),
-    ...optionalGroup(r, "stockHoppers"), ...optionalGroup(r, "filling"),
+    ...optionalGroup(r, "stockHoppers"), ...groupCells(r, "filling"),
   ];
   const shearsChests = [...groupCells(r, "toolChests"), ...optionalGroup(r, "extraTools")];
   const shearsStock = [...shearsChests, ...groupCells(r, "toolDropper")];

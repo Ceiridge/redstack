@@ -101,7 +101,7 @@ import { productionScenario } from "../examples/dist/kelp-smoker-station.js";
 import { variantGrid } from "../packages/testing/dist/index.js";
 
 export const scenarios = variantGrid("smoke", {
-  packing: ["compact", "bank", "stack"], smokers: [20, 40, 80],
+  packing: ["compact", "bank"], smokers: [20, 40, 80],
 }, p => productionScenario(p, 1));
 ```
 

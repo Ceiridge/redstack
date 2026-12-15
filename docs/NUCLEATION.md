@@ -20,7 +20,7 @@ The npm package adds no dependencies or install scripts.
   Even the `exact` preset moves a shifted design before comparison.
 
 ```sh
-pnpm redstack diff stone-bricks stone-bricks#wide
+pnpm redstack diff name-tag-hub-1 name-tag-hub-2
 pnpm redstack diff before.litematic after.litematic --align --json
 ```
 

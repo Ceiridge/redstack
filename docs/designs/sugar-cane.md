@@ -53,9 +53,8 @@ clocks, streams and paper crafter. Allow five hours of output storage.
 Reject a size if its steady inflow exceeds the crafter's 7,714 paper/h.
 Include two cane placements per plant in the tall builds.
 
-```sh
-pnpm redstack compare "sugar-cane-shuttle#seven" "sugar-cane-shuttle#eight" "sugar-cane-shuttle#nine"
-```
+The original comparison is below. Compare the two selected builds with
+`pnpm redstack compare "sugar-cane-shuttle#eight" "sugar-cane-shuttle#packed"`.
 
 | Layers | Placements | Envelope | Model paper/h | At 430 each |
 |---|---:|---|---:|---:|

@@ -17,7 +17,7 @@
  *   the plants at z = 0 and 1, and their tops fell onto the stumps: 12 of 90 items lost in one pass.
  * - The next layer's floor is at y = 5: layers 6 apart. Above the engine's upper row it is glazed terracotta,
  *   which honey does not stick to.
- * Probe experiments (flying-machine-experiments.ts): with lanes two wide, 94 % of the items fell into the lanes
+ * Probe experiments (docs/experiments/sugar-cane-shuttle.md): with lanes two wide, 94 % of the items fell into the lanes
  * and the rest stayed in the field's end lane; one-wide lanes caught 56 % (the machine pushed the items on).
  *
  * Trips: a torch clock at each end (period 100 game ticks) feeds a torch tower beside the docks. Every edge
@@ -40,8 +40,6 @@ export const LAYER = 6;
 const CLOCK_Y = -18;
 const CLOCK_PERIOD = 100;
 const HUB_X = -4;
-/** Sugar cane: one block per 16 random ticks; random tick speed 3 → 72,000 · 3 / 4096 / 16 per hour */
-export const CANE_PER_PLANT_HOUR = (72_000 * 3) / 4096 / 16;
 /** Measured (sugar-cane-shuttle-20x3, Fabric 26.3, 3 h): 2,646 paper/h from 840 plants */
 export const CANE_MEASURED = 3.15;
 // Neighbor updates during construction can move just one half of the engine.
@@ -132,7 +130,7 @@ function tower(f: ComponentBuilder, x: number, top: number) {
   }
 }
 
-export function sugarCaneShuttle(lines = 20, layers = 3, outputChests: number | "boxes" = 2, soil = "minecraft:dirt", planted = false) {
+export function sugarCaneShuttle(lines = 20, layers = 8, outputChests: number | "boxes" = "boxes", soil = "minecraft:dirt", planted = true) {
   const packed = outputChests === "boxes";
   if (![lines, layers, packed ? 1 : outputChests].every(n => Number.isSafeInteger(n) && n > 0)) throw new Error("Use positive whole line, layer and chest counts.");
   const measured = !planted && lines === 20 && layers === 3 && outputChests === 2 && soil === "minecraft:dirt";
@@ -239,8 +237,6 @@ export function sugarCaneShuttle(lines = 20, layers = 3, outputChests: number | 
   });
 }
 
-export default () => sugarCaneShuttle();
-
 /** Storage target, not a measured harvest rate. Round up to full double chests. */
 export function paperShift(lines: number, layers: number, hours: number, planted = false) {
   if (!(hours > 0 && Number.isFinite(hours))) throw new Error("Specify positive service hours.");
@@ -248,10 +244,11 @@ export function paperShift(lines: number, layers: number, hours: number, planted
   return sugarCaneShuttle(lines, layers, Math.max(2, chests), "minecraft:dirt", planted);
 }
 
-export const seven = () => paperShift(20, 7, 5, true);
 export const eight = () => paperShift(20, 8, 5, true);
-export const nine = () => paperShift(20, 9, 5, true);
-export const packed = () => sugarCaneShuttle(20, 8, "boxes", "minecraft:dirt", true);
+export const packed = () => sugarCaneShuttle();
+export const variantScenarios = { packed: ["shuttle-packed-shift"], eight: ["shuttle-eight-growth"] };
+export const releaseScenarios = variantScenarios.packed;
+export default packed;
 
 /** Both shuttle clock levers and the crafter row's clock lever */
 export function levers(lines: number): Vec3[] {
@@ -264,7 +261,7 @@ export function levers(lines: number): Vec3[] {
  * blocks broken.
  */
 function harvestOnce(lines: number, layers: number, ticks: number, soil = "minecraft:dirt"): Scenario {
-  const r = sugarCaneShuttle(lines, layers, 2, soil).resolve();
+  const r = sugarCaneShuttle(lines, layers, 2, soil, false).resolve();
   const planting = plantingCells(lines, layers, 3).map(at => ({ type: "set" as const, at, block: "minecraft:sugar_cane" }));
   return scenario(r, {
     name: `sugar-cane-shuttle-harvest-${lines}x${layers}${soil.endsWith("dirt") ? "" : `-${soil.replace("minecraft:", "")}`}`,
@@ -279,29 +276,6 @@ function harvestOnce(lines: number, layers: number, ticks: number, soil = "minec
     // Subtract the three cane in the crafter at startup. Three cane make three paper.
     expectations: [{ type: "combined-stock", change: true, items: ["minecraft:sugar_cane", "minecraft:paper"],
       min: Math.ceil(LINE * lines * layers * 0.95), max: LINE * lines * layers }],
-  });
-}
-
-/**
- * Growth at random tick speed 3: every cane set two blocks tall once the lanes have filled, all clocks on. Paper per
- * hour into the output chests (emptied at every sample, as an operator would) after a warm-up that fills the
- * crafter (3 × 64 cane) and the streams.
- */
-function growth(lines: number, layers: number, hours: number): Scenario {
-  const r = sugarCaneShuttle(lines, layers).resolve();
-  const plants = LINE * lines * layers;
-  const planting = groupCells(r, "setupPlacements").map(at => ({ type: "set" as const, at, block: "minecraft:sugar_cane" }));
-  return scenario(r, {
-    name: `sugar-cane-shuttle-${lines}x${layers}`,
-    requires: ["items", "redstone", "block-updates", "random-ticks"],
-    world: { afkSpot: [Math.round(eastDock(lines) / 2), LAYER * layers + 2, 0] },
-    durationTicks: 36_000 + 72_000 * hours,
-    warmupTicks: 36_000,
-    sampleEveryTicks: 3_600,
-    placement: settlePlacement,
-    actions: [{ type: "wait", ticks: 60 }, ...planting, ...levers(lines).map((at) => ({ type: "use" as const, at }))],
-    measure: { containers: [[HUB_X, -6, 0]], collect: groupCells(r, "paper"), items: ["minecraft:paper", "minecraft:sugar_cane"] },
-    expectations: [{ type: "rate-at-least", item: "minecraft:paper", perHour: plants * CANE_PER_PLANT_HOUR * 0.85 }],
   });
 }
 
@@ -389,7 +363,4 @@ export const scenarios: Record<string, () => Scenario> = {
   },
   "sugar-cane-shuttle-harvest-6x1": () => harvestOnce(6, 1, 1200),
   "sugar-cane-shuttle-harvest-6x2": () => harvestOnce(6, 2, 1200),
-  "sugar-cane-shuttle-harvest-20x3": () => harvestOnce(20, 3, 4800),
-  "sugar-cane-shuttle-harvest-20x3-mud": () => harvestOnce(20, 3, 4800, "minecraft:mud"),
-  "sugar-cane-shuttle-20x3": () => growth(20, 3, 3),
 };

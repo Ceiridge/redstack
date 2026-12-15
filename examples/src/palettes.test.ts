@@ -5,7 +5,7 @@ import { Assembly, CLASS_TAGS, PALETTES, REDSTONE_RELEVANT, type ResolvedAssembl
 import { MECHANICS_VERSION, blockFacts, mechanicsFor } from "@redstack/mechanics";
 import { registry } from "@redstack/nucleation";
 
-/** Every example module with a default export (farms and demos; not the scenario lists) */
+/** Check the farm modules and their expansion slices. */
 const MODULES = readdirSync(new URL(".", import.meta.url))
   .filter((f) => f.endsWith(".js") && !f.endsWith(".test.js") && !["figures.js", "index.js", "scenarios.js", "benchmarks.js", "signal-scenarios.js"].includes(f))
   .sort();

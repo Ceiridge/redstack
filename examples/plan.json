@@ -1,7 +1,6 @@
 {
   "farms": [
-    { "module": "dist/kelp-farm.js", "maxCount": 4, "msPerTick": 0.5 },
-    { "module": "dist/kelp-twin.js", "maxCount": 2, "msPerTick": 1.3 },
+    { "module": "dist/compact-moss.js", "maxCount": 4, "msPerTick": 0.5 },
     { "module": "dist/cactus-farm.js", "maxCount": 8, "msPerTick": 0.1 }
   ],
   "sites": [

@@ -3,8 +3,7 @@
   "channel": "example",
   "asOf": "2026-11-26T00:00:00Z",
   "items": {
-    "minecraft:kelp": { "sell": 1.2 },
-    "minecraft:bone_meal": { "buy": 1.0 },
+    "minecraft:bone_meal": { "sell": 1.0 },
     "minecraft:cactus": { "sell": 2.0 },
     "minecraft:hopper": { "buy": 40 },
     "minecraft:glass": { "buy": 1 },

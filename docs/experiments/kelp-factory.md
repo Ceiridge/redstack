@@ -2,8 +2,8 @@
 
 Fabric + Carpet test server, Minecraft 26.3. Code: [`kelp-factory.ts`](../../packages/stdlib/src/kelp-factory.ts)
 (components), version 1's module, removed from the examples because version 2 below replaces it (`git show ab857d4:examples/src/kelp-factory.ts`),
-[`kelp-stem-experiments.ts`](../../examples/src/kelp-stem-experiments.ts) and
-[`smoker-lane-experiments.ts`](../../examples/src/smoker-lane-experiments.ts) (isolated experiments).
+[`kelp-stem-experiments.ts`](https://github.com/Ceiridge/redstack/blob/a95a5396d38f80eeb82691b2abaae33293a0bec9/examples/src/kelp-stem-experiments.ts) and
+[`smoker-lane-experiments.ts`](https://github.com/Ceiridge/redstack/blob/a95a5396d38f80eeb82691b2abaae33293a0bec9/examples/src/smoker-lane-experiments.ts) (isolated experiments).
 
 ## Reference: Mauschu's V10 kelp farm
 
@@ -132,6 +132,8 @@ V10 is denser. This factory needs a quarter of the smokers and half the hoppers 
 and every part of it has an in-game measurement.
 
 ## Reproduce
+
+Use commit `a95a539` for the probes and version 2. The current catalog uses [smoker stations](../designs/kelp-smoker-station.md).
 
 ```sh
 pnpm build

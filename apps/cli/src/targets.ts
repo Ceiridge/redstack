@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Command, Options } from "./help.js";
@@ -9,12 +9,11 @@ const suiteCommands = new Set(["test", "repair", "trim", "shrink", "squeeze", "p
 
 // Complete production examples, including distinct layouts in one module.
 const production = [
-  "pumpkin-carving-hub-v2", "pumpkin-carving-station", "pumpkin-carving-hub", "box-washer",
-  "compact-moss", "cactus-farm", "sugar-cane-shuttle", "sugar-cane-shuttle#packed", "cane-harvest", "pumpkin-harvest", "raid-farm",
-  "kelp-farm", "kelp-twin", "kelp-smoker-station", "kelp-factory-v2-1", "kelp-factory-v2-2", "kelp-factory-v2-6",
-  ...["Stack40", "Stack80", "Bank20", "Bank40", "Bank80", "Compact20", "Compact40", "Compact80"]
+  "pumpkin-carving-hub-v2", "pumpkin-carving-station", "box-washer",
+  "compact-moss", "cactus-farm", "sugar-cane-shuttle#eight", "sugar-cane-shuttle#packed", "cane-harvest", "pumpkin-harvest", "raid-farm",
+  ...["Bank20", "Bank40", "Bank80", "Compact20", "Compact40", "Compact80"]
     .map(variant => `kelp-smoker-station#station${variant}`),
-  "name-tag-hub-1", "name-tag-hub-2", "name-tag-hub-4", "compost-bank", "water-composter", "auto-console", "stone-bricks",
+  "name-tag-hub-1", "name-tag-hub-2", "name-tag-hub-4",
 ];
 
 function isShort(name: string) {
@@ -30,30 +29,33 @@ export function moduleTarget(name: string) {
 }
 
 export function listExamples(json = false) {
-  const rows = [];
-  // Read declarations rather than executing every example (some need external game data).
-  for (const file of readdirSync(examples).sort()) {
-    if (!file.endsWith(".d.ts") || file.endsWith(".test.d.ts")) continue;
-    const name = basename(file, ".d.ts");
-    const declarations = readFileSync(join(examples, file), "utf8");
-    const design = /^export default /m.test(declarations);
-    const tests = /^export declare const (?:scenarios|benches|releaseScenarios)\b/m.test(declarations);
-    if (design || tests) rows.push({ name, alias: [...aliases].find(([, v]) => v === name)?.[0], design, tests });
-  }
+  // Use the same catalog as compare, profit and find. dist can contain stale builds.
+  const rows = [...production].sort().map(name => ({
+    name, alias: [...aliases].find(([, v]) => v === name)?.[0], design: true, tests: name !== "raid-farm",
+  }));
   if (json) console.log(JSON.stringify(rows, null, 2));
   else {
-    console.log("Example                               Use with");
-    for (const r of rows) console.log(`${(r.alias ? `${r.name} (${r.alias})` : r.name).padEnd(38)}${[r.design && "design", r.tests && "test"].filter(Boolean).join(", ")}`);
-    console.log("\nTry: pnpm redstack all hub   ·   pnpm redstack list stone-bricks");
+    console.log("Farm                                      Use with");
+    for (const r of rows) console.log(`${(r.alias ? `${r.name} (${r.alias})` : r.name).padEnd(42)}${r.tests ? "design, test" : "design"}`);
+    console.log("\nTry: pnpm redstack all hub   ·   pnpm redstack list box-washer");
   }
 }
 
 async function suite(input: string, names: string[]) {
   if (input.startsWith("craft:")) return { target: input, rest: names };
-  let path = moduleTarget(input);
+  const [file, variant] = input.split("#");
+  const tags = input.startsWith("name-tag-hub-") && production.includes(input);
+  let path = moduleTarget(tags ? "name-tag-hub" : file!);
   const mod = await import(pathToFileURL(resolve(path)).href) as {
-    scenarios?: object; benches?: object; releaseScenarios?: string[];
+    scenarios?: object; benches?: object; releaseScenarios?: string[]; variantScenarios?: Record<string, string[]>;
   };
+  if (!names.length && tags) names = [input];
+  if (variant) {
+    const available = mod.variantScenarios?.[variant];
+    if (!Array.isArray(available) || !available.length) throw new Error(`Unknown test variant "${input}". Run "pnpm redstack list".`);
+    if (names.some(name => !available.includes(name))) throw new Error(`Choose tests from "pnpm redstack list ${input}".`);
+    if (!names.length) names = available;
+  }
   if (!mod.scenarios && !mod.benches && mod.releaseScenarios?.length) {
     path = join(dirname(path), "scenarios.js");
     if (!names.length) names = [...mod.releaseScenarios];
@@ -93,7 +95,7 @@ export async function targets(cmd: Command, input: string, args: string[], value
   if (cmd === "build" || cmd === "all" || cmd === "render") {
     const [file, variant] = target.split("#");
     const name = file!.startsWith("craft:") ? file!.replace(/[:@+~]/g, "-") : basename(file!, extname(file!));
-    const preview = file!.startsWith("craft:") || [...aliases.values(), "box-washer", "auto-console", "auto-console-corner", "cane-harvest", "pumpkin-harvest", "raid-farm", "sugar-cane-shuttle"].includes(name);
+    const preview = file!.startsWith("craft:") || [...aliases.values(), "box-washer", "cane-harvest", "pumpkin-harvest", "raid-farm", "sugar-cane-shuttle"].includes(name);
     const stem = name === aliases.get("station") && !variant ? `${name}-filtered` : name;
     const suffix = variant ? `-${variant.replace(/[^\w-]/g, "_")}` : "";
     if (cmd !== "render") {

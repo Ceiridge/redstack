@@ -2,7 +2,7 @@
 
 Paper and copper ingots in, name tags out, run from one floor. Build the hub version (`examples/src/name-tag-hub.ts`, below); the first two versions were removed from the examples
 and are in `git show ab857d4:examples/src/name-tag-factory.ts` and `…/name-tag-compact.ts`. Experiments:
-`examples/src/name-tag-experiments.ts`.
+`git show a95a539:examples/src/name-tag-experiments.ts`.
 
 ## Recipes (26.3 game data)
 

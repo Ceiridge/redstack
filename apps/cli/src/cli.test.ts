@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { placementOrder } from "@redstack/backend-fabric";
 import { placementConflicts, sub, type Vec3 } from "@redstack/core";
@@ -29,21 +29,46 @@ it("offers focused help and lists the shared hub suite without a running game", 
   const tests = JSON.parse(cli(["list", "hub", "-j"])) as { name: string }[];
   assert.ok(tests.some(t => t.name === "hub2-day"));
   assert.ok(tests.every(t => t.name.startsWith("hub2-")));
-  assert.deepEqual(JSON.parse(cli(["test", "water-composter", "--list", "-j"])), [{ name: "water-composter", kind: "scenario" }]);
+  assert.deepEqual(JSON.parse(cli(["test", "compact-moss", "--list", "-j"])), [{ name: "compact-moss", kind: "scenario" }]);
+});
+
+it("lists only production farms and resolves their named test suites", async () => {
+  const rows = JSON.parse(cli(["list", "-j"])) as { name: string; tests: boolean }[];
+  const all = await targets("compare", "all", [], {});
+  assert.deepEqual(rows.map(r => moduleTarget(r.name)).sort(), [all.target, ...all.rest].sort());
+  const designs = new Set<string>();
+  for (const { name, tests } of rows) {
+    assert.doesNotMatch(name, /stationStack|^pumpkin-carving-hub$|kelp-factory|demo|bench|scenarios/);
+    const design = await loadAssembly(moduleTarget(name));
+    assert.ok(!designs.has(design.name), `duplicate design: ${name}`);
+    designs.add(design.name);
+    if (!tests) continue;
+    const suite = await targets("list", name, [], {});
+    const mod = await import(pathToFileURL(suite.target).href) as { scenarios: Record<string, unknown> };
+    const names = suite.rest.length ? suite.rest : Object.keys(mod.scenarios);
+    assert.ok(names.length && names.every(n => typeof mod.scenarios[n] === "function"), name);
+  }
+});
+
+it("keeps tests on the selected farm variant", async () => {
+  const packed = await targets("list", moduleTarget("sugar-cane-shuttle#packed"), [], {});
+  assert.deepEqual(packed.rest, ["shuttle-packed-shift"]);
+  await assert.rejects(targets("test", "sugar-cane-shuttle#eight", packed.rest, {}), /Choose tests/);
+  await assert.rejects(targets("list", "kelp-smoker-station#stationCompact2", [], {}), /Unknown test variant/);
 });
 
 it("accepts named examples and explicit paths, and keeps previews away from published files", async () => {
   assert.equal(moduleTarget("./custom.js#wide"), "./custom.js#wide");
-  assert.match(moduleTarget("stone-bricks#wide"), /stone-bricks\.js#wide$/);
+  assert.match(moduleTarget("sugar-cane-shuttle#eight"), /sugar-cane-shuttle\.js#eight$/);
   const opts: Options = {};
   await targets("all", "station", [], opts);
   assert.equal(opts.out, join("out", "preview", "pumpkin-carving-station-filtered.litematic"));
   const generated: Options = {};
   await targets("all", "craft:chest@oak_planks", [], generated);
   assert.equal(generated.out, join("out", "preview", "craft-chest-oak_planks.litematic"));
-  const consoleOptions: Options = {};
-  await targets("render", "auto-console-corner", [], consoleOptions);
-  assert.equal(consoleOptions.out, join("out", "preview", "auto-console-corner.html"));
+  const washer: Options = {};
+  await targets("render", "box-washer", [], washer);
+  assert.equal(washer.out, join("out", "preview", "box-washer.html"));
   const shuttle: Options = {};
   await targets("all", "sugar-cane-shuttle#packed", [], shuttle);
   assert.equal(shuttle.out, join("out", "preview", "sugar-cane-shuttle-packed.litematic"));
@@ -62,7 +87,7 @@ it("keeps every shuttle docked during settlement while letting source water flow
   assert.ok(order.some(b => b.block.block.id === "minecraft:water" && !b.strict));
 });
 
-it("fits the carving station, three-layer shuttle and shears line around one operator", {
+it("fits the carving station, packed shuttle and shears line around one operator", {
   skip: !process.env.REDSTACK_GAME_JAR && "Set REDSTACK_GAME_JAR to the 26.3 game JAR.",
 }, async () => {
   const afk: Vec3 = [0, 100, 0];
@@ -150,17 +175,19 @@ it("compares the full catalog, a shared smoker workshop and finite orders agains
     assert.ok(report.layouts.some((l: { id: string }) => l.id === "kelp-smoker-station-compact-80-5h"));
     const layouts = new Map<string, { blocks: number; setupPlacements: number; serviceHours: number; outputHours: number }>(
       report.layouts.map((l: { id: string }) => [l.id, l]));
-    assert.equal(layouts.get("sugar-cane-shuttle-20x3")!.setupPlacements, 1680);
-    assert.equal(layouts.get("sugar-cane-shuttle-20x3")!.blocks, 9556);
+    assert.ok(!layouts.has("sugar-cane-shuttle-20x3"));
+    assert.equal(layouts.get("sugar-cane-shuttle-20x8-tower-11-planted")!.serviceHours, 0.25);
     const packed = layouts.get("sugar-cane-shuttle-20x8-packed-planted")!;
     assert.equal(packed.blocks, 24248);
     assert.equal(packed.setupPlacements, 0);
     assert.equal(packed.serviceHours, 5);
     assert.ok(packed.outputHours > 6);
     assert.equal(layouts.get("raid-farm-2b-shulkers-45r")!.serviceHours, 5);
-    assert.equal(report.baseline.combined.profitPerHour, 2823552);
+    // At 15-minute service the tower can sell the whole modelled crop.
+    const paper = 7056 * 430;
+    assert.equal(report.baseline.combined.profitPerHour, paper);
     assert.equal(report.scenario.combined.optimal, true);
-    assert.ok(Math.abs(report.scenario.combined.profitPerHour - 4182888) < 1e-6);
+    assert.ok(Math.abs(report.scenario.combined.profitPerHour - (paper + 1359336)) < 1e-6);
     assert.ok(Math.abs(report.scenario.workshopOnly.profitPerHour - 1359336) < 1e-6);
     assert.equal(report.snapshot.batches[0].sold, 342);
     assert.equal(report.snapshot.batches[0].profit, 2441880);
@@ -194,10 +221,10 @@ it("excludes remote builds and keeps missing input prices off the profit frontie
   const dir = mkdtempSync(join(tmpdir(), "redstack-workshop-"));
   try {
     const prices = fileURLToPath(new URL("../../../examples/prices/workshop.json", import.meta.url));
-    const [row] = JSON.parse(cli(["compare", "stone-bricks", "compact-moss", "--prices", prices, "-j"], dir));
+    const [row] = JSON.parse(cli(["compare", "box-washer", "compact-moss", "--prices", prices, "-j"], dir));
     assert.equal(row.pareto, false);
     assert.equal(row.profitPerHour, undefined);
-    assert.match(row.errors[0], /stone/);
+    assert.match(row.errors[0], /shulker_box/);
     writeFileSync(join(dir, "plan.json"), JSON.stringify({
       prices, accounts: 1, farms: [{ module: moduleTarget("compact-moss"), origins: { site: [256, 90, 0] } }],
       sites: [{ id: "site", kind: "afk", needsAccount: true, simulationDistance: 3, afk: [0, 90, 0] }],

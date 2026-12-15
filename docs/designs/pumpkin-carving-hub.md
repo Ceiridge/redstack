@@ -1,7 +1,9 @@
 # Design brief: pumpkin carving hub (2026-12-14)
 
+Historical design. Use [the current hub](pumpkin-carving-hub-v2.md) for new builds.
+
 This brief follows AGENTS.md §3 step 0 for the second version of the pumpkin carving station
-([`examples/src/pumpkin-carving-hub.ts`](../../examples/src/pumpkin-carving-hub.ts)). The machine stays the same
+([`examples/src/pumpkin-carving-hub.ts`](https://github.com/Ceiridge/redstack/blob/a95a5396d38f80eeb82691b2abaae33293a0bec9/examples/src/pumpkin-carving-hub.ts)). The machine stays the same
 as in [`pumpkin-carving-station.ts`](../../examples/src/pumpkin-carving-station.ts) (4,500 carved/h, 18,000 seeds/h,
 the self-recovering shears chute, the stray catchers, the shulker loaders). The hub changes how a person runs it.
 

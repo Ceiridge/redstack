@@ -1,5 +1,8 @@
 # Design brief: kelp smoker station (2026-12-12)
 
+The catalog now offers `compact` and `bank` at 20, 40 and 80 smokers.
+`kelp-smoker-station` selects compact-20. The stack measurements below refer to the retired prototype.
+
 This brief follows AGENTS.md §3 step 0. It lists the mechanics that decide the design, the known designs by axis,
 the design to beat, and the candidates built in
 [`examples/src/kelp-smoker-station.ts`](../../examples/src/kelp-smoker-station.ts). No Fabric test has run yet;

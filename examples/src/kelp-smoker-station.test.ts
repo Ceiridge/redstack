@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { B, assembly, groupCells, key, mirrored } from "@redstack/core";
 import { SmokerPair } from "@redstack/stdlib";
 import { evaluateExpectations } from "@redstack/testing";
-import { blocksScenario, compactLastScenario, fuelBranches, fuelScenario, intakeScenario, kelpSmokerStation, productionScenario, returnScenario, withStandIns } from "./kelp-smoker-station.js";
+import { blocksScenario, compactLastScenario, fuelBranches, kelpSmokerStation, productionScenario, returnScenario, withStandIns } from "./kelp-smoker-station.js";
 
 describe("kelp station probes", () => {
   it("replaces only the declared equipment in a renamed, mirrored and rotated pair", () => {
@@ -22,20 +22,6 @@ describe("kelp station probes", () => {
     }
   });
 
-  it("primes both chest halves at the head and stops every layer, including the reversed one", () => {
-    const o = { packing: "stack", smokers: 40 } as const;
-    const fuel = fuelScenario(o);
-    const hoppers = fuel.actions.flatMap(a => a.type === "insert" && a.count === 320 ? [key(a.at)] : []);
-    assert.deepEqual(hoppers, [
-      "-1,7,0", "2,7,0", "0,3,0", "0,5,0",
-      "-1,2,0", "-1,3,0", "-1,4,0", "-1,5,0", "-1,6,0", "2,2,0", "2,3,0", "2,4,0", "2,5,0", "2,6,0",
-    ]);
-    assert.deepEqual(blocksScenario(o).actions.flatMap(a => a.type === "use" ? [a.at] : []),
-      [[-9, 0, 7], [-9, -8, -1], [-9, -16, 7]]);
-    assert.deepEqual(intakeScenario(o, 1, true).measure.containers?.map(key).sort(),
-      ["0,-11,6", "0,-12,6", "0,-13,6", "0,-14,6", "0,-15,6", "0,-16,6"]);
-  });
-
   it("leaves only the last taps and their barrels open across two compact pairs", () => {
     const s = compactLastScenario({ smokers: 80 });
     const open = new Set(s.measure.containers!.map(key));
@@ -50,10 +36,8 @@ describe("kelp station probes", () => {
     assert.ok(full.has("17,-5,0")); // U line in the second pair
   });
 
-  // The return test counts smoker stock but production counts transport. In a stack only the
-  // shared output columns (not the layers) contribute to both, unlike the bank and compact pair.
   for (const [packing, smokers, path, stock, production] of [
-    ["stack", 40, 42, 432, 108], ["bank", 40, 27, 331, 287], ["compact", 80, 19, 850, 725],
+    ["bank", 40, 27, 331, 287], ["compact", 80, 19, 850, 725],
   ] as const) {
     it(`${packing}: preserves the three measurement boundaries through the loader`, () => {
       const o = { packing, smokers };
@@ -67,7 +51,7 @@ describe("kelp station probes", () => {
       for (const p of blocks) assert.ok(output.has(p));
       for (const p of groupCells(intake.assembly, "smokerOutputs")) {
         assert.ok(!measured.has(key(p)));
-        assert.equal(output.has(key(p)), packing !== "stack");
+        assert.equal(output.has(key(p)), true);
       }
     });
   }
@@ -87,7 +71,7 @@ describe("kelp smoker station: production scenario", () => {
   });
   // On Horizon the compact production run measured 0 blocks/h: its fuel insert found no branch, because the
   // pair's blocks belong to the pair instance itself and the filter wanted a child instance
-  for (const [packing, smokers] of [["stack", 20], ["bank", 20], ["compact", 20], ["compact", 80]] as const) {
+  for (const [packing, smokers] of [["bank", 20], ["compact", 20], ["compact", 80]] as const) {
     it(`${packing}-${smokers}: puts coal into the fuel branch of every smoker`, () => {
       const r = kelpSmokerStation({ packing, smokers }).resolve();
       const smokerCount = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:smoker").length;

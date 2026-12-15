@@ -12,19 +12,15 @@
   <br><a href="examples/src/pumpkin-carving-station.ts">Compact station</a> · <a href="examples/src/pumpkin-carving-hub-v2.ts">Stocked hub</a> · <a href="docs/designs/pumpkin-carving-hub-v2.md#operate">How to run the hub</a> · <a href="docs/experiments/carving-hub-v2.md#four-shifts">14-hour Fabric test</a>
 </p>
 
-## From a recipe to 18,000 stone bricks per hour
+## Choose how often you visit
 
-You design the mechanism in TypeScript. Redstack works out how many lanes it needs and where the player can reach them.
-For [stone bricks](examples/src/stone-bricks.ts), the planner compared a single lane with two larger layouts.
+The [paper farm](examples/src/sugar-cane-shuttle.ts) has eight layers of sugar cane and two storage options.
+The [Fabric tests](docs/experiments/sugar-cane-shuttle.md) counted paper delivered to storage.
 
-| Fabric test | Blocks | Delivered per hour |
+| Design | Collect every | Delivery |
 |---|---:|---:|
-| Single lane | 25 | 9,000 |
-| **Compact pair** | **50** | **18,000** |
-| Wide pair | 52 | 18,000 |
-
-The compact pair also delivered **18,000/h after a chunk reload**.
-The [same test suite](docs/experiments/production-planner.md) caught a lever that a hopper rim hid from the player.
+| `sugar-cane-shuttle#eight` | 15 minutes | 7,236 ± 55 paper/h |
+| `sugar-cane-shuttle#packed` | 5 hours | 19 full shulker boxes per visit |
 
 ## Try it
 
@@ -33,22 +29,20 @@ Use Node.js 22.18 or later and pnpm 10. From the repository root:
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-pnpm redstack all stone-bricks
+pnpm redstack all box-washer
 ```
 
-Open `out/stone-bricks.html` to explore the build layer by layer. Load `out/stone-bricks.litematic` in Litematica.
+Open `out/preview/box-washer.html` to explore the build layer by layer. Load `out/preview/box-washer.litematic` in Litematica.
 Run `pnpm assets` for Minecraft textures and an offline viewer. Try `pnpm redstack list` for more builds.
 
-## Move the composter. Redstack rebuilds the water channel.
+## Build from components
+
+The [cactus farm](examples/src/cactus-farm.ts) connects a whole row to one chest.
+Change `cells` to size the row. The chest follows the output port.
 
 ```ts
-const cell = c.add(CompostCell, { recipe }).at(receiver);
-c.route(c.port("loose"), cell.port("in"), { via: "water" });
-cell.to(Chest({ item: "minecraft:bone_meal" }));
+f.add(CactusRow({ cells, breaker })).to(Chest({ item: "minecraft:cactus" }));
 ```
-
-Change `receiver` in the [water composter](examples/src/water-composter.ts). The router reconnects the parts.
-The model predicts 351.9 bone meal/h. Three Fabric runs measured 352 ± 6.9.
 
 ## From the first test to the finished build
 

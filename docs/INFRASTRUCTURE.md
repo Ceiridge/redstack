@@ -1,8 +1,8 @@
 # Farm infrastructure
 
 `@redstack/stdlib` sizes stock columns from demand. It builds supply lanes and box transport from machine ports.
-The [smoker station](../examples/src/kelp-smoker-station.ts) uses local storage and two lift layouts.
-The [factory](../examples/src/kelp-factory-v2.ts) shares lanes across a row of modules.
+The [smoker station](../examples/src/kelp-smoker-station.ts) uses local storage or a lift to the operator.
+The [factory experiment](experiments/kelp-factory.md) shared lanes across a row of modules.
 
 ## Packing a product
 
@@ -76,7 +76,7 @@ The tap limit checks hopper capacity. The water path can still limit delivery.
 
 ## Evidence and limits
 
-`kelp-infrastructure.test.ts` compares nine stations and three factories with commit `06748f9`.
+`kelp-infrastructure.test.ts` compares six stations with commit `06748f9`.
 The hashes cover block states, contents and palette roles. They also cover reserved cells and item frames.
 The tests compare modelled delivery separately. These checks do not measure in-game output.
 The [Fabric checks](experiments/automatic-lines.md) cover the 20-smoker intake and compact production.
@@ -87,6 +87,6 @@ The static checks still warn about box ejection near the loader and unconnected 
 
 ```sh
 pnpm exec tsc -b examples
-node --test packages/stdlib/dist/infrastructure.test.js examples/dist/kelp-infrastructure.test.js examples/dist/kelp-smoker-station.test.js examples/dist/kelp-factory-v2.test.js examples/dist/production-flow.test.js
+node --test packages/stdlib/dist/infrastructure.test.js examples/dist/kelp-infrastructure.test.js examples/dist/kelp-smoker-station.test.js examples/dist/production-flow.test.js
 node --test --test-name-pattern="kelp smoker station" examples/dist/examples.test.js
 ```

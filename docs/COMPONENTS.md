@@ -99,7 +99,7 @@ Delays in game ticks, declared from the game tables and measured tick by tick by
 
 `CompostCell({ recipe: mossCompost.carpet })` models a moss-carpet feed. Use `inletHopper: false` directly under a downward tap.
 The composter accepts mixed compostable drops in the game. The rate model assumes the single ingredient in `recipe`.
-[`compostBank(segments, recipe, feedPerHour)`](../examples/src/compost-bank.ts) connects three composters per segment to a common store.
+The [composting experiment](experiments/moss-composting.md) connected three composters per segment to a common store.
 The first taps fill first. More segments help only when the downstream taps get items.
 
 `route(from, to, { via: "water" })` takes loose items from above. The target must be an unlocked hopper one block below the inlet.

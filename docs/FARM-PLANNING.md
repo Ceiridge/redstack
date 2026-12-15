@@ -69,9 +69,9 @@ Rates carry their sources in `bases`. A layout score gives no evidence about ser
 
 ```sh
 pnpm build
-pnpm redstack compare examples/dist/stone-bricks.js#single examples/dist/stone-bricks.js examples/dist/stone-bricks.js#wide
-pnpm redstack interfaces examples/dist/stone-bricks.js
-node --env-file=.env apps/cli/dist/main.js test examples/dist/stone-bricks.js idle operator production resume
+pnpm redstack compare name-tag-hub-1 name-tag-hub-2 name-tag-hub-4
+pnpm redstack interfaces name-tag-hub
+node --env-file=.env apps/cli/dist/main.js test examples/dist/tests/commission.js idle operator production resume
 ```
 
 ## Give a machine an interface

@@ -35,10 +35,9 @@ The two faults need different fixes.
 ```sh
 pnpm redstack stress hub --list
 pnpm redstack stress hub --swaps 48 --repeats 3 -b fabric
-pnpm redstack test physical-stress -b fabric
 ```
 
-The last command fixes the shared supply at 110 boxes.
+The original test used a shared supply of 110 boxes.
 All seven hub probes passed on Fabric 26.3 in three runs each.
 Each loader delivered 48 full boxes per run. All 288 boxes arrived with 1,728 items each.
 
@@ -113,10 +112,10 @@ pnpm exec tsc -b packages/testing
 node --test packages/core/dist/physical-checks.test.js packages/core/dist/inventory-checks.test.js packages/testing/dist/stress.test.js packages/testing/dist/repair.test.js
 ```
 
-Build the example. List the seven hub scenarios. Then run them on [Fabric](../packages/backend-fabric/README.md).
+Build the example. List the hub scenarios. Then run them on [Fabric](../packages/backend-fabric/README.md).
 
 ```sh
 pnpm build
-pnpm redstack test examples/dist/physical-stress.js --list
-node --env-file=.env apps/cli/dist/main.js test examples/dist/physical-stress.js --backend fabric
+pnpm redstack stress hub --list
+node --env-file=.env apps/cli/dist/main.js stress hub --swaps 48 --repeats 3 --backend fabric
 ```

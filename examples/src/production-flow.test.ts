@@ -3,9 +3,8 @@ import { it } from "node:test";
 import { groupCells, runChecks } from "@redstack/core";
 import { analyzeFlow } from "@redstack/flow";
 import { serverPreflight } from "@redstack/stdlib";
-import { kelpFactoryV2 } from "./kelp-factory-v2.js";
 import { nameTagHub } from "./name-tag-hub.js";
-import { nine, paperShift, scenarios, sugarCaneShuttle } from "./sugar-cane-shuttle.js";
+import { packed, paperShift, scenarios } from "./sugar-cane-shuttle.js";
 
 it("covers eight planted layers at one AFK spot and catches saturation at nine", () => {
   const trial = scenarios["shuttle-eight-growth"]!();
@@ -17,7 +16,7 @@ it("covers eight planted layers at one AFK spot and catches saturation at nine",
   assert.ok(flow.storedPerHour["minecraft:paper"]! > 6500);
   assert.ok(flow.sinks.length && flow.sinks.every(s => s.hoursToFull >= 5));
   assert.equal(trial.measure.collect?.length, 22);
-  assert.ok(analyzeFlow(nine().resolve()).bottlenecks.some(b => b.instanceId.startsWith("CrafterRow")));
+  assert.ok(analyzeFlow(paperShift(20, 9, 5, true).resolve()).bottlenecks.some(b => b.instanceId.startsWith("CrafterRow")));
 });
 
 it("routes the paper output to a sealed loader, with separate accessible spares and pickup", () => {
@@ -58,8 +57,7 @@ it("routes five hours of projected paper around the west clock without claiming 
 for (const [farm, product, rate] of [
   [nameTagHub(2), "name_tag", 9000],
   [nameTagHub(6), "name_tag", 24000], // shared metering limit
-  [sugarCaneShuttle(), "paper", 2646],
-  [kelpFactoryV2(2), "dried_kelp_block", 2 * 101270 / 9],
+  [packed(), "paper", 7056],
 ] as const) {
   it(`${farm.name}: flow reaches storage through physical ports`, () => {
     const r = farm.resolve();
@@ -67,11 +65,5 @@ for (const [farm, product, rate] of [
     const flow = analyzeFlow(r);
     assert.deepEqual(flow.diagnostics.filter(d => d.severity !== "info"), []);
     assert.ok(Math.abs(flow.storedPerHour[`minecraft:${product}`]! - rate) < 0.001);
-    if (product === "dried_kelp_block") {
-      assert.equal(flow.convertedPerHour["minecraft:bone_block"], 2 * 13_223);
-      assert.equal(groupCells(r, "smokerFuel").length, 620);
-      assert.equal(groupCells(r, "smokerInputs").length, 288);
-      assert.equal(flow.convertedPerHour["minecraft:kelp"], 202540);
-    }
   });
 }

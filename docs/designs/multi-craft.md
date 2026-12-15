@@ -50,7 +50,7 @@ The caller supplies a valid game recipe without remainders or special item data.
 The result must stack to 16 or 64. For two inputs and one lane, `{ folded: true }` also accepts nonstackable results.
 One craft can produce up to one stack.
 
-The [example](../../examples/src/multi-craft.ts) also unpacks iron ingots into nuggets.
+The generated `craft:iron_nugget` line unpacks iron ingots into nuggets.
 For one ingredient the row uses a two-block pitch. Each chest feeds its grid from above.
 The clock drives dust directly. The checker reports an unconnected signal port inside this version of `CrafterRow`.
 The row models all deliveries at `out0`. The line splits that total equally across the installed chests.
@@ -90,8 +90,7 @@ The production trials measure delivery after startup. `starved` withholds one in
 
 ```sh
 pnpm build
-pnpm redstack compare examples/dist/multi-craft.js#single examples/dist/multi-craft.js examples/dist/multi-craft.js#wide examples/dist/multi-craft.js#nuggets
-pnpm redstack list examples/dist/multi-craft.js
-node --env-file=.env apps/cli/dist/main.js test examples/dist/multi-craft.js production idle pause resume starved starved-resume full full-resume
-node --env-file=.env apps/cli/dist/main.js test examples/dist/multi-craft.js single wide nuggets nuggets-full nuggets-resume
+pnpm redstack compare craft:name_tag@iron_nugget+paper craft:name_tag@iron_nugget+paper~2 craft:name_tag@iron_nugget+paper~4
+pnpm redstack list craft:iron_nugget
+node --env-file=.env apps/cli/dist/main.js test craft:name_tag@iron_nugget+paper~2 production idle pause resume starved starved-resume full full-resume
 ```

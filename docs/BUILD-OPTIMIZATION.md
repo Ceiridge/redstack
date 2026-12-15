@@ -9,18 +9,18 @@ redstack trim <module> <test> [tests...] [--limit n] [--tolerance x] [--prices f
 
 ## Try a six-block build
 
-[The demo](../examples/src/trim-demo.ts) feeds 16 stone through three hoppers to a chest. The first hopper already touches the chest. `trim` can turn that hopper north and remove the two bends. The second edit removes a spare wall block.
+[The test fixture](../apps/cli/src/fixtures/trim-detour.ts) feeds 16 stone through three hoppers to a chest. The first hopper already touches the chest. `trim` can turn that hopper north and remove the two bends. The second edit removes a spare wall block.
 
 Run the local simulator:
 
 ```sh
-pnpm redstack trim trim-demo production --backend mc-tick --limit 2 -o out/trim-local
+pnpm redstack trim apps/cli/dist/fixtures/trim-detour.js production --backend mc-tick --limit 2 -o out/trim-local
 ```
 
 Run the same fixture on a [Fabric test server](../packages/backend-fabric/README.md):
 
 ```sh
-pnpm redstack trim trim-demo production --backend fabric --limit 2 --tolerance 0.005 -o out/trim-fabric
+pnpm redstack trim apps/cli/dist/fixtures/trim-detour.js production --backend fabric --limit 2 --tolerance 0.005 -o out/trim-fabric
 ```
 
 Each phase runs twice for 200 ticks. Every run must deliver exactly 16 stone. A Fabric sprint can take one extra tick. The 0.5% rate allowance covers that tick without relaxing the item count. This batch tests delivery rather than sustained throughput.
@@ -35,7 +35,7 @@ The preview has three blocks: two chests and one hopper. Use `--limit 1` for the
 3. Check the proposals without a server:
 
    ```sh
-   pnpm redstack trim stone-bricks production idle --static --limit 4
+   pnpm redstack trim examples/dist/tests/commission.js production idle --static --limit 4
    ```
 
 4. Include the `operator` scenario on Fabric to test actual access to the chests.
@@ -65,7 +65,7 @@ The command protects `c.essential(...)` cells and blocks with inventory or block
 
 ## Keep operator access
 
-The `stone-bricks` production test loads the chests remotely. It can pass without a path to the controls. `trim` preserves all four `M.floor` tiles even without the `operator` scenario. It also protects the blocks that hold levers and buttons.
+The [aisle test](../examples/src/tests/commission.ts) loads the chests remotely. It can pass without a path to the controls. `trim` preserves all four `M.floor` tiles even without the `operator` scenario. It also protects the blocks that hold levers and buttons.
 
 Mark paths with `M.floor` or reserve both feet and head space with `keepClear`. Declare standing cells with the `operator` endpoint role. `trim` protects the footing and follows connected level paths across solid blocks. It also protects footing at explicit player positions and `use.from` cells. For stairs or other unusual paths, mark the necessary blocks with `c.essential(...)`.
 

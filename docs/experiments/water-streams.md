@@ -1,6 +1,6 @@
 # Item transport in water streams
 
-Measured on the Fabric + Carpet test server, Minecraft 26.3. Scenarios: `examples/src/water-experiments.ts`
+Measured on the Fabric + Carpet test server, Minecraft 26.3. Scenarios at commit `a95a539`: `examples/src/water-experiments.ts`
 (`node --env-file=.env apps/cli/dist/main.js test examples/dist/water-experiments.js <name>`). A channel one block
 wide with glass walls, items spawned in its source cell (`feeds` spawn a share every 20 ticks, like a farm's
 drops), hoppers in the floor ("taps") empty into chests below.

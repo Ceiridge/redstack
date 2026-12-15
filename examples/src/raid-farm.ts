@@ -108,6 +108,7 @@ export function openHoppers(r: ResolvedAssembly): Vec3[] {
  * ravagers that did came to rest on the slime row, out of the push's reach).
  */
 export const DECK_Y = 94;
+const GLASS_RINGS = 45;
 /** Fall from the strip (feet at 95) onto the hopper floor (top at −10): 105 blocks, 102 damage */
 export const FALL = 105;
 export const KILL_Y = DECK_Y + 1 - FALL - 1;
@@ -131,9 +132,9 @@ export const SpawnDeck = component(
     name: "SpawnDeck",
     description: "Obsidian strip where raiders spawn, a slime pusher that flings them into the drop, a glass catch wall.",
     status: "draft",
-    params: { pushPeriod: 20, fall: FALL, rings: 0 },
+    params: { pushPeriod: 20, fall: FALL },
   },
-  (c, { pushPeriod, fall, rings }) => {
+  (c, { pushPeriod, fall }) => {
     const obsidian = () => B.of("minecraft:obsidian");
     const strip = [-3, -2, -1, 0].map((z) => c.block(obsidian()).at([0, 0, z]));
     // The slime row moves at body height (y 2), over an obsidian floor (y 1) that leaves no room to stand: it hits
@@ -192,8 +193,7 @@ export const SpawnDeck = component(
     }
 
     // Keep falling raiders inside the drop. The one-block gaps are shorter than a raider.
-    if (!Number.isInteger(rings) || rings < 0 || rings > 45) throw new Error("Specify 0–45 glass rings above the village.");
-    for (let i = 0; i < rings; i++) {
+    for (let i = 0; i < GLASS_RINGS; i++) {
       const y = -1 - 2 * i;
       for (const x of [-3, 1]) for (let z = -4; z <= 1; z++) c.block(M.window).at([x, y, z]);
       for (const z of [-5, 2]) for (let x = -2; x <= 0; x++) c.block(M.window).at([x, y, z]);
@@ -499,10 +499,9 @@ export interface RaidFarmOptions {
   readonly levelOneShare: number;
   /** Pusher period (game ticks) */
   readonly pushPeriod: number;
-  readonly rings: number;
 }
 
-export const DEFAULT_RAID_FARM: RaidFarmOptions = { bottlesPerRaid: 2, redstone: "shulkers", levelOneShare: 0.2, pushPeriod: 20, rings: 45 };
+export const DEFAULT_RAID_FARM: RaidFarmOptions = { bottlesPerRaid: 2, redstone: "shulkers", levelOneShare: 0.2, pushPeriod: 20 };
 const DELIVERY_NOTE = "Hard, packed output only. Fabric: 3 × 216,001 ticks with 45 rings and two bottles. Other builds use estimates from the guide trials. See docs/experiments/raid-farm.md.";
 
 /** Expected drops per raid and the clock for these options */
@@ -519,19 +518,14 @@ export function raidFarmModel(o: RaidFarmOptions = DEFAULT_RAID_FARM) {
 
 /** Use finished boxes for sales. Keep ideal wave loot for sizing the loaders. */
 export function raidDelivery(o: RaidFarmOptions = DEFAULT_RAID_FARM) {
-  const measured = o.rings === 45 && o.bottlesPerRaid === 2 && o.pushPeriod === 20 && o.redstone === "shulkers";
+  const measured = o.bottlesPerRaid === 2 && o.pushPeriod === 20 && o.redstone === "shulkers";
   const model = raidFarmModel(o);
   const reference = raidFarmModel();
   const perHour = 72_000 / 216_001;
   const packed: Record<string, number> = { "minecraft:totem_of_undying": 389, "minecraft:saddle": 313, "minecraft:redstone": 1728 };
   const delivery: Record<string, number> = {};
   for (const [item, n] of Object.entries(packed)) {
-    // Short and open guides blocked the loader. Do not extrapolate a complete
-    // redstone box from loose dust in a one-hour trial.
-    const observed = o.rings === 45 ? n * perHour :
-      item === "minecraft:totem_of_undying" ? (o.rings === 6 ? 64 : 59) :
-      item === "minecraft:saddle" ? (o.rings === 6 ? 57.5 : 58) : 0;
-    delivery[item] = observed * (model.perRaid[item]! / reference.perRaid[item]!) * (model.raidsPerHour / reference.raidsPerHour);
+    delivery[item] = n * perHour * (model.perRaid[item]! / reference.perRaid[item]!) * (model.raidsPerHour / reference.raidsPerHour);
   }
   return { delivery, measured, bottles: measured ? 100 * perHour : model.bottlesPerHour };
 }
@@ -542,7 +536,7 @@ export function raidDelivery(o: RaidFarmOptions = DEFAULT_RAID_FARM) {
  */
 export function raidFarm(options: Partial<RaidFarmOptions> = {}): Assembly {
   const o = { ...DEFAULT_RAID_FARM, ...options };
-  const name = `raid-farm-${o.bottlesPerRaid}b-${o.redstone}${o.rings ? `-${o.rings}r` : ""}`;
+  const name = `raid-farm-${o.bottlesPerRaid}b-${o.redstone}-${GLASS_RINGS}r`;
   // Caps change where the router lays wires, which can bare another top: repeat until nothing new appears
   let caps: Vec3[] = [];
   for (let round = 0; round < 4; round++) {
@@ -601,7 +595,7 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
   });
   {
     f.add(VillageCore).at([0, 0, 0]);
-    f.add(SpawnDeck, { pushPeriod: o.pushPeriod, rings: o.rings }).at([-2, DECK_Y, 0]);
+    f.add(SpawnDeck, { pushPeriod: o.pushPeriod }).at([-2, DECK_Y, 0]);
     const floor = f.add(KillFloor).at([-5, KILL_Y, -5]);
     const sorter = f.add(DropSorter, { delivery, measured }).at([-4, KILL_Y - 2, 1]);
     f.connect(floor.port("out"), sorter.port("in"));
@@ -645,8 +639,5 @@ function buildRaidFarm(f: Assembly, o: RaidFarmOptions, caps: readonly Vec3[]): 
 export const raidFarmTwoBottles = raidFarm({ bottlesPerRaid: 2 });
 export const raidFarmOneBottle = raidFarm({ bottlesPerRaid: 1 });
 export const raidFarmRedstoneChest = raidFarm({ bottlesPerRaid: 2, redstone: "chest" });
-export const shortGuide = raidFarm({ rings: 6 });
-export const openDrop = raidFarm({ rings: 0 });
-export const fullGuide = raidFarmTwoBottles;
 
 export default raidFarmTwoBottles;

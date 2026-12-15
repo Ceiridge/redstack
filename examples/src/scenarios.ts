@@ -7,6 +7,8 @@ import { B, type ResolveOptions, type Vec3, add, assembly } from "@redstack/core
 import {
   BatchHopper,
   Chest,
+  CompostCell,
+  mossCompost,
   Crafter,
   DoubleChest,
   FastShulkerLoader,
@@ -30,13 +32,9 @@ import {
   streamJoints,
 } from "@redstack/stdlib";
 import { type Scenario, commission, scenario } from "@redstack/testing";
-import { cactusFarm, cactusRingFarm } from "./cactus-farm.js";
-import { kelpFarm } from "./kelp-farm.js";
-import { kelpTwin } from "./kelp-twin.js";
-import { streamTest, waterRouteScenario } from "./item-stream.js";
-import { distributorScenario } from "./deep-water-distributor.js";
-import { compostBankScenario, compostCellScenario } from "./compost-bank.js";
-import { waterComposterScenario } from "./water-composter.js";
+import { cactusFarm } from "./cactus-farm.js";
+import { streamTest, waterRouteScenario } from "./tests/item-stream.js";
+import { distributorScenario } from "./tests/deep-water-distributor.js";
 import { carvingStationScenario } from "./pumpkin-carving-station.js";
 import { elevatorBench, helixCorner, helixIntake, hubCycles, hubSwaps, hubTest } from "./pumpkin-carving-hub-v2.js";
 import { classicFilterRate, whitelistFullSpeed, whitelistRestart } from "./whitelist-scenarios.js";
@@ -178,63 +176,16 @@ export function hopperCollector(): Scenario {
   });
 }
 
-/**
- * The rebuilt kelp farm with router-placed supply hoppers, against its flow
- * model. Placed strictly: block-by-block placement with updates sets off the
- * observer clock several times over, and the extra pulses make the piston
- * delete the water the kelp grows into (true for the original design too).
- */
-export function kelpFarmScenario(mirror = false): Scenario {
-  const r = kelpFarm(2, mirror).resolve();
-  const m = (v: readonly [number, number, number]): [number, number, number] => (mirror ? [-v[0], v[1], v[2]] : [v[0], v[1], v[2]]);
-  const containers = [...r.blocks.values()]
-    .filter((b) => ["minecraft:chest", "minecraft:hopper", "minecraft:dispenser"].includes(b.block.id))
-    .map((b) => b.pos);
+export function compostCellScenario(recipe = mossCompost.block) {
+  const r = assembly("compost-cell", (c) => {
+    c.add(SupplyChest, { item: recipe.item }).at([0, 1, 0]).to(CompostCell({ recipe })).to(Chest({ item: "minecraft:bone_meal" }));
+  }).resolve();
   return scenario(r, {
-    requires: ["items", "block-updates", "redstone", "fake-player"],
-    world: { terrain: "flat", groundY: 0, afkSpot: m([1, 1, 5]) },
-    durationTicks: 6_000,
-    warmupTicks: 400,
-    sampleEveryTicks: 600,
-    placement: "strict",
-    actions: [
-      { type: "insert", at: m([-1, 3, 1]), item: "minecraft:bone_meal", count: 27 * 64 },
-      { type: "insert", at: m([3, 3, 3]), item: "minecraft:bone_meal", count: 27 * 64 },
-      { type: "use", at: m([2, 3, 4]) },
-    ],
-    measure: { player: true, containers, items: ["minecraft:kelp", "minecraft:bone_meal"] },
-    expectations: [{ type: "matches-flow-model", tolerance: 0.1 }],
-  });
-}
-
-/**
- * Two kelp cores and their supply chests placed by the layout search, one
- * player for both. Levers and chests are found in the solved layout.
- */
-export function kelpTwinScenario(): Scenario {
-  const r = kelpTwin().resolve();
-  const blocks = [...r.blocks.values()];
-  const of = (id: string) => blocks.filter((b) => b.block.id === id).map((b) => b.pos);
-  const player = r.instances.get("PlayerPickup#1")!.origin;
-  return scenario(r, {
-    requires: ["items", "block-updates", "redstone", "fake-player"],
-    world: { terrain: "flat", groundY: 0, afkSpot: player },
-    durationTicks: 6_000,
-    warmupTicks: 400,
-    sampleEveryTicks: 600,
-    placement: "strict",
-    actions: [
-      ...[...r.instances.values()]
-        .filter((i) => i.template.typeName === "SupplyChest")
-        .map((i) => ({ type: "insert" as const, at: i.origin, item: "minecraft:bone_meal", count: 27 * 64 })),
-      ...of("minecraft:lever").map((at) => ({ type: "use" as const, at })),
-    ],
-    measure: {
-      player: true,
-      containers: [...of("minecraft:chest"), ...of("minecraft:hopper"), ...of("minecraft:dispenser")],
-      items: ["minecraft:kelp", "minecraft:bone_meal"],
-    },
-    expectations: [{ type: "matches-flow-model", tolerance: 0.1 }],
+    requires: ["items", "block-updates", "composting"],
+    durationTicks: 12_000, warmupTicks: 1_000, sampleEveryTicks: 1_000, repeats: 3,
+    actions: [{ type: "insert", at: [0, 1, 0], item: recipe.item, count: 27 * 64 }],
+    measure: { items: ["minecraft:bone_meal"] },
+    expectations: [{ type: "matches-flow-model", tolerance: 0.10 }, { type: "no-ground-items" }],
   });
 }
 
@@ -653,10 +604,10 @@ export function patternCrafterScenario(resume = false, recipe: Recipe = PatternC
 }
 
 /** Survival measurement: 24 cactus columns, 4 in-game hours, 3 runs. */
-function cactusSurvival(design: "row" | "ring", breaker: "fence" | "glass"): Scenario {
-  const farm = design === "row" ? cactusFarm(24, breaker) : cactusRingFarm(24, breaker);
+function cactusSurvival(breaker: "fence" | "glass"): Scenario {
+  const farm = cactusFarm(24, breaker);
   return scenario(farm.resolve(), {
-    name: `cactus-${design}-${breaker}`,
+    name: `cactus-row-${breaker}`,
     requires: CROPS,
     durationTicks: 72_000 * 4,
     sampleEveryTicks: 24_000,
@@ -684,9 +635,7 @@ export const scenarios: Record<string, () => Scenario> = {
   "hopper-clock": () => clockScenario("hopper"),
   "pulse-extender": extenderScenario,
   "deep-water-distributor": distributorScenario,
-  "compost-bank": compostBankScenario,
   "compost-cell": compostCellScenario,
-  "water-composter": waterComposterScenario,
   "compact-moss": compactMossScenario,
   "compact-moss-single": () => compactMossScenario(184, false),
   "compact-moss-reserve": compactMossReserveScenario,
@@ -750,10 +699,7 @@ export const scenarios: Record<string, () => Scenario> = {
   "pattern-crafter-resume": () => patternCrafterScenario(true),
   "pattern-crafter-chest": () =>
     patternCrafterScenario(false, { pattern: ["PPP", "P.P", "PPP"], key: { P: "minecraft:oak_planks" }, result: "minecraft:chest" }),
-  "kelp-farm": () => kelpFarmScenario(),
   "batch-hopper": batchHopperScenario,
-  "kelp-farm-mirrored": () => kelpFarmScenario(true),
-  "kelp-twin": kelpTwinScenario,
   "settle-chute-idle": settleChuteIdleScenario,
   "settle-chute-paused": () => settleChutePauseScenario("paused"),
   "settle-chute-resume": () => settleChutePauseScenario("resume"),
@@ -780,8 +726,7 @@ export const scenarios: Record<string, () => Scenario> = {
   // break every 38 carvings (608 game ticks) and stray drops absorbed
   "pumpkin-carving-station-spares-south": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 12_000, v, SPARE_SHEARS_PER_HOUR, { spares: { edge: "south", idleTicks: 13_000, spareDamage: 200 } }), name: "pumpkin-carving-station-spares-south", repeats: 1 }),
   "pumpkin-carving-station-spares-north": (v: ResolveOptions = {}) => ({ ...carvingStationScenario(undefined, 12_000, v, SPARE_SHEARS_PER_HOUR, { spares: { edge: "north", idleTicks: 6_500, spareDamage: 200 } }), name: "pumpkin-carving-station-spares-north", repeats: 1 }),
-  "cactus-row-fence": () => cactusSurvival("row", "fence"),
-  "cactus-row-glass": () => cactusSurvival("row", "glass"),
-  "cactus-ring-fence": () => cactusSurvival("ring", "fence"),
+  "cactus-row-fence": () => cactusSurvival("fence"),
+  "cactus-row-glass": () => cactusSurvival("glass"),
   "cactus-farm-16": cactusFarm16,
 };

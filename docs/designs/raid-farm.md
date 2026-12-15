@@ -179,8 +179,8 @@ shop worth.
 
 ## Recommendation
 
-**2b-shulkers-45r**: 1,584 blocks. Use `raid-farm` for the guided build
-and `raid-farm#openDrop` to reproduce the control.
+**2b-shulkers-45r**: 1,584 blocks. Use `raid-farm` for the guided build.
+The [control results](../experiments/raid-farm.md#packed-output-with-glass-rings) explain why all 45 rings are required.
 
 - **Deck:** 13 × 7 × 8, 201 blocks, from 94 to 100 above the bed: strip, pusher, clock, catch box, caps, roof.
 - **Base:** 23 × 25 × 18, 573 blocks, from 22 below to 2 above the bed: pen, hopper floor, sorter, loaders,

@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { interfaces } from "@redstack/core";
 import { farm, stockPlan } from "@redstack/stdlib";
 import { commission, evaluateExpectations, type Scenario } from "@redstack/testing";
-import { bricks, brickPlan, plan, scenarios } from "./stone-bricks.js";
+import { bricks, brickPlan, plan, scenarios } from "./tests/commission.js";
 import { planTags, tagTrials } from "./name-tag-hub.js";
 import { fastShulkerLoaderScenario, smelterTrials } from "./scenarios.js";
 import { whitelistFullSpeed } from "./whitelist-scenarios.js";

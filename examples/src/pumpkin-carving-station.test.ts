@@ -2,35 +2,29 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { B, assembly, key } from "@redstack/core";
 import { CarvingCore, Chest, SupplyChest, carvingProducts, pack } from "@redstack/stdlib";
-import { carvingStation, carvingStationChests, carvingStationScenario, catcherStation } from "./pumpkin-carving-station.js";
+import { carvingStation, carvingStationScenario } from "./pumpkin-carving-station.js";
 
 describe("carving station probes", () => {
-  for (const [storage, station, total, carved, seeds, catchers] of [
-    ["filtered", carvingStation, 47, 13, 25, 1],
-    ["shulkers", catcherStation, 49, 18, 22, 2],
-    ["chests", carvingStationChests, 24, 7, 15, 0],
-  ] as const) {
-    it(`${storage}: separates output, purity and stray inventories`, () => {
-      const { measure, assembly: r } = carvingStationScenario(station);
-      const counted = new Set(measure.containers!.map(key));
-      const path = (group: string) => new Set(measure.groups![group]!.map(key));
-      assert.equal(counted.size, total);
-      assert.equal(path("carved").size, carved);
-      assert.equal(path("seeds").size, seeds);
-      assert.equal(path("catchers").size, catchers);
-      assert.equal(path("seedBoxes").size, storage === "chests" ? 0 : 3);
-      if (storage !== "chests") assert.ok(path("seeds").has(storage === "filtered" ? "1,-7,-1" : "1,-6,-1"));
-      for (const p of path("seedBoxes")) assert.ok(path("seeds").has(p) && counted.has(p));
-      for (const p of path("seeds")) assert.ok(!path("carved").has(p) && !path("catchers").has(p));
-      for (const [p, b] of r.blocks) {
-        if (b.block.id === "minecraft:hopper") assert.ok(counted.has(p));
-        if (b.block.id === "minecraft:dispenser") {
-          assert.ok(!counted.has(p));
-          assert.ok(path("seeds").has(p) || path("carved").has(p));
-        }
+  it("separates output, purity and stray inventories", () => {
+    const { measure, assembly: r } = carvingStationScenario(carvingStation);
+    const counted = new Set(measure.containers!.map(key));
+    const path = (group: string) => new Set(measure.groups![group]!.map(key));
+    assert.equal(counted.size, 47);
+    assert.equal(path("carved").size, 13);
+    assert.equal(path("seeds").size, 25);
+    assert.equal(path("catchers").size, 1);
+    assert.equal(path("seedBoxes").size, 3);
+    assert.ok(path("seeds").has("1,-7,-1"));
+    for (const p of path("seedBoxes")) assert.ok(path("seeds").has(p) && counted.has(p));
+    for (const p of path("seeds")) assert.ok(!path("carved").has(p) && !path("catchers").has(p));
+    for (const [p, b] of r.blocks) {
+      if (b.block.id === "minecraft:hopper") assert.ok(counted.has(p));
+      if (b.block.id === "minecraft:dispenser") {
+        assert.ok(!counted.has(p));
+        assert.ok(path("seeds").has(p) || path("carved").has(p));
       }
-    });
-  }
+    }
+  });
 
   it("follows a relocated core and ignores unconnected stock and hoppers", () => {
     const station = assembly("workshop", f => {

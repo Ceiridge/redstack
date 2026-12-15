@@ -3,7 +3,7 @@
 ## Design to beat
 
 The original router tries two paths on one level. If a wall blocks each elbow, both paths fail.
-The [level route test](../../examples/src/item-stream.ts) delivered 256 of 256 items on Fabric 26.3.
+The [level route test](../../examples/src/tests/item-stream.ts) delivered 256 of 256 items on Fabric 26.3.
 It used one bend and two dry joints. A joint connects two runs of water.
 
 | Choice | Evidence from [water stream experiments](../experiments/water-streams.md) |
@@ -108,15 +108,15 @@ The model predicted 9,000/h. See [feed calibration](../experiments/water-streams
 The original level route still passed. The composter produced 357.3 ± 6.1 bone meal/h in three runs.
 
 The [core tests](../../packages/core/src/water-route.test.ts) trace the built lane through four rotations.
-The [bench tests](../../examples/src/water-routing-bench.test.ts) check the block registry and the load model.
+The [bench tests](../../examples/src/tests/water-routing-bench.test.ts) check the block registry and the load model.
 
 ```sh
 pnpm build
-node --test packages/core/dist/water-route.test.js packages/core/dist/routing.test.js examples/dist/water-routing-bench.test.js
-pnpm redstack compare examples/dist/water-routing-bench.js#detour examples/dist/water-routing-bench.js#downhill examples/dist/water-routing-bench.js#mixed examples/dist/water-routing-bench.js#overflow examples/dist/water-routing-bench.js#raised
-node --env-file=.env apps/cli/dist/main.js test examples/dist/water-routing-bench.js water-detour water-downhill water-mixed water-mixed-load water-overflow water-lift
-pnpm test:game water-route water-composter
+node --test packages/core/dist/water-route.test.js packages/core/dist/routing.test.js examples/dist/tests/water-routing-bench.test.js
+pnpm redstack compare examples/dist/tests/water-routing-bench.js#detour examples/dist/tests/water-routing-bench.js#downhill examples/dist/tests/water-routing-bench.js#mixed examples/dist/tests/water-routing-bench.js#overflow examples/dist/tests/water-routing-bench.js#raised
+node --env-file=.env apps/cli/dist/main.js test examples/dist/tests/water-routing-bench.js water-detour water-downhill water-mixed water-mixed-load water-overflow water-lift
+pnpm test:game water-route
 ```
 
-The [load test](../../examples/src/water-routing-bench.ts) feeds an average of ten items per 80 ticks on vanilla settings.
+The [load test](../../examples/src/tests/water-routing-bench.ts) feeds an average of ten items per 80 ticks on vanilla settings.
 It allows items in transit. It compares chest throughput with the model after 800 warm-up ticks.

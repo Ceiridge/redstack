@@ -277,7 +277,7 @@ glass walls at X −5 and −1, Z −5 and 2, from Y 4 to 93. Use a fresh site f
 each run, Hard, two bottles per cycle, amplifiers 0–4 in rotation. Sprint one
 hour from startup. Read all inventories, finished output chests and both active
 boxes separately. Each run took 72,001 ticks and consumed 34 bottles.
-Use `--farm openDrop` for the control. Add `--guide` for continuous walls.
+Use commit `a95a539` for the control (`--farm openDrop`). Add `--guide` for continuous walls.
 
 | Site X=Z | Walls | Totems in farm | Packed totems | Packed saddles | Redstone in active box | Wrong items in active totem box |
 |---:|---|---:|---:|---:|---:|---|

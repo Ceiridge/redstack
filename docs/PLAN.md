@@ -27,6 +27,7 @@ Each level checks the next: measurements calibrate the components' rate models, 
 
 See [planning from output targets](FARM-PLANNING.md).
 
+- [x] Use one production catalog for `list`, `compare all`, `profit --all` and `find`. Keep logic benches in the logic package.
 - [x] Expose installed controls, stock, buffers and measurements through local contracts.
 - [x] Generate integration tests from installed parts and independent acceptance limits.
 - [x] Migrate the carving builds, smoker station, tag hub, filters, loaders and smelter.
@@ -161,7 +162,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Events from in-game tests in the viewer (`--report`: backed-up hoppers, lost items, failed expectations in place)
 - [x] Compare two [saved test reports](OPTIMIZATION.md) in the viewer and CLI. Show rates, server time per tick and ground items.
 
-**Exit reached:** on a deliberately broken farm (`examples/src/debugger-demo.ts`) every fault is visible immediately.
+**Exit reached:** the [debug view](images/debugger-demo.svg) shows the faults in a deliberately broken farm.
 
 ### Phase 5 – Standard library and AI loop
 - [x] Compare natural and fertilized kelp from harvest to charcoal smoking, crafting and shulker packing on Fabric. [Measurements](experiments/kelp-packing.md)

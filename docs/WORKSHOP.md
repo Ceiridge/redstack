@@ -36,7 +36,7 @@ Fractional runs describe averages over many hours.
 
 ```sh
 pnpm redstack profit --all --top
-pnpm redstack profit compact-moss cactus-farm hub kelp-farm kelp-smoker-station name-tag-hub --top
+pnpm redstack profit compact-moss cactus-farm hub kelp-smoker-station name-tag-hub --top
 pnpm redstack profit hub --buy pumpkin,iron_ingot --stations crafting=1 --json
 pnpm redstack profit compact-moss --buy none
 ```
@@ -58,15 +58,17 @@ If processing adds no profit, the planner prefers direct sale.
 
 ### Example: Donut capture from 2026-12-11
 
-The [sugar cane shuttle](experiments/sugar-cane-shuttle.md) delivered 2,646 paper/h over three hours on Fabric.
+The original three-layer [sugar cane shuttle](experiments/sugar-cane-shuttle.md) delivered 2,646 paper/h over three hours on Fabric.
 The capture gives a paper order price of 430. Selling all the paper gives **1,137,780/h**.
 The second route uses 294 iron ingots/h at 1,530 each. It crafts nuggets and then name tags.
 The shop pays 600 per tag. After iron costs, both routes give 430 per paper.
 The direct route needs no extra machines.
 The tag route needs two fixed crafters. The [seeded rows](designs/multi-craft.md) use 0.915 crafter-hours per hour in total.
 
+For a new comparison with the packed eight-layer build, use:
+
 ```sh
-pnpm redstack profit sugar-cane-shuttle --top --item name_tag --stations crafting=2
+pnpm redstack profit sugar-cane-shuttle --market out/donut-market-2026-12-15.csv --top --item name_tag --stations crafting=2
 ```
 
 The carving hub sells 18,000 seeds and 4,500 carved pumpkins per hour for 1,080,000.

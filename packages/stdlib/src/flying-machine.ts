@@ -10,7 +10,7 @@ import { B, component } from "@redstack/core";
  * and `back` blades towards -z. Each piston moves one half: at most 12 blocks, so front ≤ 8 and back ≤ 7.
  * Run the lower row at the height to cut: only the engine's upper row and the step pass above it.
  *
- * Probe-tested on Fabric 26.3 (examples/src/flying-machine-experiments.ts):
+ * Probe-tested on Fabric 26.3 (docs/experiments/sugar-cane-shuttle.md):
  * - Which observer sees a change decides the direction: a change in front of O1 (west) sends it east, in front of
  *   O2 (east) west. About 10 game ticks per block.
  * - Docks: obsidian before the leading half stops it; a trapdoor in the view of the arriving observer sends the

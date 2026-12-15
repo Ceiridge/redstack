@@ -8,7 +8,8 @@ At eight trades per restock, the same offer supports 48 trades per hour without 
 
 Run `pnpm redstack optimize examples/trading.json` for a complete example.
 The fictional shop pays 30 per emerald. The librarian takes 1,152 paper for 48 emeralds per hour.
-The farm sells the remaining 1,494 paper at one each. The model gives 2,934 per hour.
+The [packed shuttle](experiments/sugar-cane-shuttle.md#five-hours-with-a-sealed-loader) averages 6,566.4 paper/h over five-hour visits.
+The farm sells the remaining 5,414.4 paper at one each. The model gives 6,854.4 per hour.
 
 Use the [workshop](WORKSHOP.md) API with the 26.3 game JAR.
 Count only villagers who have the offer and can reach their workstation.

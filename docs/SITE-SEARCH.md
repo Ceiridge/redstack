@@ -55,19 +55,17 @@ reserved cell. The pattern search checks wraparound neighbors. For example,
 it fits 20 cane roots around five water cells in a repeating 5 × 5 tile.
 This proves the planting density only. Build and test the winning collector.
 
-On the December 11 sheet, two hours favored one filtered carving station and
-a shears crafter: 237 placements, 760 m³, projected profit 1,063,733.
-At 24 hours the search added the paper shuttle: 9,793 placements, 56,164 m³,
-projected profit 27,368,858. Both assume full market access and timely service.
+At 1,200 placements/h the packed shuttle alone takes just over 20 hours to build
+before the first harvest. Use `--lifetime` to compare it with smaller builds.
 
 The CLI test places the station and player at `(0,100,0)`.
-It places the shuttle at `(-34,100,14)` and the shears line at `(-10,100,0)`.
+It places the packed shuttle at `(-34,100,14)` and the shears line at `(-10,100,0)`.
 All three fit within simulation distance 3 without cell conflicts.
 This checks space only. The site still needs a shears transfer and a joint game test.
 
 `layouts[].setupPlacements` counts extra cells in the `setupPlacements` group
-that are absent from the schematic. The three-layer shuttle needs 1,680 cane
-placements after the lanes fill. The planted eight-layer version includes them.
+that are absent from the schematic. Both eight-layer shuttles include all
+4,480 cane placements. Fill the water lanes before planting.
 
 Try a shorter opportunity with the [Hard raid build](experiments/raid-farm.md#packed-output-with-glass-rings):
 
@@ -121,7 +119,7 @@ It ties the alternative without this order at
 If the buyer leaves early, the plan needs 9.75 hours of premium sales
 after 1.34 hours of construction. These are separate comparisons.
 
-For installed farms the packed shuttle leads at 2,823,552/h.
+For installed farms with five-hour visits, the packed shuttle earns 2,823,552/h at 430 per paper.
 The [three-hour raid calibration](experiments/raid-farm.md#packed-output-with-glass-rings)
 needs 20,190.73 per totem to tie at 130 sales/h.
 At 18,500 a larger order alone cannot close the gap.
@@ -173,13 +171,8 @@ Before the first threshold it pays to wait. The calculation charges build
 time and placement costs. It holds market terms and operating limits fixed.
 It excludes score weights and extra processors.
 
-At 1,200 placements/h the packed shuttle overtakes the three-layer shuttle
-after 28.47 hours on the December 11 sheet. With the assumed bottle supply
-and totem buyers the raid leads from 1.33 hours. The packed shuttle takes
-the lead after 244.57 hours at 18,500 per totem or 319.95 hours at 18,900.
-These projections use the three-hour raid calibration. The [six-hour
-comparison](designs/sugar-cane.md#one-account-five-hours-between-visits-2026-12-14)
-gives slightly earlier thresholds.
+For a comparison with five hours between visits, see the
+[raid and paper study](designs/sugar-cane.md#one-account-five-hours-between-visits-2026-12-14).
 
 The solver assigns whole machines to fixed recipes. Recipe runs per hour are averages.
 The carving and raid examples share one operating position.
@@ -214,26 +207,19 @@ Use [site planning](WORKSHOP.md) for known positions and load limits.
   of premium sales needed to cover construction over the whole opportunity.
   Products without a bulk buyer count as unsold.
 
-The December 11 capture priced paper at 430.
-The three-layer [shuttle](experiments/sugar-cane-shuttle.md) delivered 2,646 paper/h on Fabric.
-That gives 1,137,780/h at 100% uptime. Its output fills after 1.31 hours.
+The December 15 capture priced paper at 425. Both eight-layer shuttles are in the catalog.
+The [packed shuttle](experiments/sugar-cane-shuttle.md#five-hours-with-a-sealed-loader)
+delivered 32,832 paper in five hours from a cold start. That projects to 2,790,720/h.
+Shorter windows can end with unfinished boxes. The chest tower (`#eight`) models
+7,056 paper/h with visits every 15 minutes, or 2,998,800/h at the same price.
 
-The default catalog includes the [packed shuttle](experiments/sugar-cane-shuttle.md#five-hours-with-a-sealed-loader).
-It delivered 32,832 paper in five hours from a cold start.
-The model averages these pickups over time. Shorter windows can end
-with unfinished boxes. Use `sugar-cane-shuttle#eight` explicitly for
-the tower with visits every 15 minutes.
-
-At 47 per kelp and 925 per coal block the [80-smoker station](designs/kelp-smoker-station.md) adds 1,359,336/h after tax.
+The [CLI test](../apps/cli/src/cli.test.ts) uses 430 per paper and assumes kelp at 47 and coal blocks at 925.
+The chest tower projects 3,034,080/h. Processing kelp adds 1,359,336/h after tax.
 It needs 57,600 kelp and 720 coal blocks per hour.
-The sheet lacks both supply rates.
-Together the machines need about 1,053 stacks of external transfers per hour.
-Their combined 2,497,116/h is a projection for the three-layer shuttle.
-The packed shuttle with 64 smokers and 32 furnaces projects 4,182,888/h.
-Seven crafters pack the dried kelp into blocks. The site needs about
-1,114 external stack transfers per hour. This combination has no game test.
+The combined 4,393,416/h assumes those supplies and timely collection.
+This combination has no game test.
 
-The cheaper bid case gives 6,998,939/h with the packed shuttle and 64 extra crafters.
+An earlier bid case gave 6,998,939/h with the packed shuttle and 64 extra crafters.
 It needs about 64,689 sugar cane at 381 and 112,000 pumpkins at 81 each hour.
 Those are bids before tax. The case needs about 10,874 stack transfers per hour.
 At the seller floor the two purchase trades earn no margin.

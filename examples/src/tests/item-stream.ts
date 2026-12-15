@@ -31,7 +31,6 @@ export function streamTest(joint: StreamJoint) {
   });
 }
 
-export default ItemStream;
 
 /** Count a finite pulse after the level channel and its receiver have drained. */
 export function waterRouteScenario() {

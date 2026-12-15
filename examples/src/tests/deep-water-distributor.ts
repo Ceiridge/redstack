@@ -27,5 +27,3 @@ export function distributorScenario() {
     expectations: [{ type: "matches-flow-model", tolerance: 0.04 }, { type: "no-ground-items" }],
   });
 }
-
-export default DeepWaterDistributor;

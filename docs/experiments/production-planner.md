@@ -2,7 +2,7 @@
 
 ## Why did the single lane deliver nothing?
 
-The [stone brick line](../../examples/src/stone-bricks.ts) had one feed lever per lane.
+The [stone brick line](https://github.com/Ceiridge/redstack/blob/a95a5396d38f80eeb82691b2abaae33293a0bec9/examples/src/stone-bricks.ts) had one feed lever per lane.
 The two-lane build delivered 18,000 bricks/h. The single lane delivered zero.
 The server logged a click in both tests. That log records the target, not the block the player hit.
 
@@ -73,5 +73,5 @@ pnpm test:game smelter-without-coal smelter-refill-coal smelter
 pnpm test:game whitelist-full-speed whitelist-restart shulker-loader fast-shulker-loader
 pnpm redstack test name-tag-hub name-tag-hub-2 name-tag-hub-2-paused name-tag-hub-2-water
 pnpm redstack test kelp-smoker-station kelp-station-pocket-compact-20 kelp-station-box-lift-compact-20 kelp-station-box-shaft-compact-20
-pnpm redstack test stone-bricks single single-operator wide idle operator production resume without-stone refill-stone chunk-reload server-restart --server-dir ../redstack-server
+pnpm redstack test examples/dist/tests/commission.js idle operator production resume without-stone refill-stone chunk-reload server-restart --server-dir ../redstack-server
 ```

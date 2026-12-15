@@ -12,7 +12,10 @@ pnpm redstack all cactus-farm
 ```
 
 Use an example name or a compiled module path. `hub` means `pumpkin-carving-hub-v2`. `station` means the filtered `pumpkin-carving-station`.
-Append `#name` for a named export. For example, `stone-bricks#wide` selects the wide layout.
+`list` shows the production catalog used by `compare all`, `profit --all` and `find`.
+Use `list scenarios` for component tests. [Logic benches](LOGIC.md) live in `packages/logic`.
+Append `#name` for a variant. `sugar-cane-shuttle` defaults to `#packed`. Use `#eight` for chest storage.
+`kelp-smoker-station` defaults to `#stationCompact20`. Use `#stationBank20` for a flat bank.
 Use `-b` for `--backend`, `-j` for `--json` and `-o` for `--out`.
 
 ## Plan and diagnose
@@ -23,7 +26,7 @@ pnpm redstack catalog transport --rate 18000 --distance 12 --rise 4
 pnpm redstack interfaces hub
 pnpm redstack simulate cactus-farm --ticks 72000
 pnpm redstack test hopper-line-throughput -b mc-tick --reuse
-pnpm redstack diff stone-bricks stone-bricks#wide
+pnpm redstack diff name-tag-hub-1 name-tag-hub-2
 ```
 
 Use the [catalog](CATALOG.md) to compare transport options.
@@ -34,7 +37,7 @@ Use `--stock` to set the starting inventory. Empty inputs stay empty until the m
 ```sh
 pnpm redstack simulate name-tag-hub --ticks 5000 --stock name-tag-hub-2.supply:minecraft:paper=60,name-tag-hub-2.supply:minecraft:copper_nugget=40
 pnpm redstack stress hub --list
-pnpm redstack trim trim-demo production -b mc-tick --limit 2
+pnpm redstack trim apps/cli/dist/fixtures/trim-detour.js production -b mc-tick --limit 2
 ```
 
 The simulation delivers 40 tags and leaves 20 paper.
@@ -106,8 +109,8 @@ Without a test module, `test` looks up the test name in `examples/dist/scenarios
 Use `release` for a fresh test of the settled file.
 
 ```sh
-pnpm redstack test water-composter
-pnpm redstack test stone-bricks production operator
+pnpm redstack test compact-moss
+pnpm redstack test box-washer box-washer-batch box-washer-pause
 pnpm redstack compare station hub
 pnpm redstack compare all craft:golden_apple --density --top --market out/latest.csv
 pnpm redstack release hub hub2-hour hub2-operator --settle -o out/release

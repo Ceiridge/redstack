@@ -93,7 +93,8 @@ After the pause fix they delivered 56.22 ± 3.01 in three more runs. The correct
 At 90% recovery the model gives 9,967 pumpkins/h from 840 mature stems.
 One crafter handles 2,000 pumpkins/h. It delivers 8,000 seeds/h.
 The model puts five crafters at 99.7% load. The estimate is 956,812.50/h.
-The [shuttle](experiments/sugar-cane-shuttle.md) gives 1,137,780/h at the same prices. Keep the shuttle.
+The original three-layer [shuttle](experiments/sugar-cane-shuttle.md) gave 1,137,780/h at the same prices.
+The current `--against sugar-cane-shuttle` compares the packed eight-layer build.
 
 Try a larger design budget:
 
@@ -103,7 +104,7 @@ pnpm redstack all craft:pumpkin_seeds~4
 pnpm redstack all craft:pumpkin_seeds~3
 ```
 
-The model needs at least 999 stems to beat the shuttle at 90% recovery.
+The model needed at least 999 stems to beat the three-layer prototype at 90% recovery.
 The full build must deliver more than 11,851.875 pumpkins/h to do so.
 At 1,100 stems the study proposes two rows with seven crafters at 93.2% load.
 The average harvest needs two hopper lines into the distributor. The seeds need at least six lines out.

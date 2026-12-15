@@ -20,7 +20,7 @@ import { trimBuild } from "./trim-build.js";
 import { trimCommand } from "./trim-command.js";
 
 const item = "minecraft:stone";
-const demo = fileURLToPath(new URL("../../../examples/dist/trim-demo.js", import.meta.url));
+const demo = fileURLToPath(new URL("./fixtures/trim-detour.js", import.meta.url));
 const plain = assembly("line", c => {
   c.block(B.chest()).at([0, 0, 0]);
   c.line(M.wall, [1, 0, 0], "right", 3);
@@ -134,7 +134,7 @@ describe("trim", () => {
   });
 
   it("keeps every stone-bricks aisle tile and lever backing without the operator test", async () => {
-    const suite = await loadScenarios(fileURLToPath(new URL("../../../examples/dist/stone-bricks.js", import.meta.url)));
+    const suite = await loadScenarios(fileURLToPath(new URL("../../../examples/dist/tests/commission.js", import.meta.url)));
     const production = suite.production!();
     const floor = [...production.assembly.blocks.values()].filter(b => b.block.role === M.floor.role);
     assert.equal(floor.length, 4);
@@ -228,7 +228,7 @@ describe("trim", () => {
     const out = join(dir, "out");
     const cli = fileURLToPath(new URL("./main.js", import.meta.url));
     const result = execFileSync(process.execPath, [
-      cli, "trim", "trim-demo", "production", "--backend", "mc-tick", "--limit", "2", "-o", out, "--json",
+      cli, "trim", demo, "production", "--backend", "mc-tick", "--limit", "2", "-o", out, "--json",
     ], { encoding: "utf8", timeout: 30_000, stdio: "pipe" });
     const manifest = JSON.parse(result) as Awaited<ReturnType<typeof trimBuild>>["report"];
     assert.deepEqual(manifest.attempts.map(t => [t.change.kind, t.status]), [["shortcut", "accepted"], ["remove", "accepted"]]);

@@ -107,7 +107,7 @@ export const commands = {
   list: command("Explore", "[module]", "List examples or the tests in one module.", "list hub", "json"),
   catalog: command("Explore", "[list|search|show|transport] [terms...]", "Find parts and size transport lines.", "catalog transport --rate 18000 --distance 12 --rise 4", "profile", "rate", "distance", "rise", "item", "max-lanes", "max-blocks", "json"),
   inspect: command("Explore", "<file.litematic|file.schem>", "Check an existing schematic.", "inspect out/cactus-farm.litematic -o out/inspect.html", "out", ...view, "json"),
-  diff: command("Explore", "<before> <after>", "Locate block, inventory and frame changes.", "diff stone-bricks stone-bricks#wide", "align", "limit", "json"),
+  diff: command("Explore", "<before> <after>", "Locate block, inventory and frame changes.", "diff name-tag-hub-1 name-tag-hub-2", "align", "limit", "json"),
   interfaces: command("Explore", "<design>", "Print installed ports, controls and stock as JSON.", "interfaces hub", "json"),
   check: command("Design", "<design>", "Check space, wiring, states and flow.", "check hub", ...look, "json"),
   preflight: command("Design", "<design>", "Check server settings and AFK coverage.", "preflight hub --profile donutGuess --origin=0,100,-16", "profile", "origin", "afk", "json"),
@@ -122,7 +122,7 @@ export const commands = {
   search: command("Optimize", "<module> [tests...] --item id", "Rank variants against constraints.", "search smoker-search --all --item minecraft:dried_kelp_block --static", ...game, "all", "item", "static", "min-rate", "max-footprint", "max-blocks", "max-frames", "max-mspt", "rank", "limit", "json"),
   shrink: command("Optimize", "<module> <test>", "Test which blocks can go.", "shrink scenarios hopper-line-throughput -b mc-tick", ...game, "ticks", "tolerance", "all"),
   trim: command("Optimize", "<module> <test> [tests...]", "Shorten routes and retest lower-cost builds.", "trim scenarios hopper-line-throughput -b mc-tick --limit 4", ...game, "limit", "tolerance", "prices", "static", "json"),
-  squeeze: command("Optimize", "<module> <tests...>", "Move components closer together.", "squeeze stone-bricks production --static", ...game, "fixed", "static", "tolerance"),
+  squeeze: command("Optimize", "<module> <tests...>", "Move components closer together.", "squeeze station pumpkin-carving-station --static", ...game, "fixed", "static", "tolerance"),
   economy: command("Optimize", "<design>", "Estimate costs, profit and break-even time.", "economy hub", ...look, ...cost, "ms-per-tick"),
   market: command("Optimize", "<coverage|sheet|import|snapshots|values|crafts|chains|item> [args...]", "Audit game data or value recipe chains.", "market coverage", "market", "out", "top", "automatic", "all", "trading", "limit", "json"),
   discover: command("Optimize", "[source|list]", "Rank harvest mechanisms and size processing before designing a farm.", "discover --units 840 --item paper --top", ...cost, "stations", "item", "min-rate", "buy", "units", "recovery", "hours", "against", "supply", "kills", "limit", "out", "report", "automatic", "hand-actions", "assume", "sell"),
@@ -166,6 +166,6 @@ export function help(name?: Command) {
     if (group !== c.group) lines.push("", group = c.group);
     lines.push(`  ${key.padEnd(18)}${c.description}`);
   }
-  return [...lines, "", "Targets: hub, station, stone-bricks#single or a path such as examples/dist/cactus-farm.js.",
+  return [...lines, "", "Targets: hub, station, sugar-cane-shuttle#packed or a path such as examples/dist/cactus-farm.js.",
     "Use 'redstack list' for examples and 'redstack <command> --help' for options."].join("\n");
 }

@@ -64,53 +64,47 @@ const WashCell = component({
   c.viewpoint(spot, "player");
 });
 
-function washer(short = false) {
-  return assembly("box-washer", f => {
-    const cell = f.add(WashCell).at(spot);
-    const feed = f.add(PulseFeeder, { item: dyed, chest: !short, pulsesPerHour: perHour }).attach("fire", cell.port("fire"));
-    f.connect(feed.port("out"), cell.port("in"));
-    f.add(DoubleChest, { stackSize: 1, item: plain }).attach("in", cell.port("out"), 1);
-    // Either the lever or a completely full output chest locks the return repeater.
-    f.block(M.support).below(f.block(B.repeater(1).signalTowards("east")).at([-1, 2, 1]));
-    f.accept("possible-crosstalk", [-1, 2, 1], "This repeater locks the feed on pause and full storage (box-washer-off and box-washer-full).");
-    f.block(M.support).below(f.block(B.comparator().signalTowards("west")).at([-1, -1, 1]));
-    f.block(B.of("redstone_block")).at([-1, -1, 2]);
-    f.block(M.support).at([-2, -1, 1]);
-    f.block(B.of("redstone_torch")).at([-2, 0, 1]);
-    f.block(M.support).at([-2, 1, 1]);
-    f.block(B.of("redstone_torch")).at([-2, 2, 1]);
-    const lever = f.block(B.of("lever", { face: "wall", facing: "north", powered: true })).at(pause);
-    f.block(B.of("sea_lantern")).at([0, -1, -1]);
-    f.block(M.floor).at([-1, -1, -1]);
-    f.keepClear(loading, [0, 1, -1], [0, 0, 1], [1, 0, 1]);
-    f.input("enable", lever, { kind: "signal", optional: true, description: "Low to feed. High holds the next box." });
-    f.group("operator", spot);
-    if (short) f.label([0, 2, 0], dyed);
-    f.contract({
-      startup: "Fill the cauldron. Hold one dyed box in slot 1 and a single empty bucket offhand. Switch the lever off.",
-      full: "hold", mechanisms: ["water", "player"],
-      endpoints: { enable: { role: "control", startPowered: false }, operator: { role: "operator" } },
-      service: { hours: (short ? 10 : 54) / perHour, reason: "Collect the batch and start the next one with a dyed box in slot 1." },
-    });
-    f.needs(dyed, perHour, "game-mechanic", "One empty dyed box per wash. Green is the price example.");
-    f.delivers(plain, perHour, "game-mechanic", cycle);
-    f.operate("Fill once", "Keep the lever on. Fill the trough and the cauldron. Keep the lower slab dry.", [
-      { at: [2, 0, 0], label: "Water", note: "Put sources at both ends of the trough ABOVE this dry bottom slab. Check that the middle becomes a source." },
-      { at: cauldron, label: "Cauldron", note: "Fill to level 3. If you finish with a full bucket and an empty cauldron, use the bucket on it once before the next batch." },
-    ], { setupOnly: true });
-    f.operate("Load empty dyed boxes", "Keep the first box in hotbar slot 1. Put one empty bucket in the offhand. Mix colors freely.", [
-      short ? { at: [0, 2, 0], label: "Dropper", note: "Put up to nine more dyed boxes in the dropper above your head." }
-        : { at: [-1, 3, -1], label: "Input", note: "Stand on the sea lantern. Look up and west. Put up to 53 more empty dyed boxes in the upper chest." },
-      { at: pause, label: "Feed", note: "Use an empty hand to switch the lever off. Wait one second. Switch it on before leaving." },
-    ]);
-    f.operate("Hold use", "Stand under the dropper. Select slot 1. Face east through the water. Hold right-click without sneaking.", [
-      { at: [0, -1, 0], label: "Stand", note: "Aim at the middle of the vertical cauldron wall under the piston. Release use after the batch. If you pause with a full bucket, select an empty slot and refill the cauldron once before returning to slot 1." },
-      { at: output, label: "Output", note: "Collect the plain boxes here. A full chest stops the feed. If a box stays under the piston, pause and remove it before refilling." },
-    ]);
-  }, { palette: "deepslate" });
-}
-const bench = washer();
-export const short = washer(true);
+const bench = assembly("box-washer", f => {
+  const cell = f.add(WashCell).at(spot);
+  const feed = f.add(PulseFeeder, { item: dyed, chest: true, pulsesPerHour: perHour }).attach("fire", cell.port("fire"));
+  f.connect(feed.port("out"), cell.port("in"));
+  f.add(DoubleChest, { stackSize: 1, item: plain }).attach("in", cell.port("out"), 1);
+  // Either the lever or a completely full output chest locks the return repeater.
+  f.block(M.support).below(f.block(B.repeater(1).signalTowards("east")).at([-1, 2, 1]));
+  f.accept("possible-crosstalk", [-1, 2, 1], "This repeater locks the feed on pause and full storage (box-washer-off and box-washer-full).");
+  f.block(M.support).below(f.block(B.comparator().signalTowards("west")).at([-1, -1, 1]));
+  f.block(B.of("redstone_block")).at([-1, -1, 2]);
+  f.block(M.support).at([-2, -1, 1]);
+  f.block(B.of("redstone_torch")).at([-2, 0, 1]);
+  f.block(M.support).at([-2, 1, 1]);
+  f.block(B.of("redstone_torch")).at([-2, 2, 1]);
+  const lever = f.block(B.of("lever", { face: "wall", facing: "north", powered: true })).at(pause);
+  f.block(B.of("sea_lantern")).at([0, -1, -1]);
+  f.block(M.floor).at([-1, -1, -1]);
+  f.keepClear(loading, [0, 1, -1], [0, 0, 1], [1, 0, 1]);
+  f.input("enable", lever, { kind: "signal", optional: true, description: "Low to feed. High holds the next box." });
+  f.group("operator", spot);
+  f.contract({
+    startup: "Fill the cauldron. Hold one dyed box in slot 1 and a single empty bucket offhand. Switch the lever off.",
+    full: "hold", mechanisms: ["water", "player"],
+    endpoints: { enable: { role: "control", startPowered: false }, operator: { role: "operator" } },
+    service: { hours: 54 / perHour, reason: "Collect the batch and start the next one with a dyed box in slot 1." },
+  });
+  f.needs(dyed, perHour, "game-mechanic", "One empty dyed box per wash. Green is the price example.");
+  f.delivers(plain, perHour, "game-mechanic", cycle);
+  f.operate("Fill once", "Keep the lever on. Fill the trough and the cauldron. Keep the lower slab dry.", [
+    { at: [2, 0, 0], label: "Water", note: "Put sources at both ends of the trough ABOVE this dry bottom slab. Check that the middle becomes a source." },
+    { at: cauldron, label: "Cauldron", note: "Fill to level 3. If you finish with a full bucket and an empty cauldron, use the bucket on it once before the next batch." },
+  ], { setupOnly: true });
+  f.operate("Load empty dyed boxes", "Keep the first box in hotbar slot 1. Put one empty bucket in the offhand. Mix colors freely.", [
+    { at: [-1, 3, -1], label: "Input", note: "Stand on the sea lantern. Look up and west. Put up to 53 more empty dyed boxes in the upper chest." },
+    { at: pause, label: "Feed", note: "Use an empty hand to switch the lever off. Wait one second. Switch it on before leaving." },
+  ]);
+  f.operate("Hold use", "Stand under the dropper. Select slot 1. Face east through the water. Hold right-click without sneaking.", [
+    { at: [0, -1, 0], label: "Stand", note: "Aim at the middle of the vertical cauldron wall under the piston. Release use after the batch. If you pause with a full bucket, select an empty slot and refill the cauldron once before returning to slot 1." },
+    { at: output, label: "Output", note: "Collect the plain boxes here. A full chest stops the feed. If a box stays under the piston, pause and remove it before refilling." },
+  ]);
+}, { palette: "deepslate" });
 export default bench;
 
 const hold = { type: "hold-use", lookAt: aim, mainHand: dyed, offHand: { item: "minecraft:bucket", count: 1 }, empty: 27 } satisfies Action;

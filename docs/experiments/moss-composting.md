@@ -55,18 +55,18 @@ Seven layers give one bone meal after 20 more ticks. The expected input is `1 + 
 A full moss-block supply gave **729 ± 20 bone meal/h** in one cell. The model predicts 767/h.
 mc-tick reads the composter level for comparators but did not compost hopper input in this test. Use Fabric for composting.
 
-The [compost bank](../../examples/src/compost-bank.ts) uses three downward taps per channel segment.
+The [compost bank](https://github.com/Ceiridge/redstack/blob/a95a5396d38f80eeb82691b2abaae33293a0bec9/examples/src/compost-bank.ts) uses three downward taps per channel segment.
 Each tap doubles as a composter inlet. A routed hopper tree collects the products.
 An early six-cell version used extra inlet hoppers. With only 8,000 warm-up ticks it stored 2,558 ± 13 meal/h.
 Its first three taps still held most of the raw moss. Over ticks 24,000–40,000 the same version reached 2,888 ± 18/h.
 Measure after the buffers fill when comparing banks.
 The final bank uses six fewer hoppers. It delivered **2,887 ± 18 meal/h** at the same feed and warm-up.
 
-The clocked [`waterComposter`](../../examples/src/water-composter.ts) example feeds one cell through a generated channel.
+The clocked [`waterComposter`](https://github.com/Ceiridge/redstack/blob/a95a5396d38f80eeb82691b2abaae33293a0bec9/examples/src/water-composter.ts) example feeds one cell through a generated channel.
 Its first inlet let drops scatter onto the walls: 289 ± 6 meal/h. Closing the gap around the feeder gave **349 ± 2/h** (model: 352/h).
 The `water-route` pulse test counts items after the channel drains. A running feeder normally has items in transit.
 
 ```sh
 pnpm test:game:benchmarks tier-2-bonemeal-factory tier-2-compost-roof
-pnpm test:game compost-cell compost-bank water-composter water-route item-stream-trapdoor
+pnpm test:game compost-cell water-route item-stream-trapdoor
 ```

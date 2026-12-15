@@ -1,43 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { bounds, extentReport, runChecks } from "@redstack/core";
-import { analyzeFlow, requiredInputs } from "@redstack/flow";
+import { analyzeFlow } from "@redstack/flow";
 import { registry } from "@redstack/nucleation";
-import { kelpFarm } from "./kelp-farm.js";
-import { kelpTwin } from "./kelp-twin.js";
 import { compactMossFarm } from "./compact-moss.js";
-import { compostBank } from "./compost-bank.js";
-import carvingStation, { carvingStationChests, standLimits } from "./pumpkin-carving-station.js";
-import { barrelsFor, compactLapTicks, compactShape, kelpSmokerStation, stackShape, stationFigures } from "./kelp-smoker-station.js";
+import carvingStation, { standLimits } from "./pumpkin-carving-station.js";
+import { barrelsFor, compactLapTicks, compactShape, kelpSmokerStation, stationFigures } from "./kelp-smoker-station.js";
 import { containerSignal } from "@redstack/stdlib";
 
 describe("example farms", () => {
-  it("resolves the same design every time: the layout search starts afresh", () => {
-    const a = kelpTwin();
-    const sig = () => {
-      const r = a.resolve();
-      return JSON.stringify([[...r.blocks.keys()].sort(), r.diagnostics.map((d) => d.code), [...r.instances.keys()].sort()]);
-    };
-    const first = sig();
-    assert.equal(sig(), first);
-    assert.equal(sig(), first);
-  });
-
-  it("README: the routing example is an excerpt from the water composter", () => {
-    // Checkouts may use CRLF line endings
-    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
-    const readme = read("../../README.md");
-    const source = read("../src/water-composter.ts");
-    const code = /```ts\n([\s\S]*?)```/.exec(readme)?.[1];
-    assert.ok(code && code.includes('c.route(c.port("loose"), cell.port("in"), { via: "water" })'));
-    assert.ok(source.replace(/^    /gm, "").includes(code), "README code differs from examples/src/water-composter.ts");
-  });
-
-  it("charges the compost bank for its external moss supply", () => {
-    const flow = analyzeFlow(compostBank().resolve());
-    assert.ok(Math.abs(requiredInputs(flow)["minecraft:moss_block"]! - 30_000) < 1e-6);
-  });
   it("compact moss: keeps the complete loop inside a ten-block cube and exports only surplus", () => {
     for (const [period, split] of [[184, false], [192, false], [196, false], [184, true]] as const) {
       const farm = compactMossFarm(period, split).resolve();
@@ -50,26 +21,6 @@ describe("example farms", () => {
       assert.ok(flow.storedPerHour["minecraft:bone_meal"]! > 300);
     }
     assert.throws(() => compactMossFarm(20).resolve(), /use 184/);
-  });
-  it("kelp farm: passes the checks with the real block registry", () => {
-    const r = kelpFarm(2).resolve();
-    assert.deepEqual(
-      runChecks(r, { registry }).filter((d) => d.severity === "error"),
-      [],
-    );
-  });
-
-  it("kelp twin: the layout search places both cores for one player, one hopper per dispenser", () => {
-    const r = kelpTwin().resolve();
-    const diags = runChecks(r, { registry });
-    assert.deepEqual(
-      diags.filter((d) => d.severity === "error"),
-      [],
-    );
-    const hoppers = [...r.blocks.values()].filter((b) => b.block.id === "minecraft:hopper");
-    assert.equal(hoppers.length, 4, "each supply chest sits right above a hopper next to its dispenser");
-    // Both cores deliver to the one player: twice the single farm
-    assert.ok(Math.abs(analyzeFlow(r).storedPerHour["minecraft:kelp"]! - 2 * 18_000 * 0.93) < 1e-6);
   });
   it("pumpkin carving station: passes the checks, and each barrel's comparator gives 6 (shearing)", () => {
     const r = carvingStation.resolve();
@@ -108,8 +59,7 @@ describe("item frames at operator containers", () => {
   const LABEL_FINDINGS = new Set(["unlabelled-container", "label-no-face", "label-no-item", "frame-forbidden"]);
   const cases = [
     ["pumpkin carving station", carvingStation],
-    ["pumpkin carving station with chest towers", carvingStationChests],
-    ...(["stack", "bank", "compact"] as const).map((packing) => [`kelp smoker station (${packing})`, kelpSmokerStation({ packing, smokers: 20 })] as const),
+    ...(["bank", "compact"] as const).map((packing) => [`kelp smoker station (${packing})`, kelpSmokerStation({ packing, smokers: 20 })] as const),
   ] as const;
   for (const [name, design] of cases) {
     it(`${name}: every container the operator fills or empties has a frame with its item`, () => {
@@ -131,7 +81,7 @@ describe("item frames at operator containers", () => {
 });
 
 describe("kelp smoker station", () => {
-  for (const [packing, smokers] of [["stack", 20], ["stack", 80], ["bank", 20], ["bank", 80]] as const) {
+  for (const [packing, smokers] of [["bank", 20], ["bank", 80]] as const) {
     it(`${packing}, ${smokers} smokers: no errors; 70 stacks of kelp per smoker; every smoker under two barrels`, () => {
       const o = { packing, smokers };
       const r = kelpSmokerStation(o).resolve();
@@ -181,10 +131,7 @@ describe("kelp smoker station", () => {
     assert.equal(compactLapTicks(10, 2), 685);
   });
 
-  it("rounds a stack up to whole odd layers of at most 12 cells", () => {
-    assert.deepEqual(stackShape(20), { layers: 1, cells: 10 });
-    assert.deepEqual(stackShape(40), { layers: 3, cells: 7 });
-    assert.deepEqual(stackShape(80), { layers: 5, cells: 8 });
+  it("sizes the barrel buffer for the bank", () => {
     assert.equal(barrelsFor(5), 2);
     assert.equal(barrelsFor(3), 1);
     assert.equal(barrelsFor(24), 9);

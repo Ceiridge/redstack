@@ -265,7 +265,7 @@ async function scenarioSteps(target: string, names: readonly string[], design: A
   }
   const reference = design.resolve();
   const candidates = selectScenarioNames(Object.keys(all), design.name, names).map((name) => ({ name, scenario: all[name]!() }));
-  // Without names: only those that test this build (a named variant such as `#carvingStationChests` has its own)
+  // Without names, select only scenarios that test this build.
   const chosen = names.length ? candidates : candidates.filter((c) => sameBuild(c.scenario.assembly, reference));
   if (!chosen.length) return { steps: [fail("(none)", `no scenario in ${displayPath(path)} tests this build: name one, or add one named "${design.name}" or "${design.name}-…"`)], reports: [], files: [] };
 

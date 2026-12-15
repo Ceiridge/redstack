@@ -3,7 +3,7 @@
  * AFK spot, for the most profit per hour (see @redstack/economy optimizePlan).
  *
  * {
- *   "farms": [{ "module": "../dist/kelp-farm.js", "maxCount": 4, "msPerTick": 0.5, "hostileMobCapShare": 0 }],
+ *   "farms": [{ "module": "../dist/compact-moss.js", "maxCount": 4, "msPerTick": 0.5, "hostileMobCapShare": 0 }],
  *   "sites": [{ "id": "base", "name": "Base", "kind": "afk", "needsAccount": true, "msptBudget": 5 }],
  *   "accounts": 1,
  *   "prices": "../prices/example.json",

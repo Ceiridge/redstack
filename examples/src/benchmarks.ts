@@ -20,7 +20,7 @@ import { B, DIR_VECTORS, type ComponentType, type Dir, type Vec3, add, assembly,
 import { Chest, ShulkerLoader } from "@redstack/stdlib";
 import { readHopperMinecarts, schematicComponent } from "@redstack/nucleation";
 import { type Action, type Scenario, scenario } from "@redstack/testing";
-import { slabStreamFeed, slabStreamWindow } from "./deep-water-distributor.js";
+import { slabStreamFeed, slabStreamWindow } from "./tests/deep-water-distributor.js";
 
 const DIR = process.env["REDSTACK_BENCHMARKS"] ?? resolve(import.meta.dirname, "../benchmarks");
 

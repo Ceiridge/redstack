@@ -23,7 +23,7 @@ Then repeat with a narrower room. A static ray cannot prove a throw.
 
 ## Static comparison
 
-`redstack compare examples/dist/auto-console.js examples/dist/auto-console-corner.js`:
+The [layout test](../../packages/stdlib/src/console-layout.test.ts) checks both arrangements.
 
 | Counter | Box | Footprint | Blocks | Model output/h | Build cost | Profit/h |
 |---|---|---:|---:|---:|---:|---:|

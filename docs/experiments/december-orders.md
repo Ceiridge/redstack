@@ -6,9 +6,7 @@ Minecraft 26.3 registers `Items.DYED_SHULKER_BOX` in `CauldronInteractions`.
 The `shulker_boxes` item tag gives 16 dyed variants plus the plain box.
 The recipe model excludes the plain box from the inputs.
 
-```sh
-pnpm redstack test cauldron-wash -b fabric
-```
+The single-click tests are in commit `a95a539`. For the complete cycle, run `pnpm redstack test box-washer -b fabric`.
 
 The Fabric player used one empty green box in survival mode.
 Each trial allowed one click. The test counted both item IDs in the player's inventory.
