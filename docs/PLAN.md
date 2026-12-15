@@ -278,6 +278,7 @@ Work, in this order:
 - [x] Move the filter lock away from the loader piston.
 - [x] [Catch full boxes below both feed hoppers](experiments/carving-hub-v2.md#a-full-box-through-the-corner).
 - [x] [Waterlog both sensors](experiments/carving-hub-v2.md#quiet-sensors). The hub uses 519 blocks. The filtered station uses 213.
+- [x] [Wash mixed empty boxes with held use](designs/box-washer.md). Refill the cauldron from the same spot and stop the feed at a full chest.
 
 The aim: farm schematics so good that they can be published to acclaim. Two qualities count besides profit:
 
