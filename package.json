@@ -11,7 +11,7 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "tsc -b && node --test \"packages/*/dist/**/*.test.js\" \"apps/*/dist/**/*.test.js\" \"examples/dist/**/*.test.js\"",
+    "test": "tsc -b && node --test \"packages/*/dist/**/*.test.js\" \"apps/*/dist/**/*.test.js\" \"examples/dist/**/*.test.js\" \"scripts/video/*.test.mjs\"",
     "redstack": "node apps/cli/dist/main.js",
     "release:hub": "tsc -b && node --env-file=.env apps/cli/dist/main.js release examples/dist/pumpkin-carving-hub-v2.js --settle --data-version 4790 --server-dir ../redstack-server -o out/hub-release",
     "release:station": "tsc -b && node --env-file=.env apps/cli/dist/main.js release examples/dist/pumpkin-carving-station.js --settle --data-version 4790 -o out/station-release",
@@ -20,6 +20,7 @@
     "test:game:benchmarks": "node --env-file=.env apps/cli/dist/main.js test examples/dist/benchmarks.js",
     "server": "node packages/backend-fabric/scripts/server.mjs",
     "figures": "tsc -b && node examples/dist/figures.js",
+    "video": "tsc -b && node scripts/video/main.mjs",
     "assets": "node packages/nucleation/scripts/assets.mjs",
     "mechanics:dump": "tsc -b packages/mechanics && node scripts/mechanics-dump.mjs",
     "mctick:build": "cargo build --release --locked --manifest-path packages/backend-mctick/native/Cargo.toml"

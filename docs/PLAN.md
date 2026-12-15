@@ -28,6 +28,7 @@ Each level checks the next: measurements calibrate the components' rate models, 
 See [planning from output targets](FARM-PLANNING.md).
 
 - [x] Use one production catalog for `list`, `compare all`, `profit --all` and `find`. Keep logic benches in the logic package.
+- [x] [Record the Box Washer](VIDEO.md) on Fabric and export an MP4 with Operate captions and a player view.
 - [x] Expose installed controls, stock, buffers and measurements through local contracts.
 - [x] Generate integration tests from installed parts and independent acceptance limits.
 - [x] Migrate the carving builds, smoker station, tag hub, filters, loaders and smelter.

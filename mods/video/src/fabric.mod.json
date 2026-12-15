@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "redstack-video",
+  "version": "1.0.0",
+  "name": "Redstack video export",
+  "environment": "client",
+  "entrypoints": { "client": ["redstack.video.Director"] },
+  "mixins": ["redstack-video.mixins.json"],
+  "depends": { "minecraft": "26.3", "flashback": "0.50.0", "fabric-api": "*" }
+}

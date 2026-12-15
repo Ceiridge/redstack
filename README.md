@@ -52,6 +52,7 @@ f.add(CactusRow({ cells, breaker })).to(Chest({ item: "minecraft:cactus" }));
   The hub test checks all 110 boxes across four shifts. Separate tests fill the output chest and restart the server.
 - **Hand the build to another player.** In the hub viewer, click a step in **Operate** to highlight the exact block.
   **Materials** gives you a checklist for the build.
+- **Record a tutorial.** `pnpm video box-washer` films a complete batch in Minecraft. See [video setup](docs/VIDEO.md).
 
 <p align="center">
   <img src="docs/images/debugger-demo.svg" width="560" alt="A hopper line with an overloaded section in orange and placement errors in red.">
