@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
 import { Schematic } from "nucleation";
-import { B, CLASS_TAGS, M, STONE_LIKE, WINDOW_LIKE, WOOD_LIKE, assembly, billOfMaterials, component, formatBlock, runChecks } from "@redstack/core";
+import { B, CLASS_TAGS, M, STONE_LIKE, WINDOW_LIKE, WOOD_LIKE, assembly, billOfMaterials, component, formatBlock, mirrored, runChecks } from "@redstack/core";
 import {
   blockEntityFields,
   defaultResourcePackPath,
@@ -165,6 +165,21 @@ describe("container contents", () => {
 });
 
 describe("block entities on import", () => {
+  it("keeps a stationary pickup inside its support after mirroring, rotation and a 4790 export", () => {
+    const pickup = component({ name: "Pickup" }, c => {
+      c.block(B.of("minecraft:glass")).at([1, 0, 0]);
+      c.hopperCart([1, 0, 0]);
+    });
+    const design = assembly("line", f => void f.add(mirrored(pickup)).at([-5, -2, 4]).rotated(1)).resolve();
+    assert.deepEqual(design.hopperCarts, [[-5, -2, 3]]);
+    assert.equal(billOfMaterials(design).find(b => b.id === "minecraft:hopper_minecart")?.count, 1);
+    const { bytes } = nucleationWriter.write(design, { format: "litematic", targetDataVersion: 4790 });
+    assert.deepEqual(readHopperMinecarts(bytes, "litematic"), [{ at: [-4.5, -2, 3.5], motion: [0, 0, 0] }]);
+    assert.deepEqual(readSnapshot(design, bytes).hopperCarts, design.hopperCarts);
+    const missing = nucleationWriter.write({ ...design, hopperCarts: [] }, { format: "litematic" });
+    assert.throws(() => readSnapshot(design, missing.bytes), /minecarts differ/);
+  });
+
   it("imports empty hopper carts at their sub-block positions with their saved velocity", () => {
     const a = assembly("track", (c) => void c.block(B.stone()).at([0, 0, 0])).resolve();
     const s = toNucleationSchematic(a);

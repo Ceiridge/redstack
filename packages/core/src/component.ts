@@ -248,6 +248,8 @@ export interface ComponentTemplate {
   readonly groups?: ReadonlyMap<string, readonly Vec3[]>;
   readonly contract?: MachineContract;
   readonly locatedNotes?: readonly BlockNote[];
+  /** Stationary hopper minecarts centred at the foot of these cells. */
+  readonly hopperCarts?: readonly Vec3[];
   /** Game events the component makes, with their vibration frequency, e.g. shearing where a player carves */
   readonly sounds?: readonly SoundDecl[];
   /** Calibrated sculk sensors: where they listen, for which frequency, how far */
@@ -357,6 +359,7 @@ export function mirrorTemplate(t: ComponentTemplate): ComponentTemplate {
     blocks: t.blocks.map((b) => ({ pos: mx(b.pos), block: mirrorBlock(b.block) })),
     ...(t.groups && { groups: new Map([...t.groups].map(([name, cells]) => [name, cells.map(mx)])) }),
     clear: t.clear.map(mx),
+    ...(t.hopperCarts && { hopperCarts: t.hopperCarts.map(mx) }),
     ports: new Map([...t.ports].map(([n, d]) => [n, portDef(d)])),
     portView: new Map([...t.portView].map(([n, d]) => [n, portDef(d)])),
     children: t.children.map((c) => ({ ...c, origin: mx(c.origin), rotation: normalizeRotation(-c.rotation), template: mirrorTemplate(c.template) })),
@@ -810,6 +813,7 @@ export class ComponentBuilder {
   readonly #groups = new Map<string, Vec3[]>();
   #contract?: MachineContract;
   readonly #locatedNotes: BlockNote[] = [];
+  readonly #hopperCarts: Vec3[] = [];
   readonly #sounds: SoundDecl[] = [];
   readonly #listeners: ListenerDecl[] = [];
   readonly #essential: Array<{ at: Vec3; reason: string }> = [];
@@ -990,6 +994,11 @@ export class ComponentBuilder {
     });
     if (new Set(defs.map((d) => d.direction)).size > 1) throw new Error(`${this.name}: bus "${name}" mixes inputs and outputs.`);
     this.#buses.set(name, { refs, ...(opts.description ? { description: opts.description } : {}) });
+  }
+
+  /** A stationary cart can share a cell with a block pushed over it. */
+  hopperCart(at: Vec3): void {
+    this.#hopperCarts.push(at);
   }
 
   // ----- solved layout -----
@@ -1446,6 +1455,7 @@ export class ComponentBuilder {
       ...(this.#groups.size && { groups: new Map(this.#groups) }),
       ...(this.#contract && { contract: this.#contract }),
       locatedNotes: [...this.#locatedNotes],
+      ...(this.#hopperCarts.length && { hopperCarts: [...this.#hopperCarts] }),
       ...(this.#sounds.length ? { sounds: [...this.#sounds] } : {}),
       ...(this.#listeners.length ? { listeners: [...this.#listeners] } : {}),
       ...(this.#essential.length ? { essential: [...this.#essential] } : {}),

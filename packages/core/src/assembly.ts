@@ -77,6 +77,7 @@ export interface ResolvedAssembly {
   readonly diagnostics: readonly Diagnostic[];
   /** Item frames hung for the labels (`c.label`) by `resolve()` (labels.ts): entities, not blocks */
   readonly frames?: readonly ItemFrame[];
+  readonly hopperCarts?: readonly Vec3[];
 }
 
 /** Union over repeated parts; scope to one subtree when testing a single lane. */
@@ -188,6 +189,7 @@ export function assembly(name: string, build: (a: Assembly) => void, options: As
 /** Resolves a component tree into absolute positions. */
 export function flatten(root: ComponentTemplate, name: string, env: Environment): ResolvedAssembly {
   const instances = new Map<string, ResolvedInstance>();
+  const hopperCarts: Vec3[] = [];
   const blocks = new Map<string, ResolvedBlock>();
   const clear = new Map<string, { pos: Vec3; instances: string[] }>();
   const diagnostics: Diagnostic[] = [];
@@ -200,6 +202,7 @@ export function flatten(root: ComponentTemplate, name: string, env: Environment)
   const visit = (t: ComponentTemplate, path: string, origin: Vec3, rot: Rotation, parent?: string, placedBy?: PlacedBy): void => {
     templates.set(path, t);
     const toAbs = (v: Vec3) => add(origin, rotateVec(v, rot));
+    for (const cell of t.hopperCarts ?? []) hopperCarts.push(toAbs(cell));
     const ports = new Map<string, ResolvedPort>();
     for (const [n, def] of t.ports) ports.set(n, { ...def, instanceId: path, absCells: def.cells.map(toAbs) });
     instances.set(path, { id: path, template: t, origin, rotation: rot, ports, ...(parent ? { parent } : {}), ...(placedBy ? { placedBy } : {}) });
@@ -305,7 +308,8 @@ export function flatten(root: ComponentTemplate, name: string, env: Environment)
     .map((p) => resolvePort(name, p))
     .filter((p): p is { instanceId: string; port: string } => p !== undefined);
 
-  return { name, env, instances, blocks, clear, connections, materials, openPorts, diagnostics };
+  return { name, env, instances, blocks, clear, connections, materials, openPorts, diagnostics,
+    ...(hopperCarts.length && { hopperCarts }) };
 }
 
 /** Bounding box of all blocks, free cells and port cells (inclusive). */
@@ -325,9 +329,10 @@ export function bounds(a: ResolvedAssembly): { min: Vec3; max: Vec3 } {
   return { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] };
 }
 
-/** Block counts by id (without block states), most used first – the bill of materials. */
+/** Block counts by id (without states) and installed hopper carts, most used first. */
 export function billOfMaterials(a: ResolvedAssembly): Array<{ id: string; count: number }> {
   const counts = new Map<string, number>();
   for (const b of a.blocks.values()) counts.set(b.block.id, (counts.get(b.block.id) ?? 0) + 1);
+  if (a.hopperCarts?.length) counts.set("minecraft:hopper_minecart", a.hopperCarts.length);
   return [...counts].map(([id, count]) => ({ id, count })).sort((x, y) => y.count - x.count || x.id.localeCompare(y.id));
 }

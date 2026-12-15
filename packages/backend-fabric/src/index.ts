@@ -278,6 +278,9 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     }
     // 3. Item frames (labels), once their blocks stand: as a player hangs them, not fixed
     for (const f of a.frames ?? []) await server.ok(summonFrame(f, this.#opts.origin), /Summoned/);
+    for (const [x,y,z] of a.hopperCarts ?? []) {
+      await server.ok(`summon minecraft:hopper_minecart ${w([x + 0.5, y, z + 0.5]).join(" ")}`, /Summoned/);
+    }
     return { w, box, lo, hi, clo, chi };
   }
 

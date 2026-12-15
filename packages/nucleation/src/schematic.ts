@@ -55,6 +55,9 @@ export function toNucleationSchematic(assembly: ResolvedAssembly, meta: { author
     s.clearContents();
     throw new Error("Nucleation did not place every block.");
   }
+  for (const [x, y, z] of assembly.hopperCarts ?? []) {
+    s.addEntityFromSnbt(`{id:"minecraft:hopper_minecart",Pos:[${x + 0.5}d,${y}d,${z + 0.5}d],Motion:[0d,0d,0d]}`);
+  }
   const frames = assembly.frames ?? [];
   if (frames.length) {
     // Litematica keeps an entity's position relative to the region's corner, and a hanging entity's `block_pos` too
@@ -371,5 +374,10 @@ export function readSnapshot(design: ResolvedAssembly, bytes: Uint8Array): Resol
   const frameKey = (f: Pick<ItemFrame, "at" | "facing" | "item">) => `${f.at.join()} ${f.facing} ${f.item}`;
   const actual = readItemFrames(bytes, "litematic").map(frameKey).sort();
   if (actual.join(";") !== (design.frames ?? []).map(frameKey).sort().join(";")) throw new Error("Item frames differ from the design.");
+  if (design.hopperCarts?.length) {
+    const expected = design.hopperCarts.map(([x, y, z]) => [x + 0.5, y, z + 0.5, 0, 0, 0].join()).sort();
+    const carts = readHopperMinecarts(bytes, "litematic").map(c => [...c.at, ...c.motion].join()).sort();
+    if (expected.join(";") !== carts.join(";")) throw new Error("Stationary hopper minecarts differ from the design.");
+  }
   return { ...design, blocks };
 }
