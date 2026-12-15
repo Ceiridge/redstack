@@ -34,6 +34,7 @@ const ITEM_FOR_BLOCK: Readonly<Record<string, string>> = {
   "minecraft:wall_torch": "minecraft:torch",
   "minecraft:tripwire": "minecraft:string",
   "minecraft:kelp_plant": "minecraft:kelp",
+  "minecraft:water_cauldron": "minecraft:cauldron",
 };
 const FLUIDS = new Set(["minecraft:water", "minecraft:lava", "minecraft:bubble_column"]);
 

@@ -77,6 +77,7 @@ export function itemsFor(id: string, props: Readonly<Record<string, unknown>>): 
   if (props["waterlogged"] === true) out.push(["water_bucket", 1]);
   if (["air", "cave_air", "void_air", "bubble_column", "piston_head", "moving_piston", "fire"].includes(name)) return out;
   if (name === "water") return [["water_bucket", 1]];
+  if (name === "water_cauldron" && Number(props["level"]) === 3) return [["cauldron", 1], ["water_bucket", 1]];
   if (name === "lava") return [["lava_bucket", 1]];
   if (name === "kelp_plant") return [...out, ["kelp", 1]];
   if (name === "redstone_wire") return [...out, ["redstone", 1]];

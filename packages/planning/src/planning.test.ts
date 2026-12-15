@@ -49,6 +49,7 @@ describe("processFromAssembly", () => {
     assert.equal(itemForBlock("minecraft:redstone_wire"), "minecraft:redstone");
     assert.equal(itemForBlock("minecraft:oak_wall_sign"), "minecraft:oak_sign");
     assert.equal(itemForBlock("minecraft:water"), undefined);
+    assert.equal(itemForBlock("minecraft:water_cauldron"), "minecraft:cauldron");
     assert.deepEqual(processFromAssembly(farm()).buildCost, { "minecraft:dispenser": 1, "minecraft:chest": 1 });
   });
 

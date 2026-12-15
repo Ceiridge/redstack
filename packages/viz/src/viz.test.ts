@@ -146,6 +146,7 @@ describe("build info", () => {
     assert.deepEqual(itemsFor("minecraft:oak_wall_sign", { facing: "east" }), [["oak_sign", 1]]);
     assert.deepEqual(itemsFor("minecraft:redstone_wire", {}), [["redstone", 1]]);
     assert.deepEqual(itemsFor("minecraft:water", { level: 0 }), [["water_bucket", 1]]);
+    assert.deepEqual(itemsFor("minecraft:water_cauldron", { level: 3 }), [["cauldron", 1], ["water_bucket", 1]]);
     assert.deepEqual(itemsFor("minecraft:stone_slab", { type: "double", waterlogged: false }), [["stone_slab", 2]]);
     assert.deepEqual(itemsFor("minecraft:chest", { waterlogged: true }), [["water_bucket", 1], ["chest", 1]]);
     assert.deepEqual(itemsFor("minecraft:bubble_column", {}), []);
