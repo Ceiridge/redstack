@@ -1,6 +1,6 @@
 # Raid farm on Fabric (2026-12-13)
 
-**Current build:** [45 glass rings](#packed-output-with-glass-rings).
+**Control:** [45 glass rings](#packed-output-with-glass-rings). See also the [V2 floor and console trials](raid-hub.md).
 Use that section for production rates. Earlier runs explain the design changes.
 
 **Question:** Does the raid farm of [designs/raid-farm.md](../designs/raid-farm.md) work as its model says? Raiders

@@ -4,7 +4,28 @@ This brief follows AGENTS.md §3 step 0. It lists the game rules that decide a r
 axis, the design to beat, our candidates with their numbers, and what the game must confirm. Target: DonutSMP,
 Java 26.3, Hard, 20 TPS, one AFK player who holds right-click, no player kill.
 
-For Fabric results, see the [experiments](../experiments/raid-farm.md).
+For Fabric results, see the [45-ring farm](../experiments/raid-farm.md) and [V2](../experiments/raid-hub.md).
+See [V2 setup and controls](../RAID-HUB.md) for the lift and AFK position.
+
+## One-position hub and shorter drop (2026-12-15)
+
+Beat the 45-ring control below: 23 × 123 × 18, 1,584 blocks, 389 packed totems in 216,001 ticks.
+Keep the two-bottle cycle and both loaders. Compare a rose floor and upward dripstone tips on the same
+short shaft before running a full shift. The community builds in the survey below need a player attack
+or a long drop. Neither solves both constraints.
+
+| Axis | Options and evidence |
+|---|---|
+| Fall | Java 26.3 `PointedDripstoneBlock.fallOn` adds 2.5 blocks and doubles damage on an upward tip. `LivingEntity.calculateFallDamage` floors the result. Aim for more than 51 blocks of actual fall. |
+| Residual damage | `WitherRoseBlock.entityInside` applies Wither for 40 ticks. Test soul sand with roses and magma against tips with an evoker riding a ravager. A slow survivor delays the next wave. |
+| Trigger | The old extended slime becomes a spawn surface below Y +94. Four sticky pistons can move a glass face without exposing slime. Test for stalled waves and riders. |
+| Containment | Keep the 3 × 6 guide with one-block gaps. Close it at the floor so drops stay over the pickups. |
+| Collection | A hopper cannot support a tip. Test stationary hopper carts in the support blocks over a hopper floor. Count cart inventory separately from delivered boxes. |
+| Processing | Keep the 24-tick sorter and two box lanes. Mirror the loaders around the AFK tile. Check all operator clicks from the same eye position. |
+| Access | A removable soul sand lift reaches the east wall of the pen. Check arrival and the bed claim with a real villager. |
+
+Use the 4,352-tick control period as an initial ceiling on raids per hour. Candidate rates are estimates.
+Test a single master control with delayed shutdown so stopping the feed does not strand a wave.
 
 ## Contain the fall (2026-12-14)
 

@@ -214,6 +214,7 @@ Work, in this order:
   the known designs per axis (harvest, collection, trigger, layout pattern) with their best known numbers, sources
   and the best design to beat.
 - [x] Contain the Hard [raid farm](designs/raid-farm.md) drop with 45 glass rings. The 1,584-block build delivered 389 packed totems, 313 saddles and 1,728 redstone in each of three [three-hour Fabric replays](experiments/raid-farm.md#packed-output-with-glass-rings).
+- [x] Fit [Raid Farm V2](RAID-HUB.md) into 73 blocks of height. Use one switch and a removable villager lift. Three [strict Hard replays](experiments/raid-hub.md) averaged 132.22 ± 2.80 packed totems/h.
 - [x] Compare seven to nine planted layers with shared collection. [Eight layers](experiments/sugar-cane-shuttle.md#eight-layers-at-one-afk-spot) delivered 7,236 ± 55 paper/h in three strict Fabric replays with quarter-hour collections.
 - [x] Run five hours between visits. The [packed shuttle](experiments/sugar-cane-shuttle.md#five-hours-with-a-sealed-loader) delivered 19 full boxes in each of three strict replays.
 - [ ] Check the raid build on the target server and measure sustained bottle supply and totem sales.

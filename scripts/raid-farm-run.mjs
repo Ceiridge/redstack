@@ -10,6 +10,7 @@
  * Options: --origin x,y,z (default 4000,100,4000), --amplifiers 1,0,3 (S4/S5: bottle levels in the feeder, cycled),
  * --out file.json (default out/reports/raid-farm-<mode>.json). --delivery-only skips the per-wave probes.
  * --replay file.litematic places a settled export strictly. --guide adds the continuous experimental walls.
+ * --hub uses V2. Add --lift file.litematic to test installation, all five chest clicks and the warning lamps.
  * Sets difficulty hard (the test server runs peaceful)
  * and puts it back afterwards. Needs REDSTACK_RCON_* (and REDSTACK_WORLD_DIR is not needed).
  */
@@ -41,7 +42,9 @@ const watchRavagers = args.includes("--watch-ravagers");
 const watchItems = args.includes("--watch-items");
 const log = (m) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
 
-const design = farm[opt("farm", "raidFarmTwoBottles")];
+const hub = args.includes("--hub") ? await import("../examples/dist/raid-hub.js") : undefined;
+const player = hub?.PLAYER ?? farm.PLAYER;
+const design = (hub ?? farm)[opt("farm", hub ? "default" : "raidFarmTwoBottles")];
 const replay = opt("replay");
 const bytes = replay && readFileSync(replay);
 const r = bytes ? readSnapshot(design.resolve(), bytes) : design.resolve();
@@ -53,7 +56,7 @@ const levers = Object.fromEntries(
 const containers = [...r.blocks.values()]
   .filter((b) => /chest|hopper|dropper|dispenser|shulker_box|barrel/.test(b.block.id))
   .map((b) => b.pos);
-const feederChest = [...r.blocks.values()].find((b) => b.instanceId.startsWith("PulseFeeder") && b.block.id === "minecraft:chest");
+const feederChest = [...r.blocks.values()].find((b) => b.instanceId.startsWith(hub ? "SupplyChest#3" : "PulseFeeder") && b.block.id === "minecraft:chest");
 
 // ---- RCON helpers -------------------------------------------------------------------------------------------------
 const rcon = await Rcon.connect(process.env.REDSTACK_RCON_HOST ?? "127.0.0.1", Number(process.env.REDSTACK_RCON_PORT ?? 25575), process.env.REDSTACK_RCON_PASSWORD);
@@ -132,7 +135,7 @@ await backend.run(
   scenario(r, {
     name: "raid-farm-build",
     requires: ["items", "redstone", "block-updates", "fake-player"],
-    world: { terrain: "void", afkSpot: farm.PLAYER },
+    world: { terrain: "void", afkSpot: player },
     durationTicks: 1,
     warmupTicks: 0,
     sampleEveryTicks: 1,
@@ -151,7 +154,17 @@ report.previousDifficulty = previousDifficulty;
 await cmd("difficulty hard");
 report.simulationDistance = 4; // server.properties of the test server
 await cmd("gamerule spawn_mobs false");
-await cmd(`kill @e[type=!minecraft:player,type=!minecraft:item_frame]`);
+await cmd(`kill @e[type=!minecraft:player,type=!minecraft:item_frame,type=!minecraft:hopper_minecart]`);
+const cartSelector = `@e[type=hopper_minecart,x=${origin[0]-6},y=${origin[1]-7},z=${origin[2]-6},dx=6,dy=4,dz=9]`;
+if (hub && await count(cartSelector) !== hub.pickups.length) throw new Error("Missing pickup carts.");
+if (hub && bytes) {
+  for (const { pos, block, instanceId } of r.blocks.values()) {
+    if (instanceId.startsWith("OmenClock") && block.id.endsWith("copper_bulb") &&
+        !/passed/.test(await cmd(`execute if block ${W(pos)} waxed_copper_bulb[lit=false]`))) {
+      throw new Error(`The divider is not ready at ${pos}. Check the placement pulse before stocking bottles.`);
+    }
+  }
+}
 
 // Isolated flight experiment: prevent lateral drift below the pusher.
 if (args.includes("--guide")) {
@@ -163,14 +176,22 @@ if (args.includes("--guide")) {
   }
 }
 
+if (hub && opt("lift")) {
+  const { board, fitPickups, panel } = await import("./raid-commission.mjs");
+  report.fitted = await fitPickups({ cmd, sprint, W, r, cartSelector });
+  report.arrivals = await board({ cmd, sprint, W, r, origin, file: opt("lift") });
+  report.panel = await panel({ cmd, sprint, W, player, BOT, bottleAim: hub.bottleAim });
+  log(`Lift ticks ${report.arrivals}; console ${JSON.stringify(report.panel)}`);
+}
+
 // ---- Empty shulker boxes in the loaders' supply chests (an operator keeps them stocked) ----------------------------
 for (const b of r.blocks.values()) {
-  if (b.block.id !== "minecraft:chest" || !b.instanceId.startsWith("SupplyChest")) continue;
+  if (b.block.id !== "minecraft:chest" || !b.instanceId.startsWith("SupplyChest") || b.instanceId === feederChest?.instanceId) continue;
   for (let slot = 0; slot < 27; slot++) await cmd(`item replace block ${W(b.pos)} container.${slot} with minecraft:shulker_box 1`);
 }
 
 // ---- Villager -------------------------------------------------------------------------------------------------------
-await cmd(`summon minecraft:villager ${w([0, 0, -1]).map((v, i) => (i === 1 ? v : v + 0.5)).join(" ")}`);
+if (!report.arrivals) await cmd(`summon minecraft:villager ${w([0, 0, -1]).map((v, i) => (i === 1 ? v : v + 0.5)).join(" ")}`);
 let claimed;
 for (let t = 0; t < 6000; t += 100) {
   await sprint(100);
@@ -189,7 +210,7 @@ if (claimed === undefined) {
 
 // ---- Bot: empty selected slot, everything else full, looking at the glass, holding right-click ----------------------
 async function botReady(hold) {
-  await cmd(`tp ${BOT} ${w(farm.PLAYER).map((v, i) => (i === 1 ? v : v + 0.5)).join(" ")}`);
+  await cmd(`tp ${BOT} ${w(player).map((v, i) => (i === 1 ? v : v + 0.5)).join(" ")}`);
   await cmd(`gamemode survival ${BOT}`);
   await cmd(`effect give ${BOT} minecraft:resistance infinite 4 true`);
   await cmd(`item replace entity ${BOT} hotbar.0 with minecraft:air`);
@@ -197,7 +218,7 @@ async function botReady(hold) {
   for (let i = 0; i < 27; i++) await cmd(`item replace entity ${BOT} inventory.${i} with minecraft:cobblestone 64`);
   await cmd(`item replace entity ${BOT} weapon.offhand with minecraft:air`);
   await cmd(`player ${BOT} hotbar 1`);
-  const look = w([farm.PLAYER[0] + 1.5, farm.PLAYER[1] + 1.5, farm.PLAYER[2] + 0.5]);
+  const look = w([player[0] + (hub ? 0.5 : 1.5), player[1] + 1.5, player[2] + (hub ? 1.5 : 0.5)]);
   await cmd(`player ${BOT} look at ${look.join(" ")}`);
   // A held right-click keeps using: Carpet's `use continuous`. (`use interval 4` releases between clicks and interrupts
   // every drink: the bottles piled up in the hand undrunk.)
@@ -271,7 +292,7 @@ async function watch(maxTicks, step, until) {
 /** --watch-sorter: logs the sorter's dropper D whenever it holds two items or more, a banner south of it, or a totem or saddle in the hopper under it (the way to the lava) */
 const sorterBlocks = [...r.blocks.values()].filter((b) => b.instanceId === "DropSorter#1" && /hopper|dropper/.test(b.block.id));
 const slots = async (p) => [...(await cmd(`data get block ${W(p)} Items`)).matchAll(/Slot: (\d+)b, id: "minecraft:(\w+)"(?:, count: (\d+))?/g)].map((m) => `${m[1]}:${m[2]}${m[3] ? "x" + m[3] : ""}`);
-const D = farm.SORTER_AT ?? [-4, -13, 1];
+const D = hub?.SORTER_AT ?? [-4, -13, 1];
 async function sorterCheck(now) {
   const d = await slots(D);
   const s = await slots([D[0], D[1], D[2] + 1]);
@@ -310,7 +331,8 @@ function summarize(rec) {
   for (const x of rec.raiders) (byWave[x.wave] ??= []).push(x);
   const waves = Object.keys(byWave).map(Number).sort((a, b) => a - b);
   const firstSeen = (wv) => Math.min(...byWave[wv].map((x) => x.tick));
-  const offStrip = rec.raiders.filter((x) => !(Math.abs(x.at[0] + 1.5) <= 0.6 && x.at[2] >= -3 && x.at[2] <= 1 && x.at[1] >= farm.DECK_Y + 1 && x.at[1] <= farm.DECK_Y + 4) && !x.riding);
+  const y = hub?.DECK_Y ?? farm.DECK_Y;
+  const offStrip = rec.raiders.filter((x) => !(Math.abs(x.at[0] + 1.5) <= 0.6 && x.at[2] >= -3 && x.at[2] <= 1 && x.at[1] >= y + 1 && x.at[1] <= y + 4) && !x.riding);
   return {
     omenStart: rec.omenStart,
     omenLevel: rec.omenAmplifier !== undefined ? rec.omenAmplifier + 1 : undefined,
@@ -340,6 +362,7 @@ async function finish() {
 // ---- Modes ----------------------------------------------------------------------------------------------------------
 if (mode === "spawn-kill") {
   await botReady(false);
+  if (hub) await consoleUse(false);
   for (let i = 0; i < raids; i++) {
     const before = await totals();
     await cmd(`effect give ${BOT} minecraft:bad_omen 6000 ${Number(opt("omen", "2")) - 1}`);
@@ -375,13 +398,16 @@ if (mode === "spawn-kill") {
   const half2 = [...r.blocks.values()].filter((b) => b.instanceId === feederChest.instanceId && b.block.id === "minecraft:chest").map((b) => b.pos);
   let k = 0;
   for (const p of half2) for (let slot = 0; slot < 27; slot++) await cmd(`item replace block ${W(p)} container.${slot} with minecraft:ominous_bottle[minecraft:ominous_bottle_amplifier=${amplifiers[k++ % amplifiers.length]}] ${mode === "long" ? 5 : 1}`);
-  await botReady(true);
+  await botReady(!hub);
   // The omen clock's lever last: the farm starts here
-  await backendUse(levers.OmenClock);
+  if (hub) await consoleUse(false);
+  else await backendUse(levers.OmenClock);
   const t0 = await gameTime();
   const before = await totals();
-  const max = mode === "loop" ? periods * farm.raidFarmModel().clock.period + 2000 : Math.round(hours * 72_000);
-  const res = args.includes("--delivery-only") ? await delivery(max) : await watch(max, mode === "loop" ? 4 : 20, async () => false);
+  const max = mode === "loop" ? periods * (hub?.clock ?? farm.raidFarmModel().clock).period + 2000 : Math.round(hours * 72_000);
+  const step = Number(opt("step", mode === "loop" ? 4 : 20));
+  if (!Number.isInteger(step) || step < 1 || step > 20) throw new Error("Use a probe step of 1 to 20 ticks.");
+  const res = args.includes("--delivery-only") ? await delivery(max) : await watch(max, step, async () => false);
   const after = await totals();
   report.ticks = res.ticks;
   report.msPerTick = res.msPerTick;
@@ -394,10 +420,56 @@ if (mode === "spawn-kill") {
   report.bottlesLeft = after["minecraft:ominous_bottle"] ?? 0;
   report.botInventoryBottles = (/count:\s*(\d+)/.exec(await cmd(`execute if items entity ${BOT} container.* minecraft:ominous_bottle`)) ?? [0, 0])[1];
   log(`raids: ${report.deliveryOnly ? "not sampled" : report.raids.length}, drops: ${JSON.stringify(report.drops)}, ms/tick ${res.msPerTick.toFixed(3)}`);
+  if (hub) {
+    await consoleUse(true);
+    await sprint(100);
+    if (!/passed/.test(await cmd(`execute if block ${W([-4,-14,7])} oak_pressure_plate[powered=true]`))) throw new Error("Stop timer did not start.");
+    await sprint(6200);
+    report.drained = { shipped: await totals(productCells), open: await totals(activeBoxes),
+      bottles: (await totals())["minecraft:ominous_bottle"] ?? 0,
+      carts: await count(cartSelector), raiders: await count("@e[type=#minecraft:raiders]"),
+      loose: await cmd("execute as @e[type=item,limit=5] run data get entity @s Item"),
+      cargo: await cmd(`execute as ${cartSelector} if data entity @s Items[0] run data get entity @s Items`) };
+    log(`After stop: ${JSON.stringify(report.drained)}`);
+    for (const [pos, state] of [
+      [[-4,-14,7], "oak_pressure_plate[powered=false]"],
+      [[-12,-10,9], "redstone_wall_torch[lit=false]"],
+      [[-12,-8,2], "redstone_wall_torch[lit=false]"],
+      [[8,50,-1], "redstone_wall_torch[lit=false]"],
+      [[2,-11,2], "comparator[powered=false]"],
+    ]) {
+      if (!/passed/.test(await cmd(`execute if block ${W(pos)} ${state}`))) throw new Error(`Not idle at ${pos}: expected ${state}`);
+    }
+    if (report.drained.cargo || report.drained.loose || report.drained.raiders || report.drained.carts !== hub.pickups.length) {
+      throw new Error("Check the pickup floor and the stop timer.");
+    }
+    if (args.includes("--restart")) {
+      await consoleUse(false);
+      await sprint(2 * hub.clock.period);
+      await consoleUse(true);
+      await sprint(6300);
+      const afterRestart = await totals([...productCells, ...activeBoxes]);
+      const id = "minecraft:totem_of_undying";
+      report.restartTotems = afterRestart[id] - (report.drained.shipped[id] ?? 0) - (report.drained.open[id] ?? 0);
+      log(`Restart delivered ${report.restartTotems} more totems.`);
+      if (!(report.restartTotems >= 8)) throw new Error("The console failed to restart a raid.");
+    }
+  }
 } else {
   throw new Error(`unknown mode ${mode}`);
 }
 await finish();
+
+async function consoleUse(pause) {
+  const [x,y,z] = levers.RaidConsole;
+  await cmd(`player ${BOT} stop`);
+  await cmd(`player ${BOT} look at ${W([x+.5, y+.5, z+.06])}`);
+  await cmd(`player ${BOT} use once`);
+  await sprint(2);
+  if (!/passed/.test(await cmd(`execute if block ${W([x,y,z])} lever[powered=${pause}]`))) throw new Error("Cannot reach the console.");
+  await cmd(`player ${BOT} look at ${W([player[0]+.5, player[1]+1.5, player[2]+1.5])}`);
+  if (!pause) await cmd(`player ${BOT} use continuous`);
+}
 
 async function delivery(max) {
   report.deliveryOnly = true;
