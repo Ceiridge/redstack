@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const clock = ticks => {
@@ -16,8 +16,9 @@ export function captions(timeline) {
     "Style: Guide,Segoe UI,46,&H00FFFFFF,&H00FFFFFF,&H001B100D,&H001B100D,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
     "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ];
+  let elapsed = 0;
   for (const [i, { start, end, title, text, aim }] of timeline.chapters.entries()) {
-    const show = (layer, msg) => lines.push(`Dialogue: ${layer},${clock(start - timeline.start)},${clock(end - timeline.start)},Guide,,0,0,0,,${msg}`);
+    const show = (layer, msg) => lines.push(`Dialogue: ${layer},${clock(elapsed)},${clock(elapsed + end - start)},Guide,,0,0,0,,${msg}`);
     const rect = (x, y, w, h, color, alpha = "00") =>
       show(0, `{\\pos(${x},${y})\\p1\\1c&H${color}&\\alpha&H${alpha}&}m 0 0 l ${w} 0 ${w} ${h} 0 ${h}`);
     rect(60, 878, 1370, 144, "201811", "15");
@@ -30,6 +31,7 @@ export function captions(timeline) {
       rect(945, 538, 30, 4, "FFFFFF");
       rect(958, 525, 4, 30, "FFFFFF");
     }
+    elapsed += end - start;
   }
   return lines.join("\n") + "\n";
 }
@@ -45,11 +47,26 @@ export function checkSequence(files, timeline) {
   return expected;
 }
 
+/** Keep the frames that fall inside a shot, dropping the waits between waves. */
+export function editFrames(timeline) {
+  const index = tick => Math.ceil((tick - timeline.start) * timeline.fps / 20);
+  return timeline.chapters.flatMap(({ start, end }) =>
+    Array.from({ length: index(end) - index(start) }, (_, i) => index(start) + i));
+}
+
 export function finish(output, dir, timeline) {
-  const frames = checkSequence(readdirSync(join(dir, "frames")).sort(), timeline);
+  const files = readdirSync(join(dir, "frames")).sort();
+  const total = checkSequence(files, timeline);
+  const edit = editFrames(timeline);
+  const frames = edit.length;
+  const input = total === frames ? "frames" : "cut";
+  if (input === "cut") {
+    mkdirSync(join(dir, input));
+    edit.forEach((source, i) => renameSync(join(dir, "frames", files[source]), join(dir, input, files[i])));
+  }
   writeFileSync(join(dir, "operate.ass"), captions(timeline));
   const options = { cwd: dir, encoding: "utf8", windowsHide: true };
-  execFileSync("ffmpeg", ["-v", "error", "-xerror", "-nostdin", "-framerate", String(timeline.fps), "-i", "frames/%06d.png",
+  execFileSync("ffmpeg", ["-v", "error", "-xerror", "-nostdin", "-framerate", String(timeline.fps), "-i", `${input}/%06d.png`,
     "-frames:v", String(frames), "-vf", "ass=operate.ass", "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p",
     "-movflags", "+faststart", "operate.mp4"], options);
   const progress = execFileSync("ffmpeg", ["-v", "error", "-xerror", "-nostdin", "-progress", "pipe:1",

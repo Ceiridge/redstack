@@ -53,6 +53,10 @@ interface SettledBlock {
 export { Rcon } from "./rcon.js";
 export { parseNbt, readRegionBlocks } from "./nbt.js";
 
+/** Drive game-specific scenes between the stock actions and the final measurements. */
+export type DirectTake = (server: Pick<Server, "command" | "ok" | "gameTime" | "step">,
+  perform: (action: Action) => Promise<void>) => Promise<void>;
+
 export interface FabricCarpetOptions {
   readonly host?: string;
   readonly port?: number;
@@ -178,21 +182,21 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
   }
 
   /** One short take on a dedicated local ServerReplay instance, at normal game speed. */
-  async record(s: Scenario, name: string): Promise<TestReport> {
+  async record(s: Scenario, name: string, direct?: DirectTake): Promise<TestReport> {
     if (this.#opts.host !== "127.0.0.1" || this.#opts.noFakePlayer || !/^[\w-]{1,64}$/.test(name)) {
       throw new Error("Use a local Carpet server and a simple recording name.");
     }
     if (s.repeats !== 1 || s.service || s.actions.some(a => a.type === "server-restart" || a.type === "chunk-reload")) {
       throw new Error("Record one continuous run without service, reload or restart.");
     }
-    return this.#run(s, name);
+    return this.#run(s, name, direct);
   }
 
   async run(s: Scenario): Promise<TestReport> {
     return this.#run(s);
   }
 
-  async #run(s: Scenario, recording?: string): Promise<TestReport> {
+  async #run(s: Scenario, recording?: string, direct?: DirectTake): Promise<TestReport> {
     const missing = missingCapabilities(this, s);
     if (missing.length) throw new Error(`${this.id} cannot provide: ${missing.join(", ")}`);
     const unsupported = this.unsupported(s);
@@ -206,7 +210,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       await this.#prepareServer(server, s);
       for (let i = 0; i < s.repeats; i++) {
         this.#opts.log?.(`${s.name}: run ${i + 1}/${s.repeats}`);
-        runs.push(await this.#runOnce(server, s, i, recording));
+        runs.push(await this.#runOnce(server, s, i, recording, direct));
       }
     } finally {
       try {
@@ -582,7 +586,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     return `${type}: ${probes.length} test chunks ${type === "chunk-reload" ? "unloaded and reloaded" : "loaded after a new server process started"}.`;
   }
 
-  async #runOnce(server: Server, s: Scenario, run: number, recording?: string): Promise<RunResult> {
+  async #runOnce(server: Server, s: Scenario, run: number, recording?: string, direct?: DirectTake): Promise<RunResult> {
     const t0 = Date.now();
     const a = s.assembly;
     const { w, box, lo, hi, clo, chi } = await this.#build(server, s);
@@ -661,6 +665,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       }
     };
     for (const act of s.actions) await perform(act);
+    if (direct) await direct(server, perform);
 
     // 4. Measure
     const sinks = (s.measure.containers ?? storagePositions(a)).map(w);

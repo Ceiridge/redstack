@@ -12,12 +12,13 @@ export function timeline(s, origin, title, shots) {
   const notes = s.assembly.instances.get(s.assembly.name).template.locatedNotes;
   const frames = [];
   const chapters = [];
-  let start = 5; // Allow time for the initial chunk snapshot.
-  for (const { end, label, from, to = from, focus = [0.5, 0.5, 0.5], text, aim, heading } of shots) {
-    const matches = notes.filter(n => n.step?.label === label);
+  let next = 5; // Allow time for the initial chunk snapshot.
+  for (const { start = next, end, label, step, block, from, to = from, focus = [0.5, 0.5, 0.5], text, aim, heading, travel } of shots) {
+    const matches = notes.filter(n => n.step?.label === label && (!step || n.step.index + 1 === step)
+      && (!block || s.assembly.blocks.get(n.at.join(","))?.block.id === `minecraft:${block}`));
     if (matches.length !== 1) throw new Error(`Expected one Operate link for ${label}. Found ${matches.length}.`);
     const [note] = matches;
-    if (!Number.isInteger(end) || end < start + 2) throw new Error(`Check the end tick for ${label}.`);
+    if (!Number.isInteger(start) || start < next || !Number.isInteger(end) || end < start + 2) throw new Error(`Check the shot ticks for ${label}.`);
     if (aim) {
       const hold = s.actions.find(a => a.type === "hold-use");
       const feet = hold.standAt ?? plus(s.world.afkSpot, [0.5, 0, 0.5]);
@@ -28,10 +29,11 @@ export function timeline(s, origin, title, shots) {
       frames.push(camera(start, origin, pov, hold.lookAt), camera(end - 1, origin, pov, hold.lookAt, true));
     } else {
       const target = plus(note.at, focus);
-      frames.push(camera(start, origin, plus(target, from), target), camera(end - 1, origin, plus(target, to), target, true));
+      const last = travel ? plus(target, travel) : target;
+      frames.push(camera(start, origin, plus(target, from), target), camera(end - 1, origin, plus(last, to), last, true));
     }
     chapters.push({ start, end, label, step: note.step.index + 1, title: heading ?? note.step.title, text, aim });
-    start = end;
+    next = end;
   }
-  return { title, width: 1920, height: 1080, fps: 30, start: frames[0].tick, end: start, frames, chapters };
+  return { title, width: 1920, height: 1080, fps: 30, start: frames[0].tick, end: next, frames, chapters };
 }

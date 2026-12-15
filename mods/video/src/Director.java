@@ -14,6 +14,7 @@ import com.moulberry.flashback.state.KeyframeTrack;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
 import org.lwjgl.sdl.SDLMouse;
@@ -26,11 +27,14 @@ import java.nio.file.Path;
 /** A single local job. Flashback owns replay playback, interpolation and encoding. */
 public final class Director implements ClientModInitializer {
     private record Frame(int tick, double x, double y, double z, float yaw, float pitch, boolean cut) {}
-    private record Timeline(int width, int height, int fps, int start, int end, Frame[] frames) {}
+    private record Cues(int[] waves) {}
+    private record Timeline(int width, int height, int fps, int start, int end, Frame[] frames, Cues cues) {}
     private enum Phase { LAUNCH, LOAD, EXPORT, DONE }
     private Phase phase = Phase.LAUNCH;
     private int warmup;
     private int windowChecks;
+    private int[] waves;
+    private int seen;
 
     @Override public void onInitializeClient() {
         String path = System.getProperty("redstack.take");
@@ -59,6 +63,20 @@ public final class Director implements ClientModInitializer {
         windowChecks++;
     }
 
+    // Server measurements alone cannot tell whether the replay client received the mobs.
+    private void checkWave(Minecraft client) {
+        if (waves == null || seen >= waves.length) return;
+        int tick = Flashback.getReplayServer().getReplayTick();
+        if (tick < waves[seen] || tick >= waves[seen] + 60) return;
+        for (var entity : client.level.entitiesForRendering()) {
+            if (entity instanceof Raider) {
+                seen++;
+                Flashback.LOGGER.info("Redstack: wave {} in playback at tick {}", seen, tick);
+                return;
+            }
+        }
+    }
+
     private void tick(Minecraft client, Path dir) throws IOException {
         if (phase == Phase.DONE) return;
         checkWindow(client.getWindow().handle());
@@ -74,6 +92,7 @@ public final class Director implements ClientModInitializer {
                 server.replayPaused = true;
                 if (++warmup < 35) return;
                 var timeline = new Gson().fromJson(Files.readString(dir.resolve("timeline.json")), Timeline.class);
+                if (timeline.cues != null) waves = timeline.cues.waves;
                 int length = server.getTotalReplayTicks();
                 Flashback.LOGGER.info("Redstack: {} replay ticks, {} players", length, client.level.players().size());
                 if (timeline.end > length) throw new IOException("Replay ends before the last shot.");
@@ -114,7 +133,13 @@ public final class Director implements ClientModInitializer {
                 Flashback.EXPORT_JOB = new ExportJob(settings);
             }
             case EXPORT -> {
-                if (Flashback.EXPORT_JOB != null) return;
+                if (Flashback.EXPORT_JOB != null) {
+                    checkWave(client);
+                    return;
+                }
+                if (waves != null && seen != waves.length) {
+                    throw new IOException("Missing raiders in playback for wave " + (seen + 1));
+                }
                 phase = Phase.DONE;
                 Flashback.LOGGER.info("Redstack: {} hidden window and mouse checks passed", windowChecks);
                 Files.writeString(Path.of("export.done"), "OK");

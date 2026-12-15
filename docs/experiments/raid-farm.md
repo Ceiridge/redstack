@@ -393,3 +393,50 @@ three-layer paper shuttle's 1,137,780/h. Even full orders at those prices
 fall short of the [packed shuttle](sugar-cane-shuttle.md#five-hours-with-a-sealed-loader)
 at 430 per paper (2,823,552/h). These are operating projections at 20 TPS.
 The capture does not establish sustained orders or bottle supply.
+
+## Missing raiders in Flashback (2026-12-15)
+
+The first recording started on Peaceful. The script switched to Hard after ServerReplay started.
+Fabric counted eight waves. The loaders received eight totems, seven saddles and 40 redstone dust.
+The video showed the villager and player but no raiders.
+
+**Hypothesis:** Playback uses the initial difficulty. Moving the cuts would not restore the raiders.
+
+**Test:** Record the same deck twice with ServerReplay 3.6.0 and Flashback 0.50.0 on Minecraft 26.3.
+At tick 8, summon a pillager, a villager and a ravager above the strip with AI and gravity disabled.
+Use the same camera and export 108 frames per take. Both servers run on Hard when the mobs appear.
+
+| Difficulty at recording start | Villager visible | First raider in the playback client |
+|---|---|---|
+| Peaceful, then switch to Hard | Yes | None in ticks 8–67 |
+| Hard | Yes | Tick 12 |
+
+**Result:** Start the recording server on Hard. Check for a raider in the playback client during each wave.
+The [video command](../VIDEO.md) rejects the export if a wave fails that check.
+
+## When to count the loot (2026-12-15)
+
+The first take delivered all eight totems within 520 ticks of stopping the bottle clock.
+Another take had six totems and five saddles at that point. Did the sorter lose items,
+or did the measurement stop while items were still in transit?
+
+**Isolated test:** Use the same 45-ring build, stock both loaders and start only the sorter and trash clocks.
+After 100 ticks, insert a single burst into the collection floor at y = −11.
+At z = −5, put 35 dust, four totems, three saddles and four totems into x = −4 through −1, respectively.
+Put three more saddles at (−4, −4) in x and z. Count the two active boxes and the hoppers and droppers separately.
+Subtract the 18 dust in the filter from the transit count.
+
+| Ticks after insertion | In boxes (totems / saddles / dust) | In transit |
+|---:|---:|---:|
+| 0 | 0 / 0 / 0 | 8 / 6 / 35 |
+| 520 | 0 / 2 / 12 | 8 / 4 / 23 |
+| 1,040 | 1 / 3 / 27 | 7 / 3 / 8 |
+| 1,560 | 7 / 5 / 35 | 1 / 1 / 0 |
+| 2,080 | 8 / 6 / 35 | 0 / 0 / 0 |
+
+**Result:** The first test stopped at 1,560 ticks with two items still in transit.
+The repeat matched every sample and delivered all 49 items by 2,080 ticks.
+In a raid, the sorter starts processing the drops several waves before the last death.
+The video now samples every 520 ticks for 1,560 ticks after shutdown.
+It requires all eight totems in the boxes and no totems or saddles in transit.
+The failed take did not count items in transit, so its exact shortfall remains unexplained.

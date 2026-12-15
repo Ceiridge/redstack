@@ -18,7 +18,7 @@ async function freePort() {
   return port;
 }
 
-async function install(dir) {
+async function install(dir, difficulty) {
   const original = join(serverDir, "server");
   if (!/^eula=true\s*$/m.test(readFileSync(join(original, "eula.txt"), "utf8"))) {
     throw new Error("Set up your local Redstack test server first.");
@@ -43,24 +43,25 @@ async function install(dir) {
   writeFileSync(join(dir, "server.properties"), [
     "server-ip=127.0.0.1", "server-port=0", "online-mode=false", "enable-rcon=true",
     `rcon.port=${port}`, `rcon.password=${password}`, "broadcast-rcon-to-ops=false",
-    ...terrain, "generate-structures=false", "gamemode=creative", "difficulty=peaceful",
+    ...terrain, "generate-structures=false", "gamemode=creative", `difficulty=${difficulty}`,
     "spawn-protection=0", "view-distance=4", "simulation-distance=4", "pause-when-empty-seconds=-1", "",
   ].join("\n"), { mode: 0o600 });
   return { port, password };
 }
 
 // Use a disposable world. Never place blocks or change mods on the user's own server.
-export async function withRecording(scenario, output, origin, render) {
+export async function withRecording(scenario, output, origin, render, { direct, difficulty = "peaceful" } = {}) {
   const dir = mkdtempSync(join(serverDir, "take-"));
   const log = join(output, "server.log");
   try {
-    const options = await install(dir);
+    const options = await install(dir, difficulty);
     const fd = openSync(log, "w");
     const child = spawn(join(serverDir, "jre/bin/java"), ["-Xmx3G", "-jar", "fabric-server-launch.jar", "nogui"],
       { cwd: dir, windowsHide: true, stdio: ["pipe", fd, fd] });
     closeSync(fd);
     const closed = new Promise(resolve => child.once("close", resolve));
     let failed;
+    let report;
     child.once("error", err => { failed = err; });
     try {
       const deadline = Date.now() + 120_000;
@@ -70,7 +71,7 @@ export async function withRecording(scenario, output, origin, render) {
         await delay(250);
       }
       const backend = new FabricCarpetBackend({ ...options, origin, log: console.log });
-      const report = await backend.record(scenario, "tutorial");
+      report = await backend.record(scenario, "tutorial", direct);
       writeFileSync(join(output, "report.json"), JSON.stringify(report, null, 2));
       if (!report.passed) throw new Error(`The demonstration failed. See ${join(output, "report.json")}`);
     } finally {
@@ -84,7 +85,7 @@ export async function withRecording(scenario, output, origin, render) {
     const files = readdirSync(dir, { recursive: true }).filter(f => /[\\/]tutorial[\\/].*\.zip$/.test(f));
     if (files.length !== 1) throw new Error(`Expected one Flashback recording. See ${log}`);
     // Let Flashback read ServerReplay's native recording in place.
-    await render(join(dir, files[0]));
+    await render(join(dir, files[0]), report);
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   }
