@@ -1,9 +1,9 @@
 /**
  * An 8-bit adder from compact bit slices: 2 blocks per bit, the carry through one comparator per bit.
  *
- *   redstack check examples/dist/eight-bit-adder.js         timing: when each sum bit settles
- *   redstack test examples/dist/eight-bit-adder.js --backend mc-tick
- *   redstack all examples/dist/eight-bit-adder.js -o out/eight-bit-adder.litematic
+ *   redstack check packages/logic/dist/benches/eight-bit-adder.js         timing: when each sum bit settles
+ *   redstack test packages/logic/dist/benches/eight-bit-adder.js --backend mc-tick
+ *   redstack all packages/logic/dist/benches/eight-bit-adder.js -o out/eight-bit-adder.litematic
  *
  * Levers on the west side set a (lower row) and b (upper row) of every bit and the carry in; the iron trapdoors on
  * the east side open for the sum bits, the one on top of the last carry block for the carry out. 17 inputs are too
@@ -11,7 +11,7 @@
  * and 200 fixed pseudo-random vectors (`adderVectors`).
  */
 
-import { type BenchSpec, type Bits, adderVectors, carryChains, compactAdder, testbench, withPins } from "@redstack/logic";
+import { type BenchSpec, type Bits, adderVectors, carryChains, compactAdder, testbench, withPins } from "../index.js";
 
 const BITS = 8;
 const inputs = [...range(BITS).map((i) => `a${i}`), ...range(BITS).map((i) => `b${i}`), "cin"];

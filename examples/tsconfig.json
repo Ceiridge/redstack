@@ -21,9 +21,6 @@
       "path": "../packages/testing"
     },
     {
-      "path": "../packages/logic"
-    },
-    {
       "path": "../packages/flow"
     },
     {

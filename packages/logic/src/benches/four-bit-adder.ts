@@ -1,17 +1,17 @@
 /**
  * A 4-bit ripple-carry adder, written as gates in code and checked by a testbench.
  *
- *   redstack check examples/dist/four-bit-adder.js          timing: when each sum bit settles
- *   redstack test examples/dist/four-bit-adder.js --backend mc-tick
+ *   redstack check packages/logic/dist/benches/four-bit-adder.js          timing: when each sum bit settles
+ *   redstack test packages/logic/dist/benches/four-bit-adder.js --backend mc-tick
  *                                                           every input against a + b + cin, delays measured
- *   redstack all examples/dist/four-bit-adder.js -o out/four-bit-adder.litematic
+ *   redstack all packages/logic/dist/benches/four-bit-adder.js -o out/four-bit-adder.litematic
  *
  * The full adder is three gates deep (comparator XORs, torch ANDs, a repeater OR); `rippleAdder` routes one slice
  * and tiles it on a staircase so each carry wire is short. Levers on the west side set a, b and cin; the iron
  * trapdoors on the east side open for the sum bits and the carry out.
  */
 
-import { type Bits, type BenchSpec, carryChains, circuit, fullAdder, rippleAdder, testbench, withPins } from "@redstack/logic";
+import { type Bits, type BenchSpec, carryChains, circuit, fullAdder, rippleAdder, testbench, withPins } from "../index.js";
 
 const BITS = 4;
 const inputs = [...range(BITS).map((i) => `a${i}`), ...range(BITS).map((i) => `b${i}`), "cin"];

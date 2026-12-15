@@ -1,9 +1,9 @@
 /**
  * A 16-word barrel ROM: one barrel per 4-bit word, filled so that a comparator reads the word as signal strength.
  *
- *   redstack check examples/dist/barrel-rom.js            timing: when each output bit settles after an address change
- *   redstack test examples/dist/barrel-rom.js --backend mc-tick
- *   redstack all examples/dist/barrel-rom.js -o out/barrel-rom.litematic
+ *   redstack check packages/logic/dist/benches/barrel-rom.js            timing: when each output bit settles after an address change
+ *   redstack test packages/logic/dist/benches/barrel-rom.js --backend mc-tick
+ *   redstack all packages/logic/dist/benches/barrel-rom.js -o out/barrel-rom.litematic
  *
  * Levers on the west side set a0…a3 (a0 beside the first barrel, a3 at the north end); the iron trapdoors east of
  * the strength decoder show b0…b3. Every barrel carries a note with the number of items it needs (unstackable
@@ -11,7 +11,7 @@
  * The words: every strength 0–15 once, so the bench checks every step of the strength decoder too.
  */
 
-import { BARREL_ROM_WORDS, type BenchSpec, type Bits, barrelRom, testbench, withPins } from "@redstack/logic";
+import { BARREL_ROM_WORDS, type BenchSpec, type Bits, barrelRom, testbench, withPins } from "../index.js";
 
 const WORDS = BARREL_ROM_WORDS;
 const inputs = ["a0", "a1", "a2", "a3"];

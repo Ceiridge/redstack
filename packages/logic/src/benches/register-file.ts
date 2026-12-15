@@ -1,16 +1,16 @@
 /**
  * A register file: 4 registers of 4 bits, one write port and one read port, buses on the 2-block pitch.
  *
- *   redstack check examples/dist/register-file.js         timing: d → q, we → q, ra → q
- *   redstack test examples/dist/register-file.js --backend mc-tick
- *   redstack all examples/dist/register-file.js -o out/register-file.litematic
+ *   redstack check packages/logic/dist/benches/register-file.js         timing: d → q, we → q, ra → q
+ *   redstack test packages/logic/dist/benches/register-file.js --backend mc-tick
+ *   redstack all packages/logic/dist/benches/register-file.js -o out/register-file.litematic
  *
  * Levers on the west side set d0…d3 (at the bottom), we, wa0, wa1 (north-west) and ra0, ra1 (north-east); the iron
  * trapdoors on the east side, at the top, show q0…q3: the register that ra selects. Write: set d and wa, switch we on
  * and off again. Change d and wa only while we is off, and wait until q has settled before the next change.
  */
 
-import { type BenchSpec, registerFile, registerFileInputs, registerFileModel, registerFileSequence, testbench, withPins } from "@redstack/logic";
+import { type BenchSpec, registerFile, registerFileInputs, registerFileModel, registerFileSequence, testbench, withPins } from "../index.js";
 
 const K = 4;
 const N = 4;

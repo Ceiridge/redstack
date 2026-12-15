@@ -59,7 +59,7 @@ When a wire finds no route, `component()` tries wider spacings. The tightest spa
 
 `rippleAdder(n)` routes one full-adder slice once and caches it. It then tiles the slices on a staircase: bit i is one slice width east and one slice depth south of bit i − 1. The carry wire from the east side of one slice therefore reaches the carry input on the west side of the next slice without crossing the a and b inputs. The pitch is not the community's 2 blocks (see Limits).
 
-[`examples/src/four-bit-adder.ts`](../examples/src/four-bit-adder.ts) is the template. It contains the circuit, the levers and trapdoors, the reference function and the benches.
+[`packages/logic/src/benches/four-bit-adder.ts`](../packages/logic/src/benches/four-bit-adder.ts) is the template. It contains the circuit, the levers and trapdoors, the reference function and the benches.
 
 ## Compact adder on a 2-block pitch
 
@@ -94,7 +94,7 @@ A slice owns two vertical planes: z = 0 ("E") and z = 1 ("O"). An O cell touches
 
 The details and the wrong turns are in [the experiment](experiments/logic-cells.md#compact-adder-on-a-2-block-pitch).
 
-[`examples/src/eight-bit-adder.ts`](../examples/src/eight-bit-adder.ts) is the template for the 8-bit adder.
+[`packages/logic/src/benches/eight-bit-adder.ts`](../packages/logic/src/benches/eight-bit-adder.ts) is the template for the 8-bit adder.
 
 ## Register on a 2-block pitch
 
@@ -117,7 +117,7 @@ Each bit stores in a repeater R that a second repeater L locks from the side (th
 
 **Hold time.** The value that d has when `we` goes off is kept if d stays unchanged for 8 game ticks after that (plus 2 per line repeater before the bit). The lock reaches the high bits through three torches and L. The benches never change d in the same step as a falling `we`.
 
-[`examples/src/four-bit-register.ts`](../examples/src/four-bit-register.ts) is the template: the register, levers and trapdoors, the reference and the bench.
+[`packages/logic/src/benches/four-bit-register.ts`](../packages/logic/src/benches/four-bit-register.ts) is the template: the register, levers and trapdoors, the reference and the bench.
 
 ## Register file
 
@@ -140,7 +140,7 @@ All delays in game ticks, declared from the game tables and measured equal on mc
 
 **Hold rule.** Set d and wa while we is off. Do not change them in the step in which we rises or falls, and do not change wa while we is on. After we falls, keep d unchanged for the we → register path plus the register's 8 game ticks (the timing analysis of we → q includes the path). The bench `registerFileSequence(k, n)` obeys the rule; its unit test checks it.
 
-The bench checks q against `registerFileModel`, which replays every write so far: the reference gets the inputs of all earlier steps (`history`). [`examples/src/register-file.ts`](../examples/src/register-file.ts) is the template (4 × 4).
+The bench checks q against `registerFileModel`, which replays every write so far: the reference gets the inputs of all earlier steps (`history`). [`packages/logic/src/benches/register-file.ts`](../packages/logic/src/benches/register-file.ts) is the template (4 × 4).
 
 ## Barrel ROM
 
@@ -166,7 +166,7 @@ How it works:
 
 Delays: the address bit through its repeater, its gate and the rest of the subtract chain (2 game ticks per comparator; the east line has 6 relay comparators more), 2 per word along the line, the line's repeater (2) or comparator and torch (4), the kill repeater and C, one comparator per word to the end of the chain, two copy comparators, and each decoder stage (6 to 14 game ticks). The output bits glitch while the old word fades and the new one arrives. Read them after they settle.
 
-[`examples/src/barrel-rom.ts`](../examples/src/barrel-rom.ts) is the template: 16 words, every strength 0–15 once.
+[`packages/logic/src/benches/barrel-rom.ts`](../packages/logic/src/benches/barrel-rom.ts) is the template: 16 words, every strength 0–15 once.
 
 ## Verilog through Yosys
 
@@ -189,7 +189,7 @@ Port bits become inputs and outputs, named after the port with the bit index for
 
 **Circuits with flip-flops.** `component()` places the logic (everything but the flip-flops) as a circuit of its own, with each q as an input on its west side and each d as an output on its east side, so the logic's wires all run east. A column of `Dff` cells east of the logic takes d. A chain of `Fanout` cells under the column brings the clock to the last flip-flop first (2 game ticks of skew per flip-flop). Each q goes back to the logic's west side on a wire of its own, laid before the others. The flip-flops must share one clock, a circuit input that feeds nothing else.
 
-The fixtures are in [`examples/yosys`](../examples/yosys): the Verilog source and the JSON of a 2:1 multiplexer with a NOR (`mux2`) and of a 4-bit counter (`counter4`). Yosys was not installed where they were made, so the JSON files are written by hand in the `write_json` format, as their `creator` field says. Run the command above to make them with Yosys. [`examples/src/yosys-netlists.ts`](../examples/src/yosys-netlists.ts) imports both and has their benches.
+The fixtures are in [`packages/logic/yosys`](../packages/logic/yosys): the Verilog source and the JSON of a 2:1 multiplexer with a NOR (`mux2`) and of a 4-bit counter (`counter4`). Yosys was not installed where they were made, so the JSON files are written by hand in the `write_json` format, as their `creator` field says. Run the command above to make them with Yosys. [`packages/logic/src/benches/yosys-netlists.ts`](../packages/logic/src/benches/yosys-netlists.ts) imports both and has their benches.
 
 | Netlist | Cells | Box, blocks | Bench (mc-tick) |
 |---|---|---|---|
@@ -242,7 +242,7 @@ Every final level must equal the reference. Every output must settle within the 
 out after in=0 → in=1: expected 1, measured 0 (levels from tick 0: 1100000).
 ```
 
-Run the benches with `redstack test <module> [name…] --backend mc-tick` (or `--backend fabric`). The module exports `benches`. [`examples/src/logic-benches.ts`](../examples/src/logic-benches.ts) has every standard bench.
+Run the benches with `redstack test packages/logic/dist/benches/logic-benches.js [name…] --backend mc-tick` (or `--backend fabric`). The module exports `benches`. [`packages/logic/src/benches/logic-benches.ts`](../packages/logic/src/benches/logic-benches.ts) has every standard bench.
 
 - **mc-tick** runs once per sample from a fresh placement, in parallel, at about 10 ms per run. The 4-bit adder (559 input changes, 3,854 samples) takes 35 s.
 - **Fabric** builds each bench once. Before each change it returns all levers to off. A `sequence` bench is built again for every change (`fresh`): it replays its steps from the start, and a design with state that the inputs do not set (a counter) would go on counting on the old placement. It flips levers with `setblock` (no player) and reads the probes after each `tick step 1`. A sample's tick is the game time that actually passed. The cells and small circuits take 2½ minutes. For all of them and for the 4-bit adder, the Fabric report equals the mc-tick report: the same delays, the same settle times and the same glitch traces, tick by tick.

@@ -1,12 +1,12 @@
 /**
  * Verilog through Yosys onto redstone cells: `importYosys` turns a `write_json` netlist into a gate circuit, which
- * places and wires itself. The fixtures in examples/yosys/ (Verilog source and JSON netlist each):
+ * places and wires itself. The fixtures in packages/logic/yosys/ (Verilog source and JSON netlist each):
  * - mux2: y = s ? b : a, z = ~(a | b) ($_MUX_ and $_NOR_)
  * - counter4: a 4-bit counter ($_NOT_, $_XOR_, $_AND_, $_NAND_, $_XNOR_ and four $_DFF_P_)
  *
- *   redstack check examples/dist/yosys-netlists.js
- *   redstack test examples/dist/yosys-netlists.js --backend mc-tick
- *   redstack all examples/dist/yosys-netlists.js -o out/yosys-counter4.litematic
+ *   redstack check packages/logic/dist/benches/yosys-netlists.js
+ *   redstack test packages/logic/dist/benches/yosys-netlists.js --backend mc-tick
+ *   redstack all packages/logic/dist/benches/yosys-netlists.js -o out/yosys-counter4.litematic
  *
  * Levers on the west side drive the inputs (the counter's clk: flip it on and off to count), iron trapdoors on the
  * east side show the outputs.
@@ -17,9 +17,9 @@
 
 import { readFileSync } from "node:fs";
 import type { ComponentType } from "@redstack/core";
-import { type BenchSpec, type Bits, type YosysJson, importYosys, testbench, withPins } from "@redstack/logic";
+import { type BenchSpec, type Bits, type YosysJson, importYosys, testbench, withPins } from "../index.js";
 
-const fixture = (name: string): YosysJson => JSON.parse(readFileSync(new URL(`../yosys/${name}.json`, import.meta.url), "utf8")) as YosysJson;
+const fixture = (name: string): YosysJson => JSON.parse(readFileSync(new URL(`../../yosys/${name}.json`, import.meta.url), "utf8")) as YosysJson;
 
 /** A netlist's component, imported, placed and wired once, on the first call */
 const lazily = (name: string) => {

@@ -71,9 +71,6 @@ importers:
       '@redstack/flow':
         specifier: workspace:*
         version: link:../packages/flow
-      '@redstack/logic':
-        specifier: workspace:*
-        version: link:../packages/logic
       '@redstack/mechanics':
         specifier: workspace:*
         version: link:../packages/mechanics

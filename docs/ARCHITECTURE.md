@@ -11,7 +11,7 @@ apps/cli ─┬─> nucleation ──> core           (+ nucleation, third-party
           └─> planning ──> core, flow, economy
 
 stdlib ──> core, mechanics, flow       (tests also use nucleation)
-examples ──> core, stdlib, logic, testing, viz, nucleation
+examples ──> core, stdlib, mechanics, flow, testing, viz, nucleation
 
 testing ──> core, flow
 backend-fabric, backend-mctick ──> testing   (SignalTracer: levels tick by tick for logic testbenches)
