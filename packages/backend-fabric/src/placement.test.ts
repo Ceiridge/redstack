@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { B, assembly } from "@redstack/core";
-import { placementOrder } from "./index.js";
+import { placementOrder, replayChunks } from "./index.js";
+
+it("keeps a full replay border around negative coordinates, chunk edges and the actor", () => {
+  assert.equal(replayChunks([-16, 5, -1], [16, 20, 15], [-17, 0, 32]), "from -3 -2 to 2 3");
+});
 
 it("places a locked receiver after the lever, but preserves strict replay order", () => {
   const design = assembly("intake", c => {

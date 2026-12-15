@@ -134,6 +134,17 @@ function batch(name: string, standAt: Vec3, steady = false) {
   return trial(name, actions, [stock(plain, 54), stock(`${plain}@belt`, 0)], 56 * ticks, spot, 3);
 }
 
+/** Show the setup, one complete batch, the return to idle and the output chest. */
+export function demonstration() {
+  const [a, b] = groupCells(bench.resolve(), "feedChests");
+  const toggle: Action = { type: "use", at: pause, from: spot };
+  return trial("demo", [
+    load(a!, dyed, 8), load(b!, pink, 7), wait(220), toggle, wait(60),
+    hold, wait(16 * ticks), { type: "stop-use" }, wait(32), toggle, wait(48),
+    { type: "open-chest", lookAt: [0.5, -0.5, 1.5] },
+  ], [stock(plain, 16), stock(`${plain}@belt`, 0)], 80);
+}
+
 const seven = load([0, 2, 0], dyed, 7);
 export const scenarios = {
   "box-washer-rate": () => batch("rate", [0.5, 0, 0.5], true),

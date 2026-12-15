@@ -177,7 +177,22 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     return out;
   }
 
+  /** One short take on a dedicated local ServerReplay instance, at normal game speed. */
+  async record(s: Scenario, name: string): Promise<TestReport> {
+    if (this.#opts.host !== "127.0.0.1" || this.#opts.noFakePlayer || !/^[\w-]{1,64}$/.test(name)) {
+      throw new Error("Use a local Carpet server and a simple recording name.");
+    }
+    if (s.repeats !== 1 || s.service || s.actions.some(a => a.type === "server-restart" || a.type === "chunk-reload")) {
+      throw new Error("Record one continuous run without service, reload or restart.");
+    }
+    return this.#run(s, name);
+  }
+
   async run(s: Scenario): Promise<TestReport> {
+    return this.#run(s);
+  }
+
+  async #run(s: Scenario, recording?: string): Promise<TestReport> {
     const missing = missingCapabilities(this, s);
     if (missing.length) throw new Error(`${this.id} cannot provide: ${missing.join(", ")}`);
     const unsupported = this.unsupported(s);
@@ -191,10 +206,14 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       await this.#prepareServer(server, s);
       for (let i = 0; i < s.repeats; i++) {
         this.#opts.log?.(`${s.name}: run ${i + 1}/${s.repeats}`);
-        runs.push(await this.#runOnce(server, s, i));
+        runs.push(await this.#runOnce(server, s, i, recording));
       }
     } finally {
-      server.rcon.close();
+      try {
+        if (server.recording) await server.ok(`replay stop chunks named ${server.recording}`);
+      } finally {
+        server.rcon.close();
+      }
     }
 
     const expectations = evaluateExpectations(s, runs, analyzeFlow(s.assembly));
@@ -563,7 +582,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     return `${type}: ${probes.length} test chunks ${type === "chunk-reload" ? "unloaded and reloaded" : "loaded after a new server process started"}.`;
   }
 
-  async #runOnce(server: Server, s: Scenario, run: number): Promise<RunResult> {
+  async #runOnce(server: Server, s: Scenario, run: number, recording?: string): Promise<RunResult> {
     const t0 = Date.now();
     const a = s.assembly;
     const { w, box, lo, hi, clo, chi } = await this.#build(server, s);
@@ -578,6 +597,15 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
 
     // One tick so block updates and block entities settle
     await server.sprint(1);
+    if (recording) {
+      // The client culls the outermost ring. Include the actor even when outside the build.
+      const area = replayChunks(w(box.min), w(box.max), afk);
+      await server.ok("time set noon");
+      await server.ok("weather clear");
+      await server.ok("replay encoding default set flashback");
+      await server.ok(`replay start chunks ${area} in minecraft:overworld named ${recording}`);
+      server.recording = recording;
+    }
 
     const bot = this.#opts.botName;
     if (s.measure.player) await server.command(`clear ${bot}`);
@@ -983,8 +1011,16 @@ export function sprintWatch(ticks: number, startMs: number) {
   };
 }
 
+export function replayChunks(lo: Vec3, hi: Vec3, actor: Vec3): string {
+  const edge = (i: 0 | 2, upper: boolean) => upper
+    ? Math.floor(Math.max(hi[i], actor[i]) / 16) + 1
+    : Math.floor(Math.min(lo[i], actor[i]) / 16) - 1;
+  return `from ${edge(0, false)} ${edge(2, false)} to ${edge(0, true)} ${edge(2, true)}`;
+}
+
 /** Thin layer over RCON with error checking. */
 class Server {
+  recording?: string;
   constructor(public rcon: Rcon) {}
 
   command(cmd: string): Promise<string> {
@@ -1054,6 +1090,7 @@ class Server {
    */
   async sprint(ticks: number, log?: (m: string) => void): Promise<number> {
     if (ticks <= 0) return this.gameTime();
+    if (this.recording) return this.step(ticks);
     await this.ok(`tick sprint ${ticks}`, /sprinting/i);
     const advancing = sprintWatch(ticks, Date.now());
     for (let i = 0; ; i++) {
