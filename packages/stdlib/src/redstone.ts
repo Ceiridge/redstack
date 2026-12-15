@@ -10,15 +10,18 @@ const wire = () => B.of("minecraft:redstone_wire", {});
 
 /** Subtract clock. The lever supplies 15; a delayed side repeater subtracts 15. Fabric: periods 8–20 ticks. */
 export const ComparatorClock = component(
-  { name: "ComparatorClock", status: "game-tested", params: { delay: 2 as 1 | 2 | 3 | 4 } },
-  (c, { delay }) => {
+  { name: "ComparatorClock", status: "game-tested", params: { delay: 2 as 1 | 2 | 3 | 4, remote: false } },
+  (c, { delay, remote }) => {
     if (![1, 2, 3, 4].includes(delay)) throw new Error("ComparatorClock: use a repeater delay from 1 to 4.");
     const solid = M.support;
     // The switch's block is the accent: the operator finds the lever by its colour
     const input = c.block(M.accent).at([-1, 0, 0]);
-    c.group("clockLever", c.block(B.of("minecraft:lever", { face: "floor", powered: false })).above(input));
-    c.contract({ startup: "Switch the lever on to start.", full: "unknown",
-      endpoints: { clockLever: { role: "control", startPowered: true } } });
+    if (remote) c.input("enable", input, { kind: "signal", description: "Hold high to run." });
+    else {
+      c.group("clockLever", c.block(B.of("minecraft:lever", { face: "floor", powered: false })).above(input));
+      c.contract({ startup: "Switch the lever on to start.", full: "unknown",
+        endpoints: { clockLever: { role: "control", startPowered: true } } });
+    }
     const comparator = c.block(B.comparator("subtract").signalTowards("east")).at([0, 0, 0]);
     c.block(solid).below(comparator);
     c.block(solid).at([1, 0, 0]);
@@ -28,7 +31,7 @@ export const ComparatorClock = component(
     c.block(solid).below(c.block(B.repeater(delay).signalTowards("north")).at([0, 0, 1]));
     const out = c.block(B.repeater(1).signalTowards("east")).at([2, 0, 0]);
     c.block(solid).below(out);
-    c.output("out", out.neighbor("east"), { kind: "signal", description: `Square wave, period ${4 + 4 * delay} game ticks. Lever on starts it.` });
+    c.output("out", out.neighbor("east"), { kind: "signal", description: `Square wave, period ${4 + 4 * delay} game ticks. ${remote ? "Enable high" : "Lever on"} starts it.` });
   },
 );
 
@@ -94,9 +97,9 @@ export const TorchClock = component(
     name: "TorchClock",
     description: "Torch clock with a lever (saved off) and a lockable output. Output: out (east). Inputs: hold (west), lock (sides of the output repeater).",
     status: "game-tested",
-    params: { period: 20, on: false },
+    params: { period: 20, on: false, remote: false },
   },
-  (c, { period, on }) => {
+  (c, { period, on, remote }) => {
     const solid = () => c.materialBlock(M.support);
     const delay = torchClockLoopDelay(period);
     const m = Math.max(1, Math.ceil(delay / 8));
@@ -104,8 +107,9 @@ export const TorchClock = component(
     const actual = 4 + 4 * delay;
 
     c.block(M.accent).at([0, 0, 0]);
-    c.block(B.of("minecraft:lever", { face: "floor", facing: "east", powered: !on })).at([0, 1, 0]);
-    if (on) c.contract({ startup: "The clock starts on placement.", full: "unknown", endpoints: { out: { role: "probe" } } });
+    if (!remote) c.block(B.of("minecraft:lever", { face: "floor", facing: "east", powered: !on })).at([0, 1, 0]);
+    if (remote) c.input("brake", [0, 0, 0], { kind: "signal", description: "Hold high for off; low starts a clean cycle." });
+    else if (on) c.contract({ startup: "The clock starts on placement.", full: "unknown", endpoints: { out: { role: "probe" } } });
     else {
       c.group("clockLever", [0, 1, 0]);
       c.contract({ startup: "Release the lever to start the clock.", full: "unknown",
@@ -129,7 +133,8 @@ export const TorchClock = component(
     c.output("out", [3, 0, 0], { kind: "signal", description: `square wave, period ${actual} game ticks (${actual / 2} high)` });
     c.input("hold", [-1, 0, 0], { kind: "signal", optional: true, description: "power into the clock's block holds it (output low)" });
     c.input("lock", [[2, 0, 1], [2, 0, -1]], { kind: "signal", optional: true, description: "a diode pointing into the output repeater's side freezes the output" });
-    c.note(`Period ${actual} game ticks (${(72_000 / actual).toFixed(0)} pulses/h); saved ${on ? "running" : "off – flip the lever on top to start"}.`);
+    const startup = remote ? "release the remote brake to start" : `saved ${on ? "running" : "off – flip the lever on top to start"}`;
+    c.note(`Period ${actual} game ticks (${(72_000 / actual).toFixed(0)} pulses/h); ${startup}.`);
   },
 );
 
