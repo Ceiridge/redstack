@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { bounds, runChecks } from "@redstack/core";
+import { add, bounds, key, runChecks } from "@redstack/core";
 import { registry } from "@redstack/nucleation";
 import { mechanicsFor } from "@redstack/mechanics";
 import { analyzeFlow, requiredInputs } from "@redstack/flow";
@@ -16,6 +16,23 @@ describe("carving guides", () => {
     for (const key of ["-1,1,-4", "-2,1,-4"]) assert.equal(cells.filter(k => k === key).length, 1);
   });
   for (const design of [hubV2, carvingStation]) {
+    it(`${design.name}: seals both quiet sensors and links them from setup`, () => {
+      const a = design.resolve();
+      const sensors = [...a.blocks.values()].filter(b => b.block.id === "minecraft:calibrated_sculk_sensor");
+      assert.equal(sensors.length, 2);
+      const model = toVizModel(a);
+      for (const { block, pos } of sensors) {
+        assert.equal(block.props.waterlogged, true);
+        assert.ok(model.guide![0]!.links.some(link => key(link.at) === key(pos)));
+        assert.ok(model.notePins?.some(pin => [pin.at, ...(pin.also ?? [])].some(p => key(p) === key(pos))
+          && pin.messages.some(m => m.includes("water bucket"))));
+        for (const delta of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]] as const) {
+          const adjacent = key(add(pos, delta));
+          assert.ok(a.blocks.has(adjacent), `Water can escape at ${adjacent}`);
+        }
+      }
+      for (const side of ["2,1,-1", "4,1,1"]) assert.equal(a.blocks.get(side)?.block.role, "window");
+    });
     it(`${design.name}: every link reaches a marked block and every setup container has instructions`, () => {
       const a = design.resolve();
       // The former filter lock powered the space above the seed piston after a reload.

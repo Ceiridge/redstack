@@ -1,6 +1,6 @@
-import { B, M, type Vec3, assembly, groupCells, operatorArea } from "@redstack/core";
+import { B, M, type ResolvedAssembly, type Vec3, assembly, groupCells, operatorArea } from "@redstack/core";
 import { type Checks, operatingTests, operation, scenario, stockChecks, verify } from "@redstack/testing";
-import { CarvingCore, Chest, DropperElevator, Helix, PUMPKINS_PER_HOUR, bulkStock, carvingProducts, farm, type FarmPlan, filledShulker, pack, stockLoads } from "@redstack/stdlib";
+import { CarvingCore, Chest, DropperElevator, Helix, PUMPKINS_PER_HOUR, bulkStock, carvingProducts, carvingSensorLinks, farm, type FarmPlan, filledShulker, pack, stockLoads } from "@redstack/stdlib";
 export { Helix } from "@redstack/stdlib";
 import { itemFacts } from "@redstack/mechanics";
 
@@ -116,7 +116,8 @@ function placeHub(f: import("@redstack/core").Assembly, plan: FarmPlan) {
   for (const x of [-3, -2, -1]) f.block(M.floor).at([x, -1, 3]);
   f.block(M.floor).at([-3, -1, 2]);
   const area = operatorArea(f);
-  for (const x of [-4, 0]) area.light([x, 0, 3]);
+  // Floor lights free the two blocks needed to seal the sensors.
+  for (const x of [-4, 0]) f.block(B.of("sea_lantern")).at([x, -1, 3]);
   f.viewpoint(control, "operator");
   for (const y of [0, 1]) {
     f.block(M.window).at([-4, y, 0]);
@@ -136,7 +137,7 @@ function placeHub(f: import("@redstack/core").Assembly, plan: FarmPlan) {
   f.contract({ startup: "Stock from the copper tile before releasing the pause lever.", full: "hold", mechanisms: ["player"],
     endpoints: { controlTile: { role: "operator" },
       pumpkinDrop: { role: "intake", item: pumpkin }, boxReturn: { role: "intake", item: box } } });
-  hubOperation(groupCells(area.core, "toolChests"), true, stock).guide(f);
+  hubOperation(area.core, true, stock).guide(f);
   f.accept("possible-crosstalk", [-1, 2, 0], "The output interlock stops the feeder at 51 boxes (hub2-stop).");
   f.accept("possible-crosstalk", [1, -7, -3], "A lift pulse briefly locks the line. Full boxes stay in the hopper until it unlocks (hub2-shift).");
   f.accept("hopper-wall", [[-2, 2, -5], [-2, 4, -5], [-2, -2, -1], [-2, -2, -2], [-2, -2, -3]],
@@ -151,7 +152,8 @@ function tools(cells: readonly Vec3[], item: string) {
   return cells.map(at => ({ type: "insert" as const, at, item, count: 27, stack: 1 }));
 }
 
-export function hubOperation(cells: readonly Vec3[], day = true, supplies = hubSupplies(hubPlan.plan)) {
+export function hubOperation(r: ResolvedAssembly, day = true, supplies = hubSupplies(hubPlan.plan)) {
+  const cells = groupCells(r, "toolChests");
   const { seedStacks, topUp, shift, interval, hours } = supplies;
   const fullStock = stockLoads(supplies.stacks);
   const refill = cells.map(at => ({ type: "refill" as const, at, item: shears, slots: 27 }));
@@ -163,13 +165,14 @@ export function hubOperation(cells: readonly Vec3[], day = true, supplies = hubS
     ],
     setup: {
       title: "Stock from the copper tile",
-      text: `First start: put ${seedStacks} stacks of seeds in the starter chest. Throw pumpkins west and ${supplies.boxes} empty boxes north. Fill the shears chest.`,
+      text: `Build: seal and waterlog both sensors. First start: add ${seedStacks} stacks of seeds. Throw pumpkins west and ${supplies.boxes} empty boxes north. Fill the shears chest.`,
       links: [
         { at: starter, label: "First start", note: `Open the chest beside the white carpet. Add ${seedStacks} stacks of seeds once. Allow 2½ minutes while you stock the hub.` },
         { at: [-2, -1, 0], label: "Stand here", note: "Enter between the lanterns. Keep all six cakes whole and all five gates open. Leave the lever on while stocking." },
         { at: [-4, 1, 0], label: "Pumpkins", note: `Aim below the pumpkin frame. Throw ${shift} stacks for one shift. For ${supplies.duration} hours, load ${fullStock.join(" + ")} stacks ${interval} minutes apart. Add ${topUp} stacks at each break.` },
         { at: [-2, 0, -2], label: "Empty boxes", note: `Look down at the foot of the frame. Throw ${supplies.boxes} empty shulker boxes on first fill. Return each batch after emptying it.` },
         { at: cells[0]!, label: "Shears", note: `Add ${27 * cells.length} fresh shears. After 10 seconds, top up with ${supplies.tools} more. Keep another pair in your hand.` },
+        ...carvingSensorLinks(r),
       ],
       actions: [...firstStart(), ...tools(cells, shears), ...boxes(), { type: "wait", ticks: 100 },
         ...(day ? stockActions(fullStock) : [drop(shift)]), { type: "wait", ticks: 100 },
@@ -307,7 +310,7 @@ export function hubTest(mode: "boxes" | "full" | "run" | "hour" | "paused" | "id
   });
   const recovery = mode === "chunk-reload" || mode === "server-restart";
   const shift = mode === "shift" || mode === "day" || recovery;
-  const plan = hubOperation(group("toolChests"), mode === "day");
+  const plan = hubOperation(r, mode === "day");
   const service = plan.service(output);
   const shiftTicks = service.everyTicks;
   return scenario(r, {
@@ -393,7 +396,7 @@ export function hubSwaps() {
 /** Short two-shift acceptance suite. The release also checks the long, serviced day. */
 export function hubCycles() {
   const r = hubV2.resolve();
-  const plan = hubOperation(groupCells(r, "toolChests"), false);
+  const plan = hubOperation(r, false);
   const output = groupCells(r, "delivered");
   const service = plan.service(output);
   const production: Checks = {

@@ -398,3 +398,39 @@ The [filtered station](../CLI.md#publish-the-carving-builds) starts with its pau
 The restored file matches all 189 block positions of the surviving deepslate copy.
 The differences are 59 palette substitutions and eight explicit comparator outputs.
 Only the old station uses the short file name `pumpkin-carving-station.litematic` outside the release directories.
+
+## Quiet sensors
+
+Minecraft 26.3 checks `WATERLOGGED` before both sound calls in `SculkSensorBlock`.
+When the sensor holds water, the game skips `SCULK_CLICKING` and `SCULK_CLICKING_STOP`.
+The piston still makes its own sound.
+
+### Build or upgrade
+
+Use the AFK cell as `(0,0,0)` with the player facing east.
+In **Operate** select the sensor buttons in the first step.
+They share note 4 on the filtered station and note 6 on the hub.
+
+1. Pause the machine. Check the floor and all four sides of each sensor.
+2. Close the two gaps with full glass blocks at `(2,1,-1)` and `(4,1,1)`.
+3. If you upgrade a hub, remove the dust and glass directly above the second sensor at `(4,1,0)`.
+4. Use a water bucket on each sensor from above: `(3,1,-1)` and `(4,1,0)`.
+5. On the hub, fit the glass above the second sensor. Put the redstone dust back on top.
+
+The station now has 213 blocks in the same 10 × 11 × 6 space.
+The hub has two sea lanterns in the floor instead of two lanterns on stands.
+This keeps the total at 519 blocks. An existing hub can keep its entrance lights.
+
+### Fabric replay
+
+After 200 ticks both files at data version 4790 had two sensors with `waterlogged=true`.
+The hub kept the same 31 water blocks outside the sensors. The station had none.
+All eight station tests and all 18 hub tests passed.
+The station ran for one hour. The hub ran for four 3½-hour shifts.
+Both produced 4,500 carved pumpkins and 18,000 seeds per hour.
+The hub also resumed after a chunk reload and a server restart.
+
+| Published file | SHA-256 |
+|---|---|
+| `pumpkin-carving-station-filtered.litematic` | `7bc1baf58901160480e410ba260f2dca3b42c2849384477136a11df373297654` |
+| `pumpkin-carving-hub-v2.litematic` | `85ae80fe04b33b9ec1b7fc9843ef2b6f647d42c65fef6470efe7fbea9fa471e9` |

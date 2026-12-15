@@ -1,4 +1,4 @@
-import { M, type Instance, component, downstream, isContainer, mirrored, operatorArea } from "@redstack/core";
+import { M, type Instance, type ResolvedAssembly, component, downstream, groupCells, isContainer, mirrored, operatorArea } from "@redstack/core";
 import { itemFacts, timing } from "@redstack/mechanics";
 import { PulseFeeder, SettleChute } from "./chute.js";
 import { StrayCatcher, WhitelistFilter } from "./item-transport.js";
@@ -13,6 +13,12 @@ export const carvingProducts = [
   { name: "seeds", item: "minecraft:pumpkin_seeds", perHour: 4 * PUMPKINS_PER_HOUR },
   { name: "carved", item: "minecraft:carved_pumpkin", perHour: PUMPKINS_PER_HOUR },
 ] as const;
+
+export function carvingSensorLinks(a: ResolvedAssembly) {
+  return groupCells(a, "quietSensors").map((at, i) => ({
+    at, label: `Sensor ${i + 1}`, note: "Build the floor, piston and glass sides first. Use a water bucket on this sensor to silence its clicks.",
+  }));
+}
 
 /** Player at the origin facing east. The caller supplies pumpkins and boxes and collects both outputs. */
 export const CarvingCore = component(
@@ -29,7 +35,7 @@ export const CarvingCore = component(
     }).at([0, 0, 0]);
     player.group("seedsPath", "dropCollectors");
     if (!filtered) player.group("carvedPath", "productCollector");
-    const ears = c.add(SculkPair, { hears: "shear", tuning }).attach("out", player.port("trigger"));
+    const ears = c.add(SculkPair, { hears: "shear", tuning, waterlogged: filtered }).attach("out", player.port("trigger"));
     const pumpkins = c.add(PulseFeeder, { item: "minecraft:pumpkin", chest: stockChest, sharedInput: console, pulsesPerHour: PUMPKINS_PER_HOUR }).attach("out", player.port("offhand"));
     c.wire(ears.port("pulse"), pumpkins.port("fire"), { margin: 6 });
     // The pumpkin dropper closes the north side of the spare's drop cell.

@@ -52,13 +52,14 @@ export const SculkListener = component(
     name: "SculkListener",
     description: "Calibrated sculk sensor tuned by a barrel or a dust line. Out: south. Deafen: the block behind it.",
     status: "game-tested",
-    params: { hears: "shear", source: "west" as "west" | "east", tuning: "barrel" as "barrel" | "dust" | "external" },
+    params: { hears: "shear", source: "west" as "west" | "east", tuning: "barrel" as "barrel" | "dust" | "external", waterlogged: false },
   },
-  (c, { hears, source, tuning }) => {
+  (c, { hears, source, tuning, waterlogged }) => {
     const frequency = vibrationFrequency(hears);
     if (frequency > 13) throw new Error(`SculkListener: ${hears} has frequency ${frequency}; 14 and 15 are kept for deafening.`);
     const side = source === "west" ? -1 : 1;
-    const sensor = c.block(B.of("minecraft:calibrated_sculk_sensor", { facing: "south", power: 0, sculk_sensor_phase: "inactive", waterlogged: false })).at([0, 0, 0]);
+    const sensor = c.block(B.of("minecraft:calibrated_sculk_sensor", { facing: "south", power: 0, sculk_sensor_phase: "inactive", waterlogged })).at([0, 0, 0]);
+    if (waterlogged) c.group("quietSensors", sensor);
     c.listens(sensor, { frequency, radius: timing.calibratedSculkSensor.listenerRadius });
     // X must conduct: the comparator powers it strongly, and the sensor reads that power
     const back = c.block(M.support).at([0, 0, -1]);
@@ -98,13 +99,19 @@ export const SculkPair = component(
     name: "SculkPair",
     description: "Two calibrated sculk sensors taking turns: hears one sound every 12 game ticks. Out: the cell between them.",
     status: "game-tested",
-    params: { hears: "shear", tuning: "barrel" as "barrel" | "dust" },
+    params: { hears: "shear", tuning: "barrel" as "barrel" | "dust", waterlogged: false },
   },
-  (c, { hears, tuning }) => {
+  (c, { hears, tuning, waterlogged }) => {
     const dust = (p: Vec3) => c.block(M.support).below(c.block(B.of("minecraft:redstone_wire")).at(p));
     const feed = tuning === "dust" ? "external" : "barrel";
-    c.add(SculkListener, { hears, source: "west", tuning: feed }).at([0, 0, -1]);
-    c.add(SculkListener, { hears, source: "east", tuning: feed }).at([1, 0, 0]).rotated(1);
+    c.add(SculkListener, { hears, source: "west", tuning: feed, waterlogged }).at([0, 0, -1]);
+    c.add(SculkListener, { hears, source: "east", tuning: feed, waterlogged }).at([1, 0, 0]).rotated(1);
+    if (waterlogged) {
+      // The caller supplies both floors and the shared output block.
+      // Glass closes the exposed sides without conducting sensor power.
+      c.block(M.window).at([-1, 0, -1]);
+      c.block(M.window).at([1, 0, 1]);
+    }
     if (tuning === "dust") {
       if (vibrationFrequency(hears) !== 6) throw new Error("SculkPair: the shared dust line needs frequency 6.");
       // Share the first five dusts. Keep the cell two above the piston free of powered dust.

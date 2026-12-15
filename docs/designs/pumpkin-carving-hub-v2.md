@@ -9,7 +9,7 @@ for the built version. The original targets and alternatives follow the review.
 |---|---|
 | R1 | Three Fabric runs from (−2,0,0). All three chests opened. Throws and the pause lever worked. One lamp shows the output limit. |
 | R2 | The starter chest feeds both seed filters. No internal container needs calibration. |
-| R3 | Five frames. Three steps link to ten block notes in the viewer. Aim beside the frame to open the output chest. |
+| R3 | Five frames. Three steps link to eleven block notes in the viewer. Aim beside the frame to open the output chest. |
 | R4 | 519 blocks in 11 × 14 × 11 cells. The new ring saves 550 cells over the previous ring. |
 | R5 | The feeder stops at box 51. The lift retained a box behind a full chest. The idle and pause tests detected no delivery. |
 | R6 | In four shifts the player carved 63,000 pumpkins. The chest received 145 full seed boxes and 36 full carved pumpkin boxes. |
@@ -19,17 +19,19 @@ for the built version. The original targets and alternatives follow the review.
 
 The numbers match the buttons in the HTML viewer. Keep all six cakes whole and all five gates open.
 Build the water column with source blocks. Leave the lever on until you are ready.
+Before you cover the sensors, [waterlog both of them](../experiments/carving-hub-v2.md#quiet-sensors).
+The two sensor buttons share note 6.
 
-1. **Stock (1–5).** Enter between the lanterns. Stand on copper. On first start, put ten stacks of seeds in the chest beside the white carpet.
+1. **Stock (1–5).** Enter between the sea lanterns. Stand on copper. On first start, put ten stacks of seeds in the chest beside the white carpet.
    Allow 2½ minutes for the filters to fill while you load the hub.
    Throw 256 stacks of pumpkins west for one shift.
    For a full store, throw 352 stacks twice. Finish with 256 stacks. Allow seven minutes between rounds.
    Throw 110 empty shulker boxes down the north slot. Put 54 new shears in the upper chest.
    Wait ten seconds and add 14 more.
-2. **Carve (6–8).** Stay on copper for inventory setup.
+2. **Carve (7–9).** Stay on copper for inventory setup.
    Select shears. Hold 32 pumpkins in the offhand. Keep a partial stack of each product and fill all other slots.
    Switch the lever off. Walk two blocks east to the glass. Aim east below the piston and hold use without sneaking.
-3. **Collect (9–10).** After 3½ hours, release use and switch the lever on to pause spare shears.
+3. **Collect (10–11).** After 3½ hours, release use and switch the lever on to pause spare shears.
    Empty the upper north chest. Return the empty boxes through the slot below.
    Fill the shears chest twice at an interval of ten seconds.
    For four shifts from a full store, add 32 stacks of pumpkins at each of the three breaks.

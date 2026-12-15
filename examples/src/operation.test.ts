@@ -38,7 +38,7 @@ it("reaches the control tile from between the lamps and lines up all three chest
 });
 
 it("keeps the hub's loading list separate from what the player holds and what later shifts need", () => {
-  const plan = hubOperation(groupCells(hubV2.resolve(), "toolChests"));
+  const plan = hubOperation(hubV2.resolve());
   assert.deepEqual(plan.stock, {
     "minecraft:pumpkin_seeds": 640, "minecraft:pumpkin": 61440, "minecraft:shulker_box": 110, "minecraft:shears": 68,
   });

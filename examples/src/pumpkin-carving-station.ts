@@ -52,7 +52,7 @@
 
 import { type Assembly, type ResolveOptions, type ResolvedAssembly, type Vec3, assembly, downstream, groupCells, key, operatorArea } from "@redstack/core";
 import { itemFacts } from "@redstack/mechanics";
-import { CarvingCore, Chest, ChestTower, PUMPKINS_PER_HOUR, carvingProducts, pack, stockBank } from "@redstack/stdlib";
+import { CarvingCore, Chest, ChestTower, PUMPKINS_PER_HOUR, carvingProducts, carvingSensorLinks, pack, stockBank } from "@redstack/stdlib";
 import { type Scenario, scenario } from "@redstack/testing";
 
 export { PUMPKINS_PER_HOUR, TICKS_PER_PUMPKIN } from "@redstack/stdlib";
@@ -122,10 +122,11 @@ export function pumpkinCarvingStation(storage: "shulkers" | "chests" | "filtered
     f.viewpoint(tools[0]!, "operator");
     const barrels = groupCells(r, "tuningBarrels");
     const filters = [first("westFilter"), first("downFilter"), first("filter:minecraft:carved_pumpkin")];
-    f.operate("Set up once", "Keep the cakes whole. Fill both tuning barrels and all three filters before carving.", [
+    f.operate("Set up once", "Waterlog both sensors after sealing the sides. Keep the cakes whole. Fill both barrels and all three filters.", [
       ...barrels.map((at, i) => ({ at, label: `Barrel ${i + 1}`, note: "Put 11 full stacks of cobblestone here for signal 6." })),
       ...filters.map((at, i) => ({ at, label: i === 2 ? "Carved" : `Seeds ${i + 1}`,
         note: `Slot 1: 63 ${i === 2 ? "carved pumpkins" : "pumpkin seeds"}. Slots 2–5: 64 cobblestone each.` })),
+      ...carvingSensorLinks(r),
     ], { setupOnly: true });
     f.operate("Stock the station", "Fill the top chests. Put empty boxes in both loaders. Restock every 3½ hours.", [
       { at: pumpkins[0]!, label: "Pumpkins", note: "Fill this double chest and the four west of it. Total: 270 stacks." },
