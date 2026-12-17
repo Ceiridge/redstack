@@ -59,6 +59,18 @@ export interface Conversion {
   readonly mixed?: boolean;
   /** Runs without a player (crafter, furnace); false for a stonecutter or smithing table */
   readonly automatic: boolean;
+  /** One player's occupied time per run, independent of the yield basis. */
+  readonly player?: {
+    readonly actions: readonly string[];
+    readonly ticks: number;
+    readonly basis: "estimate" | "measured" | "game-mechanic";
+    readonly ref?: string;
+    readonly tool?: string;
+    readonly enchantments?: ItemRates;
+    readonly xp?: readonly [number, number];
+    /** Expected damage before repairs. */
+    readonly wear?: number;
+  };
   /** Game ticks per run where the station sets the pace (furnaces) */
   readonly ticks?: number;
   /** Sustained limit for this conversion id across all workshop sites and input choices. */

@@ -81,6 +81,8 @@ export function processFromAssembly(a: ResolvedAssembly, opts: AssemblyProcessOp
 
   const site: SiteNeeds = {
     needsPlayerNearby: true,
+    ...(Object.values(a.instances.get(a.name)?.template.contract?.endpoints ?? {}).some(e => e.role === "operator")
+      && { occupiesPlayer: true }),
     ...(opts.msPerTick !== undefined ? { msptCost: opts.msPerTick } : {}),
     ...opts.site,
   };

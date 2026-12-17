@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { type FarmSource, farmSources, gameDataFromFiles, loadGameData } from "./index.js";
+import { type FarmSource, farmSources, gameDataFromFiles, loadGameData, miningConversions } from "./index.js";
+import { fortuneStations } from "@redstack/mechanics";
 
 const randomTicks = 52.734375; // Expected selections per block per hour, Java defaults.
 const loot = "data/minecraft/loot_table/";
@@ -95,6 +96,44 @@ test("berry picking uses the interaction loot and starts from age one", () => {
 
 const server = process.env.REDSTACK_SERVER_DIR ?? resolve(import.meta.dirname, "../../../../redstack-server");
 const jar = process.env.REDSTACK_GAME_JAR ?? resolve(server, "server/versions/26.3/server-26.3.jar");
+
+test("Fortune selects non-Silk drops and scales the count before the ore bonus", () => {
+  const tables = new Map([["minecraft:blocks/diamond_ore", block(pool({
+    type: "minecraft:alternatives", children: [
+      { ...item("diamond_ore"), condition: "minecraft:tool/can_silk_touch" },
+      { ...item("diamond"), modifier: { type: "minecraft:apply_bonus", enchantment: "minecraft:fortune", formula: "minecraft:ore_drops" } },
+    ],
+  }))]]);
+  for (const [level, mean] of [1, 4 / 3, 7 / 4, 2.2].entries()) {
+    const [mine] = miningConversions(tables, level);
+    close(mine?.outputs["minecraft:diamond"], mean);
+    assert.equal(mine?.player?.enchantments?.fortune, level);
+  }
+  assert.throws(() => miningConversions(tables, 4));
+});
+
+test("Java 26.3: one player consumes placed ore and earns drops and XP", t => {
+  if (!process.env.REDSTACK_GAME_JAR && !existsSync(jar)) return t.skip("Set REDSTACK_GAME_JAR to server-26.3.jar.");
+  const game = loadGameData(jar);
+  const mines = game.conversions.filter(c => c.kind === "mining");
+  assert.equal(mines.length, 18);
+  const mine = (ore: string) => mines.find(c => c.inputs[0]?.options.includes(ore))!;
+  for (const s of Object.values(fortuneStations)) {
+    const c = mine(s.ore);
+    assert.deepEqual(c.inputs, [{ options: [s.ore], count: 1 }]);
+    assert.deepEqual(c.outputs, { [s.item]: s.mean });
+    assert.equal(c.automatic, false);
+    assert.equal(c.player?.wear, 0.25);
+    assert.equal(c.player?.ticks, s.ticks);
+  }
+  assert.deepEqual(mine(fortuneStations.diamond.ore).player?.xp, [3, 7]);
+  assert.deepEqual(mine(fortuneStations.redstone.ore).player?.xp, [1, 5]);
+  assert.deepEqual(mine("minecraft:copper_ore").player?.xp, [0, 0]);
+  close(mine("minecraft:copper_ore").outputs["minecraft:raw_copper"], 7.7);
+  close(mine("minecraft:lapis_ore").outputs["minecraft:lapis_lazuli"], 14.3);
+  close(mine("minecraft:nether_gold_ore").outputs["minecraft:gold_nugget"], 8.8);
+  close(miningConversions(game.lootTables, 0).find(c => c.id.endsWith("/redstone_ore"))?.outputs["minecraft:redstone"], 4.5);
+});
 
 test("Java 26.3 jar: net harvest, feed demand, multiple drops and per-unit growth", t => {
   if (!process.env.REDSTACK_GAME_JAR && !existsSync(jar)) return t.skip("Set REDSTACK_GAME_JAR to server-26.3.jar.");

@@ -72,7 +72,7 @@ That gives `1 / (floor(25/7) + 1) = 1/4`, or 13.184 fruit per stem per hour.
 `farmSources` evaluates only tables with a growth rule. It checks random ticks and item IDs against [mechanics](MECHANICS.md).
 The `evidence` field names the rule and tables. Berry picking uses interaction loot instead of block destruction.
 
-The evaluator assumes an empty tool and no explosion. It selects alternatives by state or tool.
+Growth sources assume an empty tool and no explosion. The evaluator selects alternatives by state or tool.
 It sums single-roll pools and averages uniform counts and chance drops.
 At Fortune zero, `binomial_with_bonus_count` still adds `extra × probability`.
 For example, ripe wheat gives one wheat and `1 + 3 × 0.5714286` seeds on average.
@@ -81,9 +81,37 @@ After replanting, only `3 × 0.5714286` seeds remain. Potatoes also give a separ
 A missing table omits its source. An unsupported active table raises an error with the table ID.
 The model rejects weighted pools and count caps that change the distribution.
 An item in a loot table alone gives no evidence of renewal or speed.
-The catalogue excludes mobs, trees, moss spread, player work rates and enchanted tools.
+The growth catalogue excludes mobs, trees, moss spread and enchanted tools.
 It has no bone-meal rows for cane, cactus, wart or already mature fruit stems.
 Tall flower duplication already appears in `game.conversions`.
+
+## Player production
+
+`game.conversions` also includes 18 placed ores and the box washer.
+`miningConversions(tables, level)` supports Fortune 0 through III. The catalogue uses III.
+Each ore costs one input block. The pick needs no Silk Touch.
+Fortune III multiplies most ore counts by 1, 1, 2, 3 or 4 with equal probability.
+Redstone uses an additive bonus of 0 through 3 instead.
+
+`conversion.player` gives actions and cycle time. Mining also specifies the pick, enchantments, XP range and expected wear before Mending.
+Only the [two tested ore cycles](experiments/fortune-station.md) and [washing](experiments/box-washer.md#full-shifts) use measured timing.
+Other ore cycles use estimates. Metal ores give no XP. Prices exclude tools and external repairs.
+
+```sh
+pnpm redstack discover player:mining/deepslate_redstone_ore --market out/donut-market-2026-12-15.csv --hours 2
+pnpm redstack find --stations player=60,crafting=2 --market out/donut-market-2026-12-15.csv
+```
+
+`discover` counts one operator even with many crop units. `--automatic` excludes these jobs.
+`--stations player=30` gives timed conversions 30 minutes per hour. A farm with an operator endpoint occupies the whole shift.
+Nearby automatic farms can use the same site.
+
+`find` also compares single-player batches independently of the installed workshop.
+Use `--capture` and `--previous` for finite sales and input flow at the highest bid.
+The `player` rows in JSON show stocked production and purchases at the observed flow limit.
+Each row uses the same orders. Do not add rows together.
+Packing values use whole packs from the expected drops. They exclude packing time and leftover pieces.
+The shop takes surplus at `/worth` when a shop price exists.
 
 ## Check the data
 

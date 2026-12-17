@@ -251,6 +251,9 @@ export function optimizePlan(ctx: EvaluationContext, o: OptimizeOptions): Optimi
 
   for (const s of sites) {
     const here = counts.filter((x) => x.s.id === s.id);
+    const operators = here.filter(x => x.p.site.occupiesPlayer).map(x => [x.j, 3600] as const);
+    const hands = here.filter(x => x.p.recipe?.station === "player").map(x => [x.j, x.p.recipe!.seconds] as const);
+    if (operators.length || hands.length) row([...operators, ...hands], 3600);
     // Mob caps
     for (const share of ["hostileMobCapShare", "passiveMobCapShare"] as const) {
       const coefs = here.filter((x) => (x.p.site[share] ?? 0) > 0).map((x) => [x.j, x.p.site[share]!] as const);

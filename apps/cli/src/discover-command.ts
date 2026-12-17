@@ -4,7 +4,7 @@ import { type ResolvedAssembly, VANILLA_26_3, hopperItemsPerHour } from "@redsta
 import type { Conversion, ItemRates, Process, Quote, Workshop } from "@redstack/economy";
 import { itemFacts } from "@redstack/mechanics";
 import { type FarmSource, type GameData, farmSources, findGameJar, loadGameData, populationLoot,
-  hardRaidSources, renewableSources, spawnerSource } from "@redstack/recipes";
+  hardRaidSources, playerSources, renewableSources, spawnerSource } from "@redstack/recipes";
 import { planPacking } from "@redstack/stdlib";
 import type { Scenario, TestReport } from "@redstack/testing";
 import { readReport, reportMetrics } from "./compare-reports-command.js";
@@ -46,7 +46,7 @@ export function killSource(game: GameData, spec: string): FarmSource {
 }
 
 export function hypothesis(s: FarmSource, recovery: number): Process {
-  return { id: s.id, name: s.name, site: { needsPlayerNearby: true }, inputsPerHour: s.inputsPerHour,
+  return { id: s.id, name: s.name, site: { needsPlayerNearby: true, ...(s.occupiesPlayer && { occupiesPlayer: true }) }, inputsPerHour: s.inputsPerHour,
     outputsPerHour: scale(s.outputsPerHour, recovery), source: { kind: "manual", ref: s.evidence } };
 }
 
@@ -152,7 +152,7 @@ export function discover(sources: FarmSource[], game: GameData, quotes: Readonly
   if (metadata.size !== sources.length || study.benchmark && metadata.has(study.benchmark.id)) throw new Error("Use unique mechanism and benchmark IDs.");
   const candidates = sources.map(s => hypothesis(s, study.recovery));
   const caps = new Map(sources.map(s => {
-    const max = /^(kills|raid|spawner):/.test(s.id) ? 1 : study.units;
+    const max = s.occupiesPlayer || /^(kills|raid|spawner):/.test(s.id) ? 1 : study.units;
     const manual = s.playerActionsPerHour ?? 0;
     return [s.id, manual && study.handActions !== undefined ? Math.min(max, Math.floor(study.handActions / manual)) : max];
   }));
@@ -208,7 +208,7 @@ export function discover(sources: FarmSource[], game: GameData, quotes: Readonly
 export async function discoverCommand(target: string, o: Options) {
   const game = loadGameData(findGameJar(process.env, process.cwd()));
   if (o.automatic && o["hand-actions"] !== undefined) throw new Error("Choose --automatic or --hand-actions.");
-  const catalog = [...farmSources(game), ...renewableSources(game), ...hardRaidSources(game)]
+  const catalog = [...farmSources(game), ...renewableSources(game), ...hardRaidSources(game), ...playerSources(game)]
     .filter(s => !o.automatic || s.playerActionsPerHour === 0);
   if (target === "list") {
     if (o.json) return console.log(JSON.stringify({ version: game.version, sources: catalog, entityLoot: game.entityLoot }, null, 2));
@@ -246,7 +246,9 @@ export async function discoverCommand(target: string, o: Options) {
   const processes = sources.map(s => hypothesis(s, study.recovery));
   if (built) processes.push(built.process);
   const { source, demand, quotes, goal, rate } = await marketInputs(game, processes, o);
-  const result = discover(sources, game, quotes, processors(o.stations ?? "auto"), { ...study, goal, rate, benchmark: built?.process });
+  const workshop = processors(o.stations ?? "auto");
+  if (o.automatic && workshop.playerMinutes) throw new Error("Remove player minutes from --stations to use --automatic.");
+  const result = discover(sources, game, quotes, workshop, { ...study, goal, rate, benchmark: built?.process });
   const report = { ...result, market: source, goal, demand, assumedSales: o.sell, assumedPurchases: o.assume,
     reference: built && { module: o.against ?? o.supply, blocks: built.design.blocks.size, size: buildFigures(built.design).box, measurement } };
   const json = JSON.stringify(report, null, 2);

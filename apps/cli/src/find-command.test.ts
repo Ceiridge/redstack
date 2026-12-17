@@ -4,7 +4,7 @@ import { type Process, type Quote, conversionMargins } from "@redstack/economy";
 import { gameDataFromFiles } from "@redstack/recipes";
 import { pricedInputs, siteMarket } from "./economy-command.js";
 import { bidTest, searchSite } from "./find-command.js";
-import { fillBook, manualLots, scanBatches } from "./order-batches.js";
+import { fillBook, manualLots, playerLots, scanBatches } from "./order-batches.js";
 
 const mc = (id: string) => `minecraft:${id}`;
 const game = gameDataFromFiles("26.3", new Map([
@@ -25,6 +25,27 @@ const market = (...quotes: Quote[]) => new Map(quotes.map(v => [v.item, v]));
 const limits = { hours: 1, uptime: 1, share: 1, modules: 1, units: 0, recovery: 1, limit: 5, stacks: undefined, capital: undefined };
 const keep = (p: Process) => p;
 const workshop = { stations: { crafting: 2 } };
+
+it("prices Fortune packs against finite orders and keeps stocked throughput separate from supply", () => {
+  const ore = mc("diamond_ore"), gem = mc("diamond"), block = mc("diamond_block");
+  const data = { ...game, conversions: [
+    { id: "mine", kind: "mining", automatic: false, inputs: [{ options: [ore], count: 1 }], outputs: { [gem]: 2.2 },
+      player: { actions: ["place", "break"], ticks: 20, basis: "estimate" as const } },
+    { id: "pack", kind: "crafting", automatic: true, inputs: [{ options: [gem], count: 9 }], outputs: { [block]: 1 } },
+  ] };
+  const quotes = market(q("diamond_ore", { buyPrice: 10, maxBuyPerHour: 5 }), q("diamond", { sellPrice: 6 }),
+    q("diamond_block", { sellPrice: 1 }));
+  const lots = playerLots(data, limits, quotes, new Map([[block, [{ price: 90, count: 3 }]]]));
+  const packed = lots.find(x => x.product === block)!;
+  assert.equal(packed.stocked.runs, 13);
+  assert.equal(packed.stocked.profit, 140);
+  assert.equal(packed.available?.profit, 40);
+  assert.equal(packed.stocked.shopOnly, -127);
+  const direct = lots.find(x => x.product === gem)!;
+  assert.equal(direct.stocked.seconds, 3600);
+  assert.equal(direct.available?.profit, 16);
+  assert.equal(playerLots(data, { ...limits, capital: 50 }, quotes)[0]?.stocked.runs, 5);
+});
 
 it("screens more than 300 routes without losing the last profitable chain or claiming certification", () => {
   const variants = Array.from({ length: 350 }, (_, i) => ({

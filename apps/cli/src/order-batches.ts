@@ -26,6 +26,62 @@ export function fillBook(levels: readonly Level[], made: number, shop: number) {
   return { sold, fills, shopItems: shop ? left : 0, revenue };
 }
 
+/** Alternative uses of one operator. Reprice the expected output against
+ * actual orders. The stocked comparison ignores only the input flow limit. */
+export function playerLots(game: GameData, window: Window, quotes: ReadonlyMap<string, Quote>,
+  book: ReadonlyMap<string, readonly Level[]> = new Map()) {
+  const packs = game.conversions.filter(c => c.kind === "crafting" && c.automatic && !c.mixed &&
+    c.inputs.length === 1 && c.inputs[0]!.count === 9 && Object.keys(c.outputs).length === 1 && mainOutput(c)[1] === 1);
+  const rows = [];
+  for (const c of game.conversions) {
+    if (!c.player || c.inputs.length !== 1 || c.inputs[0]!.count !== 1 || Object.keys(c.outputs).length !== 1) continue;
+    const [drop, mean] = mainOutput(c);
+    const forms = [{ product: drop, units: 1 }, ...packs.filter(p => p.inputs[0]!.options.includes(drop))
+      .map(p => ({ product: mainOutput(p)[0], units: 9 }))];
+    for (const input of c.inputs[0]!.options) {
+      const supply = quotes.get(input);
+      if (supply?.buyPrice === undefined) continue;
+      const price = supply.buyPrice;
+      const ticks = c.player.ticks;
+      for (const { product, units } of forms) {
+        const q = quotes.get(product);
+        const shop = q?.bulkPrice ?? (q?.channel === "shop" ? q.sellPrice : undefined) ?? 0;
+        const levels = book.get(product) ?? [];
+        const yieldPerRun = mean / units;
+        if (Math.max(shop, levels[0]?.price ?? 0) * yieldPerRun <= price) continue;
+        const stacks = stacksPerItem(input) + yieldPerRun * stacksPerItem(product);
+        const capacity = Math.floor(Math.min(72000 * window.hours * window.uptime / ticks,
+          price ? (window.capital ?? Infinity) / price : Infinity, (window.stacks ?? Infinity) * window.hours / stacks));
+        const evaluate = (limit: number) => {
+          // The marginal price falls at each tier. Keep whole input and sale counts.
+          const candidates = new Set([limit]);
+          let depth = 0;
+          for (const l of levels) {
+            if (l.price <= shop || depth >= limit * yieldPerRun) break;
+            depth += l.count;
+            candidates.add(Math.ceil(depth / yieldPerRun));
+          }
+          const sizes = new Set<number>();
+          for (const n of candidates) for (let k = Math.min(n, limit); k > 0 && k > n - 10; k--) sizes.add(k);
+          return [...sizes].map(runs => {
+            const made = Math.floor(runs * yieldPerRun + 1e-8);
+            const sales = fillBook(levels, made, shop);
+            return { runs, seconds: runs * ticks / 20, cost: price * runs, made, ...sales,
+              profit: sales.revenue - price * runs, shopOnly: made * shop - price * runs };
+          }).filter(b => b.profit > 0).sort((a, b) => b.profit - a.profit)[0];
+        };
+        const stocked = evaluate(capacity);
+        if (!stocked) continue;
+        const flow = supply.maxBuyPerHour;
+        const available = flow === undefined ? undefined : evaluate(Math.min(capacity, Math.floor(flow * window.hours)));
+        rows.push({ id: c.id, input, price, product, units, yieldPerRun, player: c.player,
+          supplyPerHour: flow, stocked, available, note: c.note });
+      }
+    }
+  }
+  return rows.sort((a, b) => b.stocked.profit - a.stocked.profit);
+}
+
 /** One dedicated lane per step. Finish each intermediate before starting
  * the next one. Charge whole crafts, including all unused pieces. */
 function batch(steps: Step[], runs: number, market: ReadonlyMap<string, ItemMarket>, window: Window) {

@@ -24,6 +24,8 @@ export interface SiteNeeds {
   readonly msptCost?: number;
   /** Must be within a player's simulation distance, or it does not run */
   readonly needsPlayerNearby: boolean;
+  /** The farm needs the player's hands throughout the shift. */
+  readonly occupiesPlayer?: boolean;
 }
 
 export interface Process {
@@ -167,7 +169,7 @@ export interface EvaluationContext {
 export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation {
   const diags: EvaluationDiagnostic[] = [];
   const net: Record<string, number> = {};
-  const usage = new Map<string, { hostile: number; passive: number; mspt: number }>();
+  const usage = new Map<string, { hostile: number; passive: number; mspt: number; operators: number }>();
   const processing = new Map<string, Record<string, number>>();
   const setups = new Map<string, { site: Site; station: string; seconds: number; materials?: ItemRates }>();
   const offers = new Map<string, { runs: number; limit: number }>();
@@ -206,7 +208,8 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
         offers.set(id, offer);
       }
     }
-    const u = usage.get(s.id) ?? { hostile: 0, passive: 0, mspt: 0 };
+    const u = usage.get(s.id) ?? { hostile: 0, passive: 0, mspt: 0, operators: 0 };
+    if (p.site.occupiesPlayer) u.operators += e.count;
     u.hostile += (p.site.hostileMobCapShare ?? 0) * e.count;
     u.passive += (p.site.passiveMobCapShare ?? 0) * e.count;
     u.mspt += (p.site.msptCost ?? 0) * e.count;
@@ -246,6 +249,9 @@ export function evaluatePlan(plan: Plan, ctx: EvaluationContext): PlanEvaluation
     }
     efficiency.set(siteId, mobEfficiency);
     const processingSeconds = processing.get(siteId);
+    if (u.operators * 3600 + (processingSeconds?.player ?? 0) > 3600 + 1e-6) {
+      diags.push({ severity: "error", code: "processor-capacity", message: `The operator at ${site.name} is already busy.` });
+    }
     for (const [kind, seconds] of Object.entries(processingSeconds ?? {})) {
       if (seconds > (site.processingSeconds?.[kind] ?? 0) + 1e-6) {
         diags.push({ severity: "error", code: "processor-capacity", message: `${site.name} lacks time for ${kind}.` });

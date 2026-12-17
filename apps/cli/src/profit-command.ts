@@ -6,6 +6,7 @@ import { findGameJar, FUELS, type GameData, loadGameData } from "@redstack/recip
 import { checkOptions, loadAssembly } from "./assembly-io.js";
 import { jobTarget } from "./craft-target.js";
 import { machineCalibration } from "./machine-calibration.js";
+import { screenProcesses } from "./process-screen.js";
 import { DEFAULT_SHEET, siteMarket, volumeQuotes } from "./economy-command.js";
 import type { Options } from "./help.js";
 
@@ -23,7 +24,11 @@ export function processors(spec?: string): Workshop {
     if (!m || Object.hasOwn(stations, m[1]!)) throw new Error("Specify each station once, e.g. --stations smoking=20,crafting=2.");
     stations[m[1]!] = Number(m[2]);
   }
-  return { stations };
+  const minutes = stations.player;
+  if (minutes === undefined) return { stations };
+  if (minutes > 60) throw new Error("Specify 0–60 player minutes per hour.");
+  delete stations.player;
+  return { stations, playerMinutes: minutes };
 }
 
 export function jobs(plan: OptimizedPlan, processes: ReadonlyMap<string, Process>, game?: GameData) {
@@ -125,7 +130,18 @@ export function rankFarms(farms: Process[], game: GameData, quotes: ReadonlyMap<
         : optimizePlan({ ...ctx, processes: new Map([[p.id, p]]) }, settings);
     }
     const directWithoutTarget = baseline?.objective ?? null;
-    const expanded = processingSteps([p], game.conversions, FUELS, quotes, workshop, demand);
+    const expanded = processingSteps([p], game.conversions, FUELS, quotes, workshop, demand, all => {
+      if (all.length <= 300) return all;
+      // Do not discard a directly requested product or a compression recipe
+      // just because unrelated trades ranked higher on a broad price sheet.
+      const selected = new Set(screenProcesses(all, [p], quotes));
+      for (const step of all) {
+        const inputs = Object.keys(step.inputsPerHour);
+        if (goal && step.outputsPerHour[goal] || inputs.length === 1 && p.outputsPerHour[inputs[0]!]) selected.add(step);
+      }
+      if (selected.size < all.length) optimal = false;
+      return [...selected];
+    });
     const chain = farmChain(p, expanded, quotes);
     if (options.calibrate) for (const [id, job] of chain.processes) {
       if (job.recipe) chain.processes.set(id, options.calibrate(job));

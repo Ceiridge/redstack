@@ -13,7 +13,7 @@ import { DEFAULT_SHEET, hourlyQuotes, pricedInputs, siteMarket } from "./economy
 import type { Options } from "./help.js";
 import { machineCalibration } from "./machine-calibration.js";
 import { checkedFarm, jobs, processors } from "./profit-command.js";
-import { scanBatches, stacksPerItem } from "./order-batches.js";
+import { playerLots, scanBatches, stacksPerItem } from "./order-batches.js";
 import { screenProcesses } from "./process-screen.js";
 
 type Market = ReadonlyMap<string, Quote>;
@@ -89,8 +89,9 @@ function active(p: Process, uptime: number): Process {
   return { ...p, inputsPerHour: scale(p.inputsPerHour), outputsPerHour: scale(p.outputsPerHour) };
 }
 
-// An operator cannot carve or fight at several machines at once.
-const operator = (p: Process): number => /^(pumpkin-carving-|raid-farm|raid:)/.test(p.id) ? 1 : 0;
+// Older farms and raid projections have no operator endpoint.
+const staffed = (p: Process): Process => /^(pumpkin-carving-|raid-farm|raid:)/.test(p.id)
+  ? { ...p, site: { ...p.site, occupiesPlayer: true } } : p;
 
 /** Match all balances at one account. Isolated comparisons exclude unrelated
  * trades; only the combined site may share a feed or sell a side product. */
@@ -109,10 +110,10 @@ export function searchSite(game: GameData, farms: Process[], quotes: Market, wor
     });
     return steps.map(p => active(calibrate(p), l.uptime));
   };
-  const built = farms.map(p => active(p, l.uptime));
+  const built = farms.map(p => active(staffed(p), l.uptime));
   const steps = expand(built);
   const screened = screening.length > 0;
-  const resources = [{ name: "operating position", usage: operator, limit: 1 }];
+  const resources: { name: string; usage: (p: Process) => number; limit: number }[] = [];
   // Another farm can divert the entire raid. Treat the village as an
   // exclusive site until a combined build passes a spawn-surface check.
   const raid = (p: Process) => /^(raid-farm|raid:)/.test(p.id);
@@ -325,7 +326,8 @@ export async function findCommand(paths: string[], o: Options) {
   const snapshot = book && { source: o.capture, from: book.from, to: book.to, items: book.tiers.size,
     previous: o.previous, elapsedHours: pair?.hours,
     ...scanBatches(game, workshop, l, book.tiers, finite, offers, calibrate, o.ideas ? undefined : calibration.inspect) };
-  const report = { game: game.version, basis: "operating estimate", source, limits: l, preferences: project.prefs,
+  const player = playerLots(game, l, finite, book?.tiers);
+  const report = { game: game.version, basis: "operating estimate", source, limits: l, preferences: project.prefs, player,
     recommendationModules: project.maxModules ?? "auto", workshop, layouts, ideas, baseline,
     assumptions: o.assume, assumedSales: o.sell, scenario, bidScenario, leads, snapshot };
   const json = JSON.stringify(report, null, 2);
@@ -405,6 +407,12 @@ export async function findCommand(paths: string[], o: Options) {
     for (const d of r.harvests.filter(d => d.profit > 0).slice(0, l.limit)) console.log(`    ${d.modules[0]!.count} × ${d.id}: ${fmt(d.profitPerHour)}/h`);
   };
   show("Measured market flows", baseline);
+  if (player.length) console.log(`\nOne player for ${l.hours} h. Alternative batches before equipment, repairs and packing. Expected yields:`);
+  const ranked = [...player].sort((a, b) => (b.available?.profit ?? 0) - (a.available?.profit ?? 0));
+  const picks = ranked.filter((p, i) => ranked.findIndex(other => other.id === p.id) === i);
+  for (const p of picks.slice(0, l.limit)) console.log(`  ${short(p.input)} → ${short(p.product)} (${p.player.basis} cycle): ${fmt(p.stocked.profit)} profit with ${fmt(p.stocked.runs)} stocked, ` +
+    `${fmt(p.stocked.cost)} capital, ${fmt(p.stocked.shopOnly)} at shop prices. ` +
+    (p.supplyPerHour === undefined ? "Unknown supply." : `${fmt(p.available?.profit ?? 0)} profit at ${fmt(p.supplyPerHour)}/h input limit.`) + ` ${p.note}`);
   if (scenario) show(`Assuming purchases ${o.assume ?? "as listed"}, sales ${o.sell ?? "as listed"}`, scenario);
   if (bidScenario) show("What if own orders fill below the seller floor? Verify prices and rates first", bidScenario);
   if (leads.length) console.log("\nCheck supply first (one module, unmeasured rates):");

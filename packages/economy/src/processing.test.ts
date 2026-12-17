@@ -19,6 +19,21 @@ function model(conversions: Conversion[], market: Record<string, Partial<Quote>>
 const solve = (ctx: ReturnType<typeof model>) => optimizePlan(ctx, { maxCountPerProcess: 1 });
 const near = (x: number, y: number) => assert.ok(Math.abs(x - y) < 1e-6, `${x} != ${y}`);
 
+it("shares operator time between a built station and player conversions", () => {
+  const mining: Conversion = { id: "pick", kind: "mining", automatic: false, inputs: [{ options: ["ore"], count: 1 }],
+    outputs: { gem: 2.2 }, player: { actions: ["place", "break"], ticks: 20, basis: "estimate" } };
+  const quotes = { ore: { buyPrice: 1 }, gem: { sellPrice: 5 }, kelp: { sellPrice: 1 } };
+  assert.equal(model([mining], quotes, { stations: {} }).processes.size, 1);
+  const ctx = model([mining], quotes, { stations: {}, playerMinutes: 10 });
+  const job = [...ctx.processes.values()].find(p => p.recipe)!;
+  assert.equal(job.recipe?.station, "player");
+  near(solve(ctx).objective, 6900);
+  ctx.processes.set(farm.id, { ...farm, site: { needsPlayerNearby: true, occupiesPlayer: true } });
+  near(solve(ctx).objective, 6000);
+  const entries = [farm, job].map(p => ({ processId: p.id, siteId: "s", count: 1 }));
+  assert.ok(evaluatePlan({ entries }, ctx).diagnostics.some(d => d.code === "processor-capacity"));
+});
+
 it("chooses the farm, fuel and two stations together, then sells the unprocessed surplus", () => {
   const r = solve(model([smoker, pack]));
   near(r.evaluation.profitPerHour, 80 * 90 + 180 - 90 * 8);

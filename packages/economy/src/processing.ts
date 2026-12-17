@@ -126,6 +126,10 @@ export function processingCycle(c: Conversion, w: Workshop, inputs: ItemRates, o
   const override = w.recipeSeconds?.[c.id] ?? w.handSeconds?.[c.kind] ?? w.seconds?.[c.kind];
   if (typeof override === "number") return { seconds: override, basis: "estimate" };
   if (override) return { seconds: override.seconds, basis: "measured" };
+  if (c.player) {
+    if (!Number.isFinite(c.player.ticks) || c.player.ticks <= 0) throw new Error(`Invalid player cycle for ${c.id}.`);
+    return { seconds: c.player.ticks / (w.ticksPerSecond ?? 20), basis: c.player.basis };
+  }
 
   const hopper = w.hopperTicks ?? 8;
   const feeds = Object.values(inputs);
@@ -171,7 +175,7 @@ export function processingSteps(farms: readonly Process[], conversions: readonly
     if (q.sellPrice && (q.maxSellPerHour !== 0 || q.bulkPrice)) wanted.add(item);
   }
   const eligible = conversions.filter(c => {
-    const hand = workshop.handSeconds?.[c.kind] !== undefined;
+    const hand = !!c.player || workshop.handSeconds?.[c.kind] !== undefined;
     if (c.kind === "trading") return hand && capacity.player && Number.isFinite(c.maxRunsPerHour) && (c.maxRunsPerHour ?? 0) > 0;
     return hand ? capacity.player : c.automatic && capacity[c.kind];
   });
@@ -230,7 +234,7 @@ export function processingSteps(farms: readonly Process[], conversions: readonly
   });
   const result: Process[] = [];
   for (const c of useful) {
-    const station = workshop.handSeconds?.[c.kind] === undefined ? c.kind : "player";
+    const station = c.player || workshop.handSeconds?.[c.kind] !== undefined ? "player" : c.kind;
     const measurement = workshop.recipeSeconds?.[c.id];
     // Merge equivalent partial bills before expanding the next slot. A+B and
     // B+A are interchangeable; A+A and B+B still compete for limited supplies.
@@ -256,12 +260,14 @@ export function processingSteps(farms: readonly Process[], conversions: readonly
           if (fuel.remainder) outs[fuel.remainder] = (outs[fuel.remainder] ?? 0) + n;
         }
         if (!screen && result.length >= 300) throw new Error(`More than 300 processing options at ${c.id}. Narrow the price sheet or processor kinds.`);
+        const cycle = processingCycle(c, workshop, inputs, outs, n);
+        const ref = typeof measurement === "object" ? measurement.ref : c.player?.ref;
         result.push({
           id: `run:${result.length}:${c.id}`, name: c.id,
-          recipe: { id: c.id, station, ...processingCycle(c, workshop, inputs, outs, n), yieldBasis: c.basis,
+          recipe: { id: c.id, station, ...cycle, yieldBasis: c.basis,
             ...(c.maxRunsPerHour !== undefined && { maxRunsPerHour: c.maxRunsPerHour }),
             ingredients: Object.keys(inputs), products: c.mixed ? Object.keys(c.outputs) : Object.keys(c.outputs).slice(0, 1) },
-          ...(typeof measurement === "object" && { source: { kind: "measured", ref: measurement.ref } }),
+          ...(cycle.basis === "measured" && ref && { source: { kind: "measured", ref } }),
           inputsPerHour: ins, outputsPerHour: outs, site: { needsPlayerNearby: station === "player" },
         });
       }

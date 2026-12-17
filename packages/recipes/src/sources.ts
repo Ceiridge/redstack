@@ -1,4 +1,5 @@
-import { mechanicsFor } from "@redstack/mechanics";
+import { mechanicsFor, miningCycle, oreXp } from "@redstack/mechanics";
+import type { Conversion } from "@redstack/economy";
 import type { GameData } from "./index.js";
 
 /** Expected net items at harvest, before collection and transport. */
@@ -16,6 +17,8 @@ export interface FarmSource {
   /** Manual picks, breaks or placements required by this harvest method.
    * Absence does not prove that an automatic design exists. */
   playerActionsPerHour?: number;
+  /** One full-time operator. Additional crop units cannot copy this player. */
+  occupiesPlayer?: boolean;
 }
 
 type State = Readonly<Record<string, string>>;
@@ -78,20 +81,20 @@ function matches(value: unknown, block: string, state: State): boolean {
   throw new Error(`Unsupported harvest condition: ${JSON.stringify(value)}`);
 }
 
-function chance(value: unknown, block: string, state: State): number {
+function chance(value: unknown, block: string, state: State, fortune: number): number {
   if (typeof value === "object" && value && "type" in value) {
     if (value.type === "minecraft:random_chance") return probability(object(value, "type", "chance").chance);
     if (value.type === "minecraft:table_bonus") {
       const { enchantment, chances } = object(value, "type", "enchantment", "chances");
       check(enchantment === "minecraft:fortune" && Array.isArray(chances), value);
-      return probability(chances[0]);
+      return probability(chances[Math.min(fortune, chances.length - 1)]);
     }
   }
   return Number(matches(value, block, state));
 }
 
 // Keep the maximum too: applying a cap to the mean of a distribution is wrong.
-function stackMean(modifiers: unknown[], block: string, state: State): number {
+function stackMean(modifiers: unknown[], block: string, state: State, fortune: number): number {
   let mean = 1, max = 1;
   for (const value of modifiers) {
     check(value && typeof value === "object" && "type" in value, value);
@@ -116,13 +119,19 @@ function stackMean(modifiers: unknown[], block: string, state: State): number {
         const m = object(value, "type", "condition", "enchantment", "formula", "parameters");
         check(m.enchantment === "minecraft:fortune", value);
         if (!matches(m.condition, block, state)) break;
-        // Uniform Fortune adds zero at level zero. Binomial still rolls "extra" times.
-        if (m.formula === "minecraft:uniform_bonus_count") {
-          count(object(m.parameters, "bonusMultiplier").bonusMultiplier);
+        if (m.formula === "minecraft:ore_drops") {
+          check(m.parameters === undefined, value);
+          // ApplyBonusCount.OreDrops: multipliers 1, 1, 2, ..., level + 1.
+          mean *= 1 + fortune * (fortune + 1) / (2 * (fortune + 2));
+          max *= fortune + 1;
+        } else if (m.formula === "minecraft:uniform_bonus_count") {
+          const extra = fortune * count(object(m.parameters, "bonusMultiplier").bonusMultiplier);
+          mean += extra / 2;
+          max += extra;
         } else {
           check(m.formula === "minecraft:binomial_with_bonus_count", value);
           const p = object(m.parameters, "extra", "probability");
-          const trials = count(p.extra);
+          const trials = count(p.extra) + fortune;
           mean += trials * probability(p.probability);
           max += trials;
         }
@@ -139,7 +148,7 @@ function stackMean(modifiers: unknown[], block: string, state: State): number {
   return mean;
 }
 
-function expectedLoot(text: string, interaction: boolean, block: string, state: State): Counts {
+function expectedLoot(text: string, interaction: boolean, block: string, state: State, fortune = 0): Counts {
   const table = object(JSON.parse(text), "type", "pools", "modifier", "random_sequence");
   check(table.type === (interaction ? "minecraft:block_interact" : "minecraft:block") && Array.isArray(table.pools), table);
   const drops: Counts = {};
@@ -158,10 +167,10 @@ function expectedLoot(text: string, interaction: boolean, block: string, state: 
     }
     const e = object(value, "type", "name", "condition", "modifier");
     check(e.type === "minecraft:item" && typeof e.name === "string" && e.name.startsWith("minecraft:"), value);
-    const p = chance(e.condition, block, state);
+    const p = chance(e.condition, block, state, fortune);
     if (p > 0) {
       const mods = [e.modifier, ...outer].filter(m => m !== undefined).flat();
-      drops[e.name] = (drops[e.name] ?? 0) + p * stackMean(mods, block, state);
+      drops[e.name] = (drops[e.name] ?? 0) + p * stackMean(mods, block, state, fortune);
     }
     return p;
   }
@@ -171,6 +180,54 @@ function expectedLoot(text: string, interaction: boolean, block: string, state: 
     if (matches(pool.condition, block, state)) visit(pool.entries[0], [pool.modifier, table.modifier]);
   }
   return drops;
+}
+
+/** Placed ore costs one item per run. A reusable pick is equipment, not loot. */
+export function miningConversions(tables: GameData["lootTables"], fortune = 3): Conversion[] {
+  check(Number.isInteger(fortune) && fortune >= 0 && fortune <= 3, fortune);
+  const out: Conversion[] = [];
+  for (const [type, xp] of Object.entries(oreXp)) {
+    for (const prefix of type.startsWith("nether_") ? [""] : ["", "deepslate_"]) {
+      const block = `${prefix}${type}_ore`;
+      const table = tables.get(`minecraft:blocks/${block}`);
+      if (!table) continue;
+      const outputs = expectedLoot(table, false, block, {}, fortune);
+      check(Object.keys(outputs).length === 1 && !outputs[`minecraft:${block}`], outputs);
+      const cycle = miningCycle(`minecraft:${block}`, fortune);
+      out.push({
+        id: `mechanic:fortune_${fortune}/${block}`, kind: "mining", automatic: false, basis: "game-mechanic",
+        inputs: [{ options: [`minecraft:${block}`], count: 1 }], outputs,
+        player: { ...cycle, xp },
+        note: `Offhand ore, netherite pick, Fortune ${fortune}, Efficiency ${cycle.enchantments.efficiency}, Unbreaking III, Mending. ` +
+          (xp[1] ? `Collect ${xp.join("–")} XP per ore.` : "No mining XP. Supply external repairs."),
+      });
+    }
+  }
+  return out;
+}
+
+/** Project timed, single-input jobs into the same study as growth sources.
+ * The operator supplies the input. Recovery applies only to the output. */
+export function playerSources(game: GameData): FarmSource[] {
+  const rows: FarmSource[] = [];
+  for (const c of game.conversions) {
+    if (!c.player || c.inputs.length !== 1) continue;
+    const runs = 72000 / c.player.ticks;
+    const slot = c.inputs[0]!;
+    const outputsPerHour = Object.fromEntries(Object.entries(c.outputs).map(([item, n]) => [item, n * runs]));
+    for (const item of slot.options) {
+      const name = item.replace(/^minecraft:/, "");
+      rows.push({
+        id: `player:${c.kind}/${name}`, name: `${c.kind}: ${name}`, unit: "one operator", occupiesPlayer: true,
+        inputsPerHour: { [item]: slot.count * runs }, outputsPerHour,
+        playerActionsPerHour: c.player.actions.length * runs, basis: c.player.basis,
+        evidence: `${c.id}: ${c.player.actions.join(" + ")} in ${c.player.ticks.toFixed(2)} ticks at 20 TPS. ` +
+          `Expected yield from Java ${game.version}. ${c.player.ref ?? "Estimated cycle."}`,
+        requirements: [c.note ?? c.id, "Supply the input and collect the output. Check storage and repair costs."],
+      });
+    }
+  }
+  return rows;
 }
 
 interface Harvest {

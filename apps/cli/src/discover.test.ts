@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { it } from "node:test";
 import { assembly } from "@redstack/core";
 import type { Process, Quote } from "@redstack/economy";
-import { type FarmSource, gameDataFromFiles } from "@redstack/recipes";
+import { type FarmSource, gameDataFromFiles, playerSources } from "@redstack/recipes";
 import { evaluateExpectations, scenario, summarize } from "@redstack/testing";
 import { availableScrap, discover, killSource, measuredReference, suppliedSources } from "./discover-command.js";
 import { scenarioKey } from "./test-cache-key.js";
@@ -28,6 +28,37 @@ const price = (item: string, sellPrice: number, maxSellPerHour?: number): Quote 
   ({ item, sellPrice, maxSellPerHour, channel: "fixture", source: "fixture", asOf: new Date(0) });
 const quotes = new Map([[cane, price(cane, 2)], [paper, price(paper, 4, 55)]]);
 const workshop = { stations: { crafting: 1 } };
+
+it("discovers a supplied player job once even in a large site study", () => {
+  const [source] = playerSources({ ...game, conversions: [{
+    id: "pick", kind: "mining", inputs: [{ options: ["minecraft:diamond_ore"], count: 1 }],
+    outputs: { "minecraft:diamond": 2.2 }, automatic: false,
+    player: { actions: ["place", "break"], ticks: 12, basis: "estimate" },
+  }] });
+  const market = new Map([
+    ["minecraft:diamond_ore", { ...price("minecraft:diamond_ore", 0), buyPrice: 1 }],
+    ["minecraft:diamond", price("minecraft:diamond", 5)],
+  ]);
+  const row = discover([source!], game, market, workshop, { units: 200, recovery: 1, hours: 1 }).candidates[0]!;
+  assert.equal(row.maxUnits, 1);
+  assert.equal(row.playerActionsPerHour, 12000);
+  assert.ok(Math.abs(row.profitPerHour! - 60000) < 1e-6);
+});
+
+it("keeps the operator's packing recipe on a market with over 300 alternatives", () => {
+  const other = Array.from({ length: 301 }, (_, i) => ({
+    id: `other:${i}`, kind: "crafting", automatic: true, inputs: [{ options: ["minecraft:stone"], count: 1 }],
+    outputs: { "minecraft:stone_bricks": 1 },
+  }));
+  const market = new Map(quotes);
+  market.set("minecraft:stone", { ...price("minecraft:stone", 0), buyPrice: 1 });
+  market.set("minecraft:stone_bricks", price("minecraft:stone_bricks", 5));
+  const study = discover([{ ...s, occupiesPlayer: true }], { ...game, conversions: [...other, ...game.conversions] },
+    market, workshop, { units: 10, recovery: 1, hours: 1, goal: paper, rate: 10 });
+  assert.equal(study.winner, "trial");
+  assert.equal(study.optimal, false);
+  assert.equal(study.candidates[0]?.profitPerHour, 40);
+});
 
 it("finds a new source, sizes actual crafting and sells raw surplus when the premium tier fills", () => {
   const report = discover([s], game, quotes, workshop, { units: 10, recovery: 0.8, hours: 2, benchmark: reference });

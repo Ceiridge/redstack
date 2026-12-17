@@ -37,7 +37,7 @@ const options = {
   report: text("Test report for the viewer or the measured discovery reference."),
   baseline: text("Compare --report against an earlier report."),
   market: text("Price sheet in CSV format."),
-  stations: text("Processor limits, e.g. smoking=20,crafting=2 or auto (64 each)."),
+  stations: text("Processor counts and player minutes/h, e.g. smoking=20,crafting=2,player=60 or auto (64 each, no hand work)."),
   modules: text("Maximum assemblies at one site (default one for operations, auto for new builds)."),
   assume: text("What-if purchases before tax: kelp=47@57600,coal_block=925@720."),
   sell: text("What-if order sales, e.g. totem_of_undying=18500@120."),

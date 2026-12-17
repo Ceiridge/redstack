@@ -27,6 +27,7 @@ export function mechanics(tags: ReadonlyMap<string, readonly string[]>, items: R
   const dyed = tags.get(mc("shulker_boxes"))?.filter(i => i.endsWith("_shulker_box"));
   if (dyed?.length) out.push({
     id: "mechanic:wash_shulker_box", kind: "washing", automatic: false, basis: "game-mechanic",
+    player: { actions: ["wash"], ticks: 16, basis: "measured", ref: "docs/experiments/box-washer.md#full-shifts" },
     inputs: [{ options: dyed, count: 1 }], outputs: { [mc("shulker_box")]: 1 },
     note: "Wash an empty dyed box in a water cauldron by hand. Refill from a local water source every three uses.",
   });

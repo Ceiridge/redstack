@@ -24,6 +24,7 @@ import { fuels, MECHANICS_VERSION } from "@redstack/mechanics";
 import { zipTexts } from "./zip.js";
 
 import { mechanics } from "./mechanics.js";
+import { miningConversions } from "./sources.js";
 import { parseTrade } from "./trades.js";
 import { piglinBarter } from "./barter.js";
 import { type EntityLoot, entityLoot } from "./entity-loot.js";
@@ -314,6 +315,7 @@ export function gameDataFromFiles(version: string, files: ReadonlyMap<string, st
     if ("skipped" in c) skipped.set(c.skipped, (skipped.get(c.skipped) ?? 0) + 1);
     else conversions.push(c);
   }
+  conversions.push(...miningConversions(lootTables));
   const items = new Set<string>([...[...tags.values()].flat(), ...moreItems]);
   // Blocks outside the recipes and tags still appear in the price sheet.
   for (const id of lootTables.keys()) {
