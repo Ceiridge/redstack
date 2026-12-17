@@ -119,6 +119,7 @@ The router places transport between fixed components. Choosing the positions and
 - [x] Detect conflicts between fixed farm placements and make the solver choose between them at that site.
 - [x] Optimize profit with recipe choices, fuel, shared stations and finite market supply.
 - [x] Limit [villager trades](TRADING.md) by stock, price and player time.
+- [x] Model [player production](SOURCES.md#player-production) with a shared operator, Fortune drops and separate stock and supply limits.
 - [x] Size dedicated setups and charge known machine materials over the build horizon.
 - [x] Rank [new builds](SITE-SEARCH.md) by profit over a finite opportunity, with weights for space and handling.
 - [x] Weight service visits separately. Limit sales to measured pickups without reducing the transport load.
@@ -284,6 +285,7 @@ Work, in this order:
 - [x] [Waterlog both sensors](experiments/carving-hub-v2.md#quiet-sensors). The hub uses 519 blocks. The filtered station uses 213.
 - [x] [Wash mixed empty boxes with held use](designs/box-washer.md). Refill the cauldron from the same spot and stop the feed at a full chest.
 - [x] [Run the washer for one or two hours](experiments/box-washer.md#full-shifts) from a single load. Count the output before collection and after the hoppers drain.
+- [x] [Mine placed ore](designs/fortune-station.md) with one player. Test automatic refills, repair, shutdown and full shifts.
 
 The aim: farm schematics so good that they can be published to acclaim. Two qualities count besides profit:
 

@@ -10,6 +10,7 @@ const suiteCommands = new Set(["test", "repair", "trim", "shrink", "squeeze", "p
 // Complete production examples, including distinct layouts in one module.
 const production = [
   "pumpkin-carving-hub-v2", "pumpkin-carving-station", "box-washer", "box-washer-afk#one", "box-washer-afk",
+  "fortune-station", "fortune-station#short", "fortune-station#diamond",
   "compact-moss", "cactus-farm", "sugar-cane-shuttle#eight", "sugar-cane-shuttle#packed", "cane-harvest", "pumpkin-harvest", "raid-farm",
   ...["Bank20", "Bank40", "Bank80", "Compact20", "Compact40", "Compact80"]
     .map(variant => `kelp-smoker-station#station${variant}`),
