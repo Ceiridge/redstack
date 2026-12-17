@@ -105,6 +105,8 @@ export type Action =
       readonly empty?: number;
       readonly intervalTicks?: number;
       readonly standAt?: Vec3;
+      /** Hold attack as well as use (e.g. a pickaxe and offhand ore). */
+      readonly attack?: boolean;
     };
 
 /**
@@ -122,6 +124,8 @@ export type Placement =
 
 /** What is counted at each sample. Rates are the change of these counts over time. */
 export interface Measurement {
+  /** Non-destructive probes: mined, offhand, tool, damage, food and item@inventory. */
+  readonly mining?: { readonly block: string; readonly tool: string };
   /** Containers to count, in assembly coordinates. Default: all storage ports (`stores` declarations). */
   readonly containers?: readonly Vec3[];
   /**

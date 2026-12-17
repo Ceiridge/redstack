@@ -162,6 +162,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
   unsupported(s: Scenario): string[] {
     const env = s.assembly.env;
     const out: string[] = [];
+    if (s.measure.mining && (s.measure.player || this.#opts.noFakePlayer)) out.push("Mining needs a player whose inventory is not cleared at each sample.");
     for (const act of [...s.actions, ...(s.service?.pause ?? []), ...(s.service?.resume ?? [])]) {
       if (act.type === "server-restart" && !this.capabilities.has(act.type)) out.push("set REDSTACK_SERVER_DIR to a managed local Fabric test instance for server-restart");
       if (act.type === "chunk-reload" && !this.capabilities.has(act.type)) out.push("chunk-reload needs Fabric");
@@ -214,6 +215,10 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
       }
     } finally {
       try {
+        if (s.measure.mining) {
+          await server.command(`player ${this.#opts.botName} stop`);
+          await server.command("scoreboard objectives remove rsMined");
+        }
         if (server.recording) await server.ok(`replay stop chunks named ${server.recording}`);
       } finally {
         server.rcon.close();
@@ -592,6 +597,7 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
   async #runOnce(server: Server, s: Scenario, run: number, recording?: string, direct?: DirectTake): Promise<RunResult> {
     const t0 = Date.now();
     const a = s.assembly;
+    if (s.measure.mining) await server.command(`gamemode creative ${this.#opts.botName}`);
     const { w, box, lo, hi, clo, chi } = await this.#build(server, s);
     // 3. Fake player on a platform, after the blocks: the design may provide its floor
     const afk = w(s.world.afkSpot ?? [Math.round((box.min[0] + box.max[0]) / 2), box.max[1] + 3, Math.round((box.min[2] + box.max[2]) / 2)]);
@@ -616,6 +622,16 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
 
     const bot = this.#opts.botName;
     if (s.measure.player) await server.command(`clear ${bot}`);
+    const mining = s.measure.mining;
+    if (mining) {
+      // Start each shift fed. The effect expires before any player input.
+      await server.command(`gamemode survival ${bot}`);
+      await server.ok(`effect give ${bot} minecraft:saturation 1 4 true`, /Applied/);
+      await server.sprint(21);
+      await server.command("scoreboard objectives remove rsMined");
+      await server.ok(`scoreboard objectives add rsMined minecraft.mined:${mining.block.replace(":", ".")}`, /Created/);
+      await server.ok(`scoreboard players set ${bot} rsMined 0`);
+    }
     const events: TestEvent[] = [];
     let tick = 0;
     const perform = async (act: Action | ServiceAction) => {
@@ -682,6 +698,20 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     const groups = Object.entries(s.measure.groups ?? {}).map(([name, cells]) => [name, cells.map(w)] as const);
     const measure = async (tick: number) => {
       const stored = await this.#countStored(server, sinks, items);
+      if (mining) {
+        const score = await server.ok(`scoreboard players get ${bot} rsMined`, /has \d+/);
+        stored.mined = Number(score.match(/has (\d+)/)![1]);
+        stored.offhand = await server.count(`execute if items entity ${bot} weapon.offhand ${mining.block}`);
+        stored.tool = await server.count(`execute if items entity ${bot} weapon.mainhand ${mining.tool}`);
+        const food = await server.ok(`data get entity ${bot} foodLevel`, /: \d+$/);
+        stored.food = Number(food.match(/: (\d+)$/)![1]);
+        for (const item of items) {
+          stored[`${item}@inventory`] = await server.count(`execute if items entity ${bot} inventory.* ${item}`) +
+            await server.count(`execute if items entity ${bot} hotbar.* ${item}`);
+        }
+        const held = stored.tool ? await server.ok(`data get entity ${bot} SelectedItem`, /id: "/) : "";
+        stored.damage = Number(held.match(/"minecraft:damage": (\d+)/)?.[1] ?? 0);
+      }
       // Each group on its own, as item@group
       for (const [name, cells] of groups) {
         const got = await this.#countStored(server, cells, items);
@@ -896,7 +926,8 @@ export class FabricCarpetBackend implements TestBackend, SignalTracer {
     await server.command(`player ${bot} hotbar 1`);
     await server.command(`player ${bot} look at ${tx} ${ty} ${tz}`);
     await server.command(`player ${bot} use interval ${act.intervalTicks ?? 4}`);
-    this.#opts.log?.(`holding right-click at (${act.lookAt.join(",")}) every ${act.intervalTicks ?? 4} game ticks`);
+    if (act.attack) await server.command(`player ${bot} attack continuous`);
+    this.#opts.log?.(`holding ${act.attack ? "attack and " : ""}right-click at (${act.lookAt.join(",")}) every ${act.intervalTicks ?? 4} game ticks`);
   }
 
   /** Right-click by the fake player, like a real player would flip a lever. */
