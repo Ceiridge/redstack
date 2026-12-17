@@ -9,7 +9,7 @@ const suiteCommands = new Set(["test", "repair", "trim", "shrink", "squeeze", "p
 
 // Complete production examples, including distinct layouts in one module.
 const production = [
-  "pumpkin-carving-hub-v2", "pumpkin-carving-station", "box-washer",
+  "pumpkin-carving-hub-v2", "pumpkin-carving-station", "box-washer", "box-washer-afk#one", "box-washer-afk",
   "compact-moss", "cactus-farm", "sugar-cane-shuttle#eight", "sugar-cane-shuttle#packed", "cane-harvest", "pumpkin-harvest", "raid-farm",
   ...["Bank20", "Bank40", "Bank80", "Compact20", "Compact40", "Compact80"]
     .map(variant => `kelp-smoker-station#station${variant}`),
@@ -95,7 +95,7 @@ export async function targets(cmd: Command, input: string, args: string[], value
   if (cmd === "build" || cmd === "all" || cmd === "render") {
     const [file, variant] = target.split("#");
     const name = file!.startsWith("craft:") ? file!.replace(/[:@+~]/g, "-") : basename(file!, extname(file!));
-    const preview = file!.startsWith("craft:") || [...aliases.values(), "box-washer", "cane-harvest", "pumpkin-harvest", "raid-farm", "sugar-cane-shuttle"].includes(name);
+    const preview = file!.startsWith("craft:") || [...aliases.values(), "box-washer", "box-washer-afk", "cane-harvest", "pumpkin-harvest", "raid-farm", "sugar-cane-shuttle"].includes(name);
     const stem = name === aliases.get("station") && !variant ? `${name}-filtered` : name;
     const suffix = variant ? `-${variant.replace(/[^\w-]/g, "_")}` : "";
     if (cmd !== "render") {

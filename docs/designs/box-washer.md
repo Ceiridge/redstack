@@ -1,7 +1,8 @@
 # Empty shulker box washer
 
 The [single-click bench](../experiments/december-orders.md) washed one box per water level.
-The operator confirmed sales on Donut. The target is a whole double chest with one held button.
+The operator confirmed sales on Donut. The bench washes one double chest per batch.
+The [AFK racks](#afk-extension) extend the same bench to one or two hours.
 
 | Choice | Reference | Limit |
 |---|---|---|
@@ -40,19 +41,53 @@ This assumes stocked inputs and open orders. The estimate excludes loading and s
 The double chest saves four visits per 50 boxes for two extra blocks.
 The [Fabric replay](../experiments/box-washer.md) tests this size.
 
+## AFK extension
+
+Empty boxes cannot stack or go inside another shulker. At 20 TPS each side needs
+4,500 slots for one hour or 9,000 for two. Both sizes keep the four-click cycle.
+Each rack has 14 columns of six or twelve double chests.
+
+| Choice | Reference | Trade-off |
+|---|---|---|
+| Flat input | `stockBank` | 334 single chests and as many hoppers for two hours, before the output. |
+| Vertical banks | `ChestTower`, `PulseFeeder` | One hopper per pair of double chests suffices at 9,000 transfers/h. Use the same column on both sides. |
+| Output | [Hopper](https://minecraft.wiki/w/Hopper) and the bench comparator | Pull below the original chest. Split into columns with hoppers below the line. Full columns keep boxes in their hoppers until collection. |
+| Access | Double chest lids and player reach | Put three chest levels on each landing. Keep the wash position and switch. |
+
+| CLI design | Slots per rack | Chests | Hoppers | Blocks | Width × height × depth | Build estimate |
+|---|---:|---:|---:|---:|---|---:|
+| `box-washer-afk#one` | 4,536 | 338 | 185 | 768 | 11 × 29 × 16 | 1.54M |
+| `box-washer-afk` | 9,072 | 674 | 353 | 1,460 | 11 × 53 × 16 | 2.94M |
+
+`redstack compare` gives 4,500/h for both. The build estimates add the extra
+blocks to the 54,910 bench. They use the December 15 order prices plus 0.01
+and 2% tax. They assume a stonecutter for polished deepslate from cobbled deepslate.
+The [Fabric tests](../experiments/box-washer.md#full-shifts) start with all stock on site.
+
 ## Operate
+
+For a single chunk, keep the AFK player facing east.
+Place the copper tile at local chunk coordinates X=6 and Z=13.
+Allow 26 blocks above and below the copper tile for the two-hour version.
+The one-hour version needs 14 blocks on each side.
 
 Build the trough with a dry bottom slab. Fill both ends above it. Fill the cauldron.
 Keep the iron trapdoor closed. The lever starts on to pause the feed.
 
-1. **Load.** Stand on the sea lantern. Look up and west. Load up to 53 empty dyed boxes in the upper chest.
-   Keep one more in hotbar slot 1. Put a single empty bucket in the offhand.
+1. **Load.** Keep one empty dyed box in hotbar slot 1. Put a single empty bucket in the offhand.
+   Mix colors freely. Leave the output empty.
+   - **Bench:** Stand on the sea lantern. Look up and west. Load up to 53 more boxes in the upper chest.
+   - **AFK:** Take the ladder west of the sea lantern. Load the chests above the station.
+     For one hour, add 4,499 boxes. For two hours, add 8,999.
+     Start at the chest with the colored label. Wait 30 seconds for the hoppers to fill the dropper.
 2. **Wash.** Stand on copper under the dropper. Switch the lever off with an empty hand.
    Wait one second. Select slot 1. Face east through the water.
    Aim at the middle of the vertical cauldron wall under the piston.
    Hold right-click without sneaking. Keep your aim steady.
-3. **Collect.** Release use after the batch. Switch the lever on. Empty the lower chest.
-   Check for boxes in transit before starting another batch.
+3. **Collect.** Release use after the batch. Switch the lever on.
+   - **Bench:** Empty the lower chest.
+   - **AFK:** Take the ladder down. Empty the bottom chests first. The hoppers refill them from above.
+     Check the chests again after the last transfer. Leave the hoppers in place.
 
 If you keep holding use after the last box, the bucket alternately drains and fills the cauldron.
 Before each batch check for a full cauldron and a single empty bucket.

@@ -79,3 +79,69 @@ Five stayed in the dropper. The idle test left seven boxes in the dropper for 6,
 The player opened the upper chest from the sea lantern and the lower chest from the copper tile.
 
 `box-washer.litematic` SHA-256: `2337be1b1d69e6676b49b742dd664673a309ed039461544da7b9d5bd5d6d1a1a`
+
+## AFK racks: why did the first one-hour report say 900/h?
+
+The one-hour replay counted 0, 4,499 and 4,500 plain boxes at ticks 0,
+72,001 and 72,081. The belt still held one at the middle sample. I suspected
+the meter was treating the final drain as a steady production interval.
+I ran `ratesFromSamples` on the same captured samples with no game changes:
+
+| Samples used | Reported boxes/h |
+|---|---:|
+| All three | 900.00 |
+| Start to tick 72,001 | 4,498.94 |
+| Start to tick 72,081 | 4,494.94 |
+
+The meter estimates stock in transit at startup from the slope between
+the next two samples. One box in 80 ticks extrapolates to 900/h.
+Sample every half hour so the first two intervals both cover production.
+Keep the final drain, the exact box count and the original 0.2% tolerance.
+
+## Full shifts
+
+```sh
+pnpm build
+pnpm redstack compare box-washer 'box-washer-afk#one' box-washer-afk --market out/donut-market-2026-12-15.csv --top
+pnpm redstack release 'box-washer-afk#one' --settle --data-version 4790 -o out/box-washer-1h
+pnpm redstack release box-washer-afk --settle --data-version 4790 -o out/box-washer-2h
+```
+
+The test loaded green and pink boxes into opposite chest halves.
+The hoppers ran for 600 ticks before startup. The player held one more green box and one empty bucket.
+The player held use for the whole shift plus 80 ticks for the last transfer.
+The test counted every box in the output rack once. It measured the chests separately.
+It did not refill the input or empty any inventory during the shift.
+
+Fabric 26.3 replayed both settled files with strict placement. Each row shows one run at 20 TPS equivalent.
+The times per tick include the local server load during each sprint.
+
+| Shift | Ticks | Plain boxes | In chests | In output hoppers | Boxes/h | Server ms/tick |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 h | 72,081 | 4,500 | 4,117 | 383 | 4,495 | 0.44 |
+| 2 h | 144,081 | 9,000 | 8,237 | 763 | 4,497 | 0.68 |
+
+Both runs ended with empty inputs and a clear belt. No box kept its dye or fell on the ground.
+The two-hour replay also checked the far upper chest and the marked bottom chest from their landings.
+With the lever on, seven spare boxes stayed in the dropper.
+After a pause and restart the player washed all eight boxes.
+With the receiving chest one slot short of full, the test locked its drain.
+The last slot filled. Two more boxes waited on the belt and five stayed in the dropper.
+
+### Did 60 boxes stay in the rack?
+
+The first collection test reported 9,000 boxes collected and 60 still in storage.
+I suspected that the test counted the same 60 twice at the last sample.
+Fabric reads each group **before** it empties the chests at that tick.
+
+I filled only the 12 vertical hoppers in one column with five plain boxes each.
+The test emptied only chests. The first minute yielded 55 boxes.
+The second yielded five. At that sample the rack still read five.
+One more reading gave zero in the rack and 60 collected.
+
+The full test now reads the rack once more after collection.
+It still requires exactly 9,000 recovered boxes and a drop of 9,000 in rack stock.
+
+The second two-hour shift passed. The player finished with one empty bucket and no boxes.
+The test took 8,237 boxes from chests at shutdown. It took another 703 after one minute and 60 after two.
+The last reading found zero boxes in the rack. These times exclude manual handling.
