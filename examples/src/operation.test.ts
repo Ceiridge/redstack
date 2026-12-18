@@ -1,9 +1,32 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { groupCells, interfaces, operatorSpot } from "@redstack/core";
+import { extentReport, groupCells, interfaces, operatorSpot } from "@redstack/core";
 import { evaluateExpectations, verify } from "@redstack/testing";
 import { hubCycles, hubOperation, hubPlan, hubTest, hubV2 } from "./pumpkin-carving-hub-v2.js";
 import { carvingStation } from "./pumpkin-carving-station.js";
+import redstone, { cube, diamond, diamondCube, short, smallCube } from "./fortune-station.js";
+
+it("fits each folded station in 900 cells with room for a full shift of loose drops", () => {
+  for (const [original, folded, hours] of [[redstone, cube, 2], [diamond, diamondCube, 2], [short, smallCube, 1]] as const) {
+    const tower = original.resolve(), a = folded.resolve();
+    const { volume, min, max } = extentReport(a);
+    const edges = max.map((v, i) => v - min[i]! + 1);
+    assert.ok(volume <= 900 && volume < extentReport(tower).volume * 0.55);
+    assert.ok(Math.max(...edges) / Math.min(...edges) <= 1.4);
+    const parts = interfaces(a);
+    const rates = parts.flatMap(part => part.requirements);
+    assert.equal(rates.length, 2);
+    assert.deepEqual(rates, interfaces(tower).flatMap(part => part.requirements));
+    assert.deepEqual(a.hopperCarts, tower.hopperCarts);
+    const endpoints = parts.flatMap(part => part.endpoints);
+    for (const row of rates) {
+      const role = row.kind === "needs" ? "supply" : "delivery";
+      const capacity = endpoints.reduce((sum, { cells, spec }) =>
+        spec.role === role && spec.item === row.item ? sum + cells.length * spec.slots * (spec.stack ?? 64) : sum, 0);
+      assert.ok(capacity >= hours * row.perHour, `${a.name}: ${row.item}`);
+    }
+  }
+});
 
 it("includes the station's extra stock banks and its single reject chest", () => {
   const parts = interfaces(carvingStation.resolve());

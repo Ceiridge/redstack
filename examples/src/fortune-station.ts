@@ -1,4 +1,4 @@
-import { assembly, B, component, groupCells, hopperItemsPerHour, M, type Vec3 } from "@redstack/core";
+import { assembly, B, component, groupCells, hopperItemsPerHour, key, M, type Vec3 } from "@redstack/core";
 import { ChestTower, PulseFeeder } from "@redstack/stdlib";
 import { fortuneStations as modes } from "@redstack/mechanics";
 import { scenario, type Action, type Expectation } from "@redstack/testing";
@@ -12,14 +12,16 @@ const wire = B.of("redstone_wire");
 const evidence = "Fortune III and held use + attack. See docs/experiments/fortune-station.md.";
 
 const OreStock = component({
-  name: "OreStock", status: "game-tested", params: { levels: 4, ore: modes.redstone.ore as string, rate: 0 },
-}, (c, { levels, ore, rate }) => {
+  name: "OreStock", status: "game-tested", params: { levels: 4, ore: modes.redstone.ore as string, rate: 0, folded: false },
+}, (c, { levels, ore, rate, folded }) => {
   for (let i = 0; i < levels; i++) {
-    const east = c.block(B.chest().with({ facing: "south", type: "left" })).at([0, 1 + 2 * i, 0]);
+    const east = c.block(B.chest().with({ facing: "south", type: "left" })).at(folded ? [0, 1, i] : [0, 1 + 2 * i, 0]);
     const west = c.block(B.chest().with({ facing: "south", type: "right" })).nextTo(east, "west");
-    if (i) c.block(B.hopper().outputTo("down")).below(east);
+    // Keep the entire line one block west of the pulsed dust.
+    if (folded) c.block(B.hopper().outputTo(i ? "north" : "east")).below(west);
+    else if (i) c.block(B.hopper().outputTo("down")).below(east);
     c.group("oreBins", [east, west]);
-    if (!i) c.label([east, west], ore);
+    if (i === (folded ? levels - 1 : 0)) c.label([east, west], ore);
   }
   c.group("reserve", c.cells(() => true));
   c.contract({ startup: "Load one ore type only.", full: "hold", endpoints: {
@@ -103,21 +105,89 @@ const Aisle = component({ name: "OreAisle", status: "game-tested", params: { upp
   c.fill(M.support, [-2, -3, -1], [0, -3, 0]);
 });
 
-function station(mode: Mode, hours: 1 | 2) {
+// A pair of drains enters the same chest the cutoff comparator reads.
+// Each arm turns under the previous shelf, keeping the lids and outside faces clear.
+const FoldedStore = component({
+  name: "FoldedStore", status: "game-tested", params: { shelves: 4, item: modes.redstone.item as string },
+}, (c, { shelves, item }) => {
+  function pair(x: number, y: number, z: number, alongZ: boolean) {
+    const facing = alongZ ? "east" : "south";
+    const first = c.block(B.chest().with({ facing, type: alongZ ? "left" : "right" })).at([x, y, z]);
+    const second = c.block(B.chest().with({ facing, type: alongZ ? "right" : "left" })).nextTo(first, alongZ ? "south" : "east");
+    c.group("bins", [first, second]);
+    return [first, second];
+  }
+  const inlet = pair(0, 0, 0, false);
+  for (const west of [true, false]) {
+    const x = west ? 0 : 1;
+    const turn = west ? -1 : 2;
+    const end = west ? -2 : 2;
+    c.block(B.hopper().outputTo("south")).at([x, -1, 0]);
+    pair(x, -1, 1, true);
+    c.block(B.hopper().outputTo(west ? "west" : "east")).at([x, -2, 2]);
+    const side = pair(end, -2, 2, false);
+    c.label(side, item);
+    if (shelves >= 3) {
+      c.block(B.hopper().outputTo("north")).at([turn, -3, 2]);
+      pair(turn, -3, 0, true);
+    }
+    if (shelves === 4) {
+      c.block(B.hopper().outputTo("south")).at([turn, -4, 1]);
+      pair(end, -4, 2, false);
+    }
+  }
+  c.group("towerStorage", c.cells(() => true));
+  c.input("in", inlet, { item });
+  c.contract({ startup: "Empty the chests from the bottom up.", full: "hold",
+    endpoints: { bins: { role: "delivery", item, stack: 64, slots: 27 } } });
+  c.stores("in", (1 + 2 * shelves) * 54 * 64, "game-mechanic", "One header and two arms of double chests.");
+});
+
+const Gallery = component({
+  name: "OreGallery", status: "game-tested", params: { upper: 4, shelves: 4 },
+}, (c, { upper, shelves }) => {
+  const floor = -2 - shelves;
+  c.line(M.wall, [-4, floor, -1], "up", 5 - floor);
+  c.block(M.floor).at([-3, floor, -1]);
+  c.line(B.of("ladder", { facing: "east", waterlogged: false }), [-3, floor + 1, -1], "up", 4 - floor);
+  c.fill(M.floor, [-3, -1, 0], [-1, -1, 1]);
+  c.line(M.floor, [-3, 2, 0], "south", upper);
+  c.fill(M.support, [-2, -3, -1], [0, -3, 0]);
+  // Half a block lower than a full floor so the bottom chest faces stay in view.
+  const step = B.of("smooth_stone_slab", { type: "bottom", waterlogged: false });
+  for (const z of [-4, 3]) {
+    c.line(step, [-2, floor, z], "east", 7);
+    for (const x of [-3, 5]) c.block(B.of("sea_lantern")).at([x, floor, z]);
+  }
+  c.line(step, [-3, floor, -3], "south", 2);
+  c.line(step, [-3, floor, 0], "south", 3);
+  c.line(step, [5, floor, -3], "south", 6);
+});
+
+function station(mode: Mode, hours: 1 | 2, folded = false) {
   const { item, ore, ticks, mean, efficiency } = modes[mode];
   const rate = 72_000 / ticks;
   const upper = Math.ceil(hours * (mode === "redstone" ? 2 : 2.5));
   const lower = Math.ceil(hours * (mode === "redstone" ? 6.5 : 3.5));
-  return assembly(`fortune-${mode}-${hours}h`, f => {
+  const shelves = hours === 1 ? 2 : mode === "diamond" ? 3 : 4;
+  return assembly(`fortune-${mode}-${hours}h${folded ? "-cube" : ""}`, f => {
     const cell = f.add(MiningCell, { mode }).at(spot);
     const feed = f.add(PulseFeeder, { item: ore, chest: false, pulsesPerHour: rate }).attach("fire", cell.port("fire"));
     f.connect(feed.port("out"), cell.port("in"));
-    f.add(OreStock, { ore, levels: upper, rate }).attach("out", feed.port("stock"));
+    f.add(OreStock, { ore, levels: upper, rate, folded }).attach("out", feed.port("stock"));
     f.add(Target).at(spot);
-    f.add(Aisle, { upper, lower }).at(spot);
-    for (const z of [-1, 0]) {
-      const store = f.add(ChestTower, { levels: lower, item }).rotated(1).at([1, -2, z]);
-      f.connect(cell.port("out"), store.port("in"));
+    if (folded) {
+      f.add(Gallery, { upper, shelves }).at(spot);
+      for (const north of [true, false]) {
+        const store = f.add(FoldedStore, { shelves, item }).rotated(north ? 2 : 0).at(north ? [2, -2, -1] : [1, -2, 0]);
+        f.connect(cell.port("out"), store.port("in"));
+      }
+    } else {
+      f.add(Aisle, { upper, lower }).at(spot);
+      for (const z of [-1, 0]) {
+        const store = f.add(ChestTower, { levels: lower, item }).rotated(1).at([1, -2, z]);
+        f.connect(cell.port("out"), store.port("in"));
+      }
     }
     f.needs(ore, rate, "measured", evidence);
     f.delivers(item, mean * rate, "measured", evidence);
@@ -127,13 +197,15 @@ function station(mode: Mode, hours: 1 | 2) {
     f.operate("Seat the hopper cart", "Install the cart before closing the mining cell.", [
       { at: [2, -1, 0], label: "Cart", note: "Place a hopper cart on an unpowered powered rail here. Remove the rail. Push an open oak trapdoor west into the cart cell. Retract it. Repeat toward the north. Face each trapdoor in the push direction." },
     ], { setupOnly: true });
-    f.operate("Load", `Use only ${ore.slice(10)}. Empty both output towers first. Keep 64 ore in the offhand.`, [
-      { at: [-2, 3, 0], label: "Ore", note: `Climb the ladder. Load about ${hours * (mode === "diamond" ? 8000 : 6000)} ore above the lever. Wait 10 seconds.` },
+    f.operate("Load", `Use only ${ore.slice(10)}. Empty both ${folded ? "storage banks" : "output towers"} first. Keep 64 ore in the offhand.`, [
+      { at: [-2, 3, folded ? upper - 1 : 0], label: "Ore", note: `Climb the ladder. Load about ${hours * (mode === "diamond" ? 8000 : 6000)} ore ${folded ? "along the top row, starting above the lever" : "above the lever"}. Wait 10 seconds.` },
       { at: pause, label: "Park", note: "Turn off to lower the target. Turn on to park it. Leave air behind the target." },
     ]);
     f.operate("Mine", `Use a netherite pickaxe with Fortune III, Efficiency ${efficiency}, Unbreaking III and Mending. No Haste.`, [
       { at: [0, -1, 0], label: "Stand", note: "Start with full hunger and saturation. Stand centered. Aim east just above the slab (pitch 0.45°). Place one ore, then hold both buttons." },
-      { at: [1, -2, 0], label: "Output", note: "Release both buttons and park. Take the ladder down. Collect from the bottom first." },
+      { at: folded ? [0, -4, 2] : [1, -2, 0], label: "Output", note: folded
+        ? "Release both buttons and park. Climb down. Walk the lower ring. Empty all four sides from the bottom up. Check again after the hoppers drain."
+        : "Release both buttons and park. Take the ladder down. Collect from the bottom first." },
     ]);
   }, { palette: "deepslate" });
 }
@@ -142,6 +214,9 @@ const redstone = station("redstone", 2);
 export default redstone;
 export const short = station("redstone", 1);
 export const diamond = station("diamond", 2);
+export const cube = station("redstone", 2, true);
+export const smallCube = station("redstone", 1, true);
+export const diamondCube = station("diamond", 2, true);
 
 function trial(build: typeof redstone, mode: Mode, name: "off" | "shift" | "blocked" | "restart", durationTicks: number, count: number, repeats = 1) {
   const a = build.resolve();
@@ -184,27 +259,33 @@ function trial(build: typeof redstone, mode: Mode, name: "off" | "shift" | "bloc
   });
 }
 
-function access(upper: boolean) {
-  const a = redstone.resolve();
-  const afkSpot: Vec3 = upper ? [-3, 9, 1] : [-1, -26, 0];
-  const lookAt: Vec3 = upper ? [-1.5, 9.5, 0.5] : [1.1, -25.5, 0.5];
-  return scenario(a, { name: `${a.name}-${upper ? "input" : "output"}`, world: { afkSpot }, requires: ["fake-player"],
-    actions: [{ type: "open-chest", lookAt }], durationTicks: 20,
+function galleryAccess(build: typeof redstone, name: string, afkSpot: Vec3, ...targets: Vec3[]) {
+  const a = build.resolve();
+  // Let the player settle onto the lower slabs before aiming.
+  const [x, y, z] = afkSpot;
+  const actions: Action[] = [];
+  if (a.blocks.get(key([x, y - 1, z]))?.block.props.type === "bottom") actions.push({ type: "wait", ticks: 10 });
+  for (const lookAt of targets) actions.push({ type: "open-chest", lookAt });
+  return scenario(a, { name: `${a.name}-${name}`, world: { afkSpot }, requires: ["fake-player"],
+    actions, durationTicks: 20,
     expectations: [{ type: "no-ground-items" }] });
 }
 
-// Reproduce the instant after the operator empties both bottom chests.
-function drain() {
-  const a = redstone.resolve();
+// Reproduce the instant after the operator empties the bottom chests.
+function drain(build = redstone) {
+  const a = build.resolve();
   const item = modes.redstone.item;
   const bins = groupCells(a, "bins");
   const bottom = Math.min(...bins.map(p => p[1]));
   const sinks = bins.filter(p => p[1] === bottom);
-  const actions: Action[] = sinks.map(([x, y, z]) => ({ type: "insert", at: [x, y + 1, z], item, count: 320 }));
+  const storage = groupCells(a, "towerStorage");
+  const hoppers = storage.filter(p => a.blocks.get(key(p))?.block.id === "minecraft:hopper");
+  const last = Math.min(...hoppers.map(p => p[1]));
+  const actions: Action[] = hoppers.filter(p => p[1] === last).map(at => ({ type: "insert", at, item, count: 320 }));
   for (const z of [-1, 0]) actions.push({ type: "insert", at: [1, -2, z], item, count: 1280 });
   return scenario(a, { name: `${a.name}-drain`, world: { afkSpot: spot }, requires: ["items"],
     actions, durationTicks: 9000, sampleEveryTicks: 3000,
-    measure: { containers: sinks, items: [item], groups: { towers: groupCells(a, "towerStorage") } },
+    measure: { containers: sinks, items: [item], groups: { towers: storage } },
     expectations: [
       { type: "stock-range", item: `${item}@towers`, min: 3840, max: 3840 },
       { type: "stock-range", item, min: 3840, max: 3840, at: "end" },
@@ -216,12 +297,28 @@ export const scenarios = {
   "fortune-redstone-2h-shift": () => trial(redstone, "redstone", "shift", 144000, 12000, 3),
   "fortune-redstone-2h-off": () => trial(redstone, "redstone", "off", 1200, 2048),
   "fortune-redstone-2h-blocked": () => trial(redstone, "redstone", "blocked", 1200, 2048),
-  "fortune-redstone-2h-input": () => access(true),
-  "fortune-redstone-2h-output": () => access(false),
-  "fortune-redstone-2h-drain": drain,
+  "fortune-redstone-2h-input": () => galleryAccess(redstone, "input", [-3, 9, 1], [-1.5, 9.5, 0.5]),
+  "fortune-redstone-2h-output": () => galleryAccess(redstone, "output", [-1, -26, 0], [1.1, -25.5, 0.5]),
+  "fortune-redstone-2h-drain": () => drain(),
   "fortune-redstone-2h-restart": () => trial(redstone, "redstone", "restart", 2400, 64),
   "fortune-redstone-1h-shift": () => trial(short, "redstone", "shift", 72000, 6000, 3),
   "fortune-diamond-2h-shift": () => trial(diamond, "diamond", "shift", 144000, 16000, 3),
   "fortune-diamond-2h-restart": () => trial(diamond, "diamond", "restart", 2400, 64),
+  "fortune-redstone-2h-cube-shift": () => trial(cube, "redstone", "shift", 144000, 12000, 3),
+  "fortune-redstone-1h-cube-shift": () => trial(smallCube, "redstone", "shift", 72000, 6000, 3),
+  "fortune-diamond-2h-cube-shift": () => trial(diamondCube, "diamond", "shift", 144000, 16000, 3),
+  "fortune-redstone-2h-cube-off": () => trial(cube, "redstone", "off", 1200, 2048),
+  "fortune-redstone-2h-cube-blocked": () => trial(cube, "redstone", "blocked", 1200, 2048),
+  "fortune-redstone-2h-cube-restart": () => trial(cube, "redstone", "restart", 2400, 64),
+  "fortune-redstone-2h-cube-drain": () => drain(cube),
+  "fortune-diamond-2h-cube-restart": () => trial(diamondCube, "diamond", "restart", 2400, 64),
+  "fortune-diamond-2h-cube-input": () => galleryAccess(diamondCube, "input", [-3, 3, 2], [-1.9, 3.5, 0.5], [-1.9, 3.5, 4.5]),
+  "fortune-redstone-2h-cube-front": () => galleryAccess(cube, "front", [0, -5, 3], [0.5, -5.5, 2.92], [0.5, -3.5, 2.92], [1.5, -2.5, 2.92]),
+  "fortune-redstone-2h-cube-side": () => galleryAccess(cube, "side", [5, -5, 1], [3.92, -4.5, 1.5]),
+  "fortune-redstone-1h-cube-back": () => galleryAccess(smallCube, "back", [3, -3, -4], [3.5, -3.5, -2.92]),
 };
-export const variantScenarios = { short: ["fortune-redstone-1h-shift"], diamond: ["fortune-diamond-2h-shift", "fortune-diamond-2h-restart"] };
+const testsFor = (build: typeof redstone) => Object.keys(scenarios).filter(name => name.startsWith(`${build.name}-`));
+export const variantScenarios = {
+  short: ["fortune-redstone-1h-shift"], diamond: ["fortune-diamond-2h-shift", "fortune-diamond-2h-restart"],
+  cube: testsFor(cube), smallCube: testsFor(smallCube), diamondCube: testsFor(diamondCube),
+};

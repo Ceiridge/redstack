@@ -73,3 +73,50 @@ The redstone pick mined 65 blocks and finished with 136 damage.
 The offhand held 63 or 64 blocks at each 400-tick check.
 Neither run left loose items in the test area or products in the inventory.
 Only Carpet ran the full shifts. These tests used a local server.
+
+## Folded bank access
+
+The first ring had a full block level with the lowest chest in each bank.
+The top row, middle shelves and side chests opened. Both low clicks failed.
+The front click aimed 0.2 blocks above the chest base at z = 2.92 from the center of the next tile.
+At the tile edge the ray was already below the floor.
+Isolated clicks at 0.80 and 0.86 above the base worked on both banks.
+Use a half-height walkway to expose the middle of the chest instead of requiring a precise click on its rim.
+With bottom slabs, both low clicks at 0.50 passed. The side and front clicks also passed.
+The player opened both ends of the five-chest input row from the same landing.
+
+## Folded bank sizing
+
+The four drains do not split the load evenly.
+In an 18,000-tick probe the diamond arms held 1,160, 1,057, 838 and 650 diamonds.
+Another two diamonds remained in a header.
+The busiest arm would need 9,280 spaces over two hours at that pace.
+Three double chests hold 10,368 items in each arm.
+The redstone probe put 1,524, 1,497, 1,442 and 1,341 dust in the four arms.
+Four double chests hold 13,824 per arm for two hours.
+These probes size the shelves. Full shifts test the result.
+
+The hopper above the lever shares a face with it. The lever can lock this hopper while parked.
+Fill the first chest above the lever first. The east half also feeds the original hopper directly.
+
+```sh
+pnpm redstack release fortune-station#cube --data-version 4790 --settle -o out/fortune-redstone-2h-cube
+pnpm redstack release fortune-station#diamondCube --data-version 4790 --settle -o out/fortune-diamond-2h-cube
+pnpm redstack release fortune-station#smallCube --data-version 4790 --settle -o out/fortune-redstone-1h-cube
+```
+
+### Cube replays on Hard
+
+Each row covers three strict runs on the settled file. Rates use the same correction as the tower tests.
+
+| Cube | Breaks per run | Final stored items | Items/h, mean ± sample SD | Mean ms/tick |
+|---|---:|---|---:|---:|
+| Redstone 1 h | 3,857 | 23,213 / 23,032 / 23,155 | 23,108 ± 94 | 0.266 |
+| Redstone 2 h | 7,714 | 46,351 / 46,268 / 46,292 | 23,152 ± 21 | 0.278 |
+| Diamond 2 h | 13,500 | 29,669 / 29,688 / 29,576 | 14,810 ± 49 | 0.361 |
+
+Both shapes mined the same number of blocks per shift. The cube samples showed 63 or 64 ore in the offhand.
+The picks finished at zero or one damage. Food stayed at 13 or more at the end.
+Parking or blocking a header stopped all breaks. Both restart trials mined exactly 128 ore from two separate stacks.
+An extra diamond trial used only the farthest input chest for both stacks. It also mined 128 ore.
+After unloading, the four lowest chests in `fortune-redstone-2h-cube-drain` received all 3,840 dust in 9,001 ticks.

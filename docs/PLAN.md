@@ -286,6 +286,7 @@ Work, in this order:
 - [x] [Wash mixed empty boxes with held use](designs/box-washer.md). Refill the cauldron from the same spot and stop the feed at a full chest.
 - [x] [Run the washer for one or two hours](experiments/box-washer.md#full-shifts) from a single load. Count the output before collection and after the hoppers drain.
 - [x] [Mine placed ore](designs/fortune-station.md) with one player. Test automatic refills, repair, shutdown and full shifts.
+- [x] [Fold the Fortune stores](designs/fortune-station.md#folded-storage) into at most 900 cells. Keep loose output and the original shift lengths.
 
 The aim: farm schematics so good that they can be published to acclaim. Two qualities count besides profit:
 

@@ -30,6 +30,31 @@ The diamond version uses Efficiency V. It has more input space and fewer output 
 The sheet lacks purchase prices for polished deepslate, redstone dust and waxed cut copper.
 The material totals omit those items and the pick.
 
+## Folded storage
+
+The height to beat is 38 blocks for two hours of dust and 27 for diamonds.
+Keep the tested cell, four drains, stop circuit and loose output.
+The [stock bank](../../packages/stdlib/src/bulk-stock.ts) puts its chests above one horizontal feed.
+Use that layout with one tap per double chest. Keep the final tap away from the firing wire.
+The [chest tower](../../packages/stdlib/src/storage.ts) uses two hoppers per level.
+Let each hopper feed a separate double chest sideways instead. The next hopper pulls from the other half one block lower.
+Compare two, three and four shelves per lane. One double chest holds 3,456 loose drops.
+Nine-to-one crafting would reduce storage further but change the delivered product and require four full-grid detectors.
+
+```sh
+pnpm redstack compare fortune-station#smallCube fortune-station#cube fortune-station#diamondCube --market out/donut-market-2026-12-15.csv --top
+```
+
+| Module | Shift | Blocks | Width × height × depth | Volume saved | Output chest space | Priced materials only |
+|---|---|---:|---|---:|---:|---:|
+| `fortune-station#smallCube` | 1 h dust | 156 | 10 × 9 × 8 | 48% | 34,560 | 156,511 |
+| `fortune-station#cube` | 2 h dust | 192 | 10 × 11 × 8 | 65% | 62,208 | 237,975 |
+| `fortune-station#diamondCube` | 2 h diamonds | 182 | 10 × 10 × 9 | 49% | 48,384 | 213,709 |
+
+The footprint grows from 66 to 80 or 90 cells. The height falls by 12 to 27 blocks.
+The dimensions include the walkway and space behind the piston.
+The cutoff can stop the station before the last chest fills. Empty every arm before a shift.
+
 ## Operate
 
 1. Install the hopper minecart before enclosing the cell. Find the four hoppers below the slab and ore.
@@ -37,7 +62,8 @@ The material totals omit those items and the pick.
 3. Use a sticky piston to push an open oak trapdoor west into the cart cell. Face the trapdoor west. Retract it.
 4. Repeat toward the north with a north-facing trapdoor. Remove the temporary blocks. Keep the cart still.
 5. Leave air behind the moving target for the full reach of the pick. Keep the lever on to park.
-6. Empty both output towers. Load only one type of deepslate ore above the lever.
+6. Empty the output chests. Load only one type of deepslate ore above the lever.
+   On a cube, fill the top row from the lever end first.
    Use 6,000 redstone ore per hour or 8,000 diamond ore per hour for a reserve. Wait ten seconds.
 7. Start with full hunger and saturation. Hold 64 matching ore in the offhand.
    Equip a netherite pick with Fortune III, Unbreaking III and Mending.
@@ -46,7 +72,8 @@ The material totals omit those items and the pick.
    Face east at pitch 0.45° just above the slab. Place one ore. Hold use and attack together.
 9. Check the first breaks. The offhand count must recover after each placement.
    If the count keeps falling, release both buttons and park. Check the wire and the feed.
-10. Release both buttons before leaving. Turn the lever on. Take the ladder down. Empty both towers from the bottom.
+10. Release both buttons before leaving. Turn the lever on. Take the ladder down. Empty the lowest chests first.
+    On a cube, follow the slab path around the base. Check both ends and both sides.
     Let the hoppers drain. Check the lower chests again before the next shift.
 
 When stock runs out or either top chest backs up, the piston lifts the target.
